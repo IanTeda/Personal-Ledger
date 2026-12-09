@@ -51,7 +51,7 @@ mod tests {
     use crate::interactor::test_support::{draft, kept};
 
     #[test]
-    fn editing_hands_the_server_the_new_levels() {
+    fn editing_hands_the_server_the_assistants_again() {
         let file = InMemoryAssistantsFile::holding(vec![kept(1, "a"), kept(2, "b")]);
         let server = FakeServer::default();
 
@@ -65,14 +65,8 @@ mod tests {
         let handed = server.handed();
         assert_eq!(handed.len(), 1);
         assert_eq!(
-            handed[0]
-                .iter()
-                .map(|served| (served.id, served.access.get("bills")))
-                .collect::<Vec<_>>(),
-            [
-                (AssistantId(1), Access::Off),
-                (AssistantId(2), Access::ReadWrite)
-            ]
+            handed[0].iter().map(|served| served.id).collect::<Vec<_>>(),
+            [AssistantId(1), AssistantId(2)]
         );
     }
 

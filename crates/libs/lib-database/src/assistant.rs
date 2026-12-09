@@ -42,6 +42,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use lib_assistant::{AssistantPermission, PermissionReader};
 use lib_core::Clock;
 use lib_toast::Notify;
 use lib_viper::assistant::{
@@ -373,6 +374,28 @@ impl AssistantToolbox for AssistantTools {
             .await;
             ran.map_err(|error| failure(name, Error::from(error)))
                 .flatten()
+        })
+    }
+}
+
+/// The Open Ledger's Assistant Permissions as the MCP server reads them (ADR-0076): one read per
+/// request through the same read-only pool the tools read through (ADR-0068), so a change the
+/// Permissions page commits applies from the server's next request.
+impl PermissionReader for AssistantTools {
+    #[tracing::instrument(name = "Read an Assistant's Permission", level = "debug", skip_all)]
+    fn permission(&self, name: &str, ledger: &Path) -> ToolCall<Option<AssistantPermission>> {
+        let name = name.to_owned();
+        let ledger = ledger.to_path_buf();
+        let pool = Arc::clone(&self.pool);
+        ToolCall::new(async move {
+            let read = async {
+                let mut conn = pool.pool(&ledger).acquire().await?;
+                crate::adapter::assistant_permissions::read_permission(&mut conn, &name).await
+            };
+            read.await.map_err(|error| {
+                tracing::error!(%error, "Couldn't read an Assistant's Permission from the Ledger");
+                ToolFailure::Failed
+            })
         })
     }
 }
@@ -1677,6 +1700,64 @@ mod tests {
         assert!(
             matches!(&add_category, Ok(Some(question)) if question.contains("Takeaway")),
             "{add_category:?}"
+        );
+    }
+
+    /// The server's per-request read of the Open Ledger's Permission (ADR-0076): matched by name
+    /// key, none for a name the Ledger gives none, and a change committed between two reads is
+    /// what the second reads.
+    #[sqlx::test]
+    async fn the_permission_read_finds_a_name_by_its_key_and_sees_each_commit() {
+        use lib_assistant::{Access, Approval};
+
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let path = dir.path().join("sample.pldb");
+        seed::sample_ledger(&path, today()).expect("the Sample Ledger is created");
+        let tools = AssistantTools::bound(Clock::fixed(today()));
+
+        let claude = tools
+            .permission(" claude code ", &path)
+            .await
+            .expect("the Ledger reads")
+            .expect("the Sample Ledger gives Claude Code a Permission");
+        assert_eq!(claude.name, "Claude Code");
+        assert_eq!(claude.levels.get("tags"), Access::Read);
+        assert_eq!(claude.approve, Approval::Ask);
+        assert_eq!(
+            tools.permission("Stranger", &path).await,
+            Ok(None),
+            "a name the Ledger gives none"
+        );
+
+        let (writer, _failures) = Writer::open_ledger(&path).expect("the Ledger opens");
+        writer
+            .run(|pool| async move {
+                sqlx::query("UPDATE assistant_permissions SET approve = 'auto'")
+                    .execute(&pool)
+                    .await?;
+                Ok(())
+            })
+            .expect("the Permission changes");
+        writer.close().expect("the writer closes");
+
+        let changed = tools
+            .permission("Claude Code", &path)
+            .await
+            .expect("the Ledger reads")
+            .expect("still a Permission");
+        assert_eq!(changed.approve, Approval::Auto, "the next read sees it");
+    }
+
+    #[tokio::test]
+    async fn a_permission_read_of_a_ledger_that_wont_read_is_failed() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let tools = AssistantTools::bound(Clock::fixed(today()));
+
+        assert_eq!(
+            tools
+                .permission("Claude Code", &dir.path().join("missing.pldb"))
+                .await,
+            Err(ToolFailure::Failed)
         );
     }
 }

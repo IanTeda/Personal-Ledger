@@ -4,7 +4,7 @@
 
 use lib_viper::assistant::ToolFailure;
 
-use crate::entity::{AccessLevels, Approval, AssistantId, TokenHash};
+use crate::entity::{AssistantId, TokenHash};
 use crate::msg;
 
 /// Whether the MCP server is serving (ADR-0068). A failed permission check on `assistants.conf`
@@ -29,16 +29,20 @@ pub enum Reason {
 }
 
 /// One Assistant as the server checks a request against it: the hash its bearer token must have,
-/// and its level per domain, which filters the tools it is shown and may call (ADR-0070), with
-/// the name its changes' Toasts and History entries are labelled by as it is now (ADR-0075), and
-/// whether each of its changes is asked for first (ADR-0073).
+/// and the name its changes' Toasts and History entries are labelled by as it is now (ADR-0075),
+/// which also finds its Assistant Permission in the Open Ledger. What it may do is not here: the
+/// server reads that from the Permission on each request (ADR-0076).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServedAssistant {
     pub id: AssistantId,
     pub name: String,
     pub token_hash: TokenHash,
-    pub access: AccessLevels,
-    pub approve: Approval,
+}
+
+/// The Message an Assistant named `name` is told when the Open Ledger has no Assistant Permission
+/// for it (ADR-0076): its MCP `initialize` instructions and the tool error of any call it makes.
+pub fn no_permission_message(name: &str) -> String {
+    msg::assistant_no_permission(name)
 }
 
 /// The Message an Assistant's model reads for a tool call that ended in `failure`, the text of
@@ -113,6 +117,17 @@ mod tests {
         assert!(
             tool_failure_message(&ToolFailure::CantApprove).contains("Don't ask"),
             "it names the setting that lets the Assistant write"
+        );
+    }
+
+    #[test]
+    fn an_assistant_with_no_permission_is_told_where_to_set_one() {
+        lib_locale::init_with_layers("en-US", &[msg::LAYER]);
+
+        assert_eq!(
+            no_permission_message("Claude Code"),
+            "This Ledger hasn't given Claude Code access. Set it in Personal Ledger's Settings › \
+             Permissions."
         );
     }
 }

@@ -12,9 +12,10 @@
 //! after switching on shows only in the row; one at a Client's start ([`AssistantsPageEvent::BringUp`])
 //! also raises an Error Toast.
 //!
-//! The Assistants are read when the page is built, again after each Dialog closes and after a use
-//! dates one's Last used ([`AssistantsPageEvent::Used`]), not on every draw, since the file is on
-//! disk. The selection is an Assistant id, resolved on every read,
+//! The Assistants are read when the page is built and again after each Dialog closes, not on every
+//! draw, since the file is on disk. A use dates the Open Ledger's Assistant Permission, not this
+//! page (ADR-0076), and the levels and Approve changes it still draws no longer reach the server
+//! (#1830) until #1832 removes them. The selection is an Assistant id, resolved on every read,
 //! so a revoked Assistant leaves the first row selected.
 //!
 //! At X-Large the page docks a detail pane on the selected Assistant (DESKTOP-148,
@@ -37,7 +38,7 @@ use lib_viper::view::{Hint, count};
 use super::access_summary;
 use super::assistants_pane::{ActivityLine, AssistantsPane, PaneInput, assistants_pane};
 use super::token_step::mcp_address;
-use crate::interactor::{RecordUses, StartServer, Started, SwitchServer, Switched};
+use crate::interactor::{StartServer, Started, SwitchServer, Switched};
 use crate::keymap::{REVOKE, ROTATE, SERVER, assistants_page_keymap};
 use crate::protocols::{
     AssistantChange, AssistantPorts, AssistantsDialog, AssistantsOutcome, AssistantsRouter,
@@ -89,10 +90,6 @@ pub enum AssistantsPageEvent {
     DialogClosed(Option<AssistantsOutcome>),
     /// Whether the detail pane is docked (X-Large), which sends outcomes to ACTIVITY.
     SetDocked(bool),
-    /// A request from this Assistant passed the server's bearer check, as the server sent it to
-    /// the Client's main thread (#1787): it is dated last used today, at most once a day, and the
-    /// table shows it at once (#1757).
-    Used(AssistantId),
 }
 
 /// An action a row's menu offers. Rotate token stays on `r` and `:assistants rotate`.
@@ -436,7 +433,6 @@ impl Presenter for AssistantsPagePresenter {
                     None => {}
                 }
             }
-            AssistantsPageEvent::Used(used) => self.record_use(used),
         }
     }
 
@@ -605,24 +601,6 @@ impl AssistantsPagePresenter {
     fn open(&mut self, dialog: AssistantsDialog, router: &mut dyn AssistantsRouter) {
         if router.open_dialog(dialog) {
             self.open_dialog = Some(dialog);
-        }
-    }
-
-    /// Dates `used` as last used today. One the table already shows used today is skipped without
-    /// reading the file, so a busy Assistant costs one write a day. A write that fails was logged
-    /// by the Interactor and changes nothing here: the request it records was already answered.
-    fn record_use(&mut self, used: AssistantId) {
-        let today = self.ports.clock.today();
-        let shown_today = self.loaded.as_ref().is_ok_and(|assistants| {
-            assistants
-                .iter()
-                .any(|kept| kept.id == used && kept.last_used == Some(today))
-        });
-        if shown_today {
-            return;
-        }
-        if let Ok(true) = (RecordUses { used, today }).run(&*self.ports.file) {
-            self.loaded = self.ports.file.read();
         }
     }
 
@@ -957,53 +935,6 @@ mod tests {
         let rows = page.view().rows;
         assert_eq!(rows[0].access, "read & write · 1 of 7 · no ask");
         assert_eq!(rows[1].access, "read · 1 of 7");
-    }
-
-    #[test]
-    fn the_server_is_handed_each_assistants_approve_changes() {
-        let mut auto = kept(1, "Claude Code");
-        auto.approve = crate::Approval::Auto;
-        let mut page = Page::new(vec![auto, kept(2, "Desk")], true);
-        page.send(AssistantsPageEvent::BringUp);
-
-        let handed = page.fakes.server.handed();
-        let last = handed
-            .last()
-            .expect("the Assistants are handed over on start");
-        let approvals: Vec<_> = last.iter().map(|served| served.approve).collect();
-        assert_eq!(approvals, [crate::Approval::Auto, crate::Approval::Ask]);
-    }
-
-    #[test]
-    fn a_use_shows_today_as_last_used_at_once_and_a_second_the_same_day_writes_nothing() {
-        let mut page = Page::new(vec![kept(1, "Claude Code"), kept(2, "Desk")], true);
-        page.presenter.display(&PageDisplay {
-            date_style: Some(DateStyle::Iso),
-            ..PageDisplay::default()
-        });
-
-        page.send(AssistantsPageEvent::Used(AssistantId(2)));
-
-        let rows = page.view().rows;
-        assert_eq!(rows[0].last_used, "—");
-        assert_eq!(rows[1].last_used, "2026-12-07");
-        assert_eq!(page.fakes.file.writes(), 1);
-
-        page.send(AssistantsPageEvent::Used(AssistantId(2)));
-        assert_eq!(page.fakes.file.writes(), 1);
-        assert!(page.router.notices.is_empty(), "a use raises nothing");
-    }
-
-    #[test]
-    fn a_use_that_wont_save_leaves_the_page_and_raises_nothing() {
-        let mut page = Page::new(vec![kept(1, "Claude Code")], true);
-        page.fakes.file.refuse(Some(Error::WriteFailed));
-
-        page.send(AssistantsPageEvent::Used(AssistantId(1)));
-
-        assert_eq!(page.view().rows[0].last_used, "—");
-        assert!(page.router.notices.is_empty());
-        assert_eq!(page.view().load_error, None);
     }
 
     #[test]

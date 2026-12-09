@@ -1,98 +1,84 @@
 use lib_core::Date;
 
-use crate::Result;
-use crate::entity::AssistantId;
-use crate::protocols::AssistantsFile;
+use crate::entity::name_key;
+use crate::protocols::AssistantPermissions;
 
-/// Date the Assistant `used`, whose request passed the bearer check, as last used `today` (#1743).
-/// Written at most once per Assistant per day: an Assistant already used today, or no longer kept,
-/// changes nothing, and with nothing changed the file isn't written. A use is a read record, so
-/// it logs at `debug`, never `info`; a failure logs at `warn` and is the caller's to drop, since
-/// the request it records has already been answered.
+/// Date the Assistant named `used`, whose request passed the bearer check, as having last used the
+/// Open Ledger `today`, on its Assistant Permission (ADR-0076). Written at most once per Assistant
+/// per day: a Permission already dated today is left as it is, and an Assistant the Ledger has no
+/// Permission for gets none, since a use never grants one. A use is a read record outside History,
+/// so it logs at `debug`, never `info`, and never the name (ADR-0047).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecordUses {
-    pub used: AssistantId,
+    pub used: String,
     pub today: Date,
 }
 
 impl RecordUses {
-    /// Returns whether the file was written.
-    pub fn run(self, file: &dyn AssistantsFile) -> Result<bool> {
-        let outcome = self.apply(file);
-        match &outcome {
-            Ok(true) => tracing::debug!(used = ?self.used, "Dated the Assistant's last use"),
-            Ok(false) => {}
-            Err(error) => {
-                tracing::warn!(used = ?self.used, %error, "Couldn't date the Assistant's last use");
-            }
+    /// Returns whether the Permission was written, for the Client to commit it as one input.
+    pub fn run(self, permissions: &mut dyn AssistantPermissions) -> bool {
+        let key = name_key(&self.used);
+        let due = permissions
+            .list()
+            .iter()
+            .find(|permission| name_key(&permission.name) == key)
+            .is_some_and(|permission| permission.last_used != Some(self.today));
+        if due {
+            permissions.record_use(&self.used, self.today);
+            tracing::debug!("Dated an Assistant's last use of the Ledger");
         }
-        outcome
-    }
-
-    fn apply(&self, file: &dyn AssistantsFile) -> Result<bool> {
-        let mut assistants = file.read()?;
-        let mut changed = false;
-        for assistant in &mut assistants {
-            if assistant.id == self.used && assistant.last_used != Some(self.today) {
-                assistant.last_used = Some(self.today);
-                changed = true;
-            }
-        }
-        if changed {
-            file.write(&assistants)?;
-        }
-        Ok(changed)
+        due
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fake::InMemoryAssistantsFile;
-    use crate::interactor::test_support::{day, kept};
-    use crate::{Assistant, Error};
+    use crate::entity::AssistantPermission;
+    use crate::fake::InMemoryAssistantPermissions;
+    use crate::interactor::test_support::day;
 
-    fn used(id: u32, today: &str) -> RecordUses {
+    fn used(name: &str, today: &str) -> RecordUses {
         RecordUses {
-            used: AssistantId(id),
+            used: name.to_owned(),
             today: day(today),
         }
     }
 
-    #[test]
-    fn a_first_use_of_the_day_dates_the_assistant_and_a_second_writes_nothing() {
-        let file = InMemoryAssistantsFile::holding(vec![kept(1, "a"), kept(2, "b")]);
-
-        assert_eq!(used(2, "2026-12-07").run(&file), Ok(true));
-        let dated = Assistant {
-            last_used: Some(day("2026-12-07")),
-            ..kept(2, "b")
-        };
-        assert_eq!(file.read(), Ok(vec![kept(1, "a"), dated.clone()]));
-
-        assert_eq!(file.writes(), 1);
-        assert_eq!(used(2, "2026-12-07").run(&file), Ok(false));
-        assert_eq!(file.writes(), 1, "a second use the same day writes nothing");
-
-        assert_eq!(used(2, "2026-12-08").run(&file), Ok(true));
-        assert_eq!(file.writes(), 2, "the next day's first use writes again");
+    fn holding(names: &[&str]) -> InMemoryAssistantPermissions {
+        InMemoryAssistantPermissions {
+            permissions: names
+                .iter()
+                .map(|name| AssistantPermission::new(name))
+                .collect(),
+        }
     }
 
     #[test]
-    fn an_assistant_no_longer_kept_changes_nothing() {
-        let file = InMemoryAssistantsFile::holding(vec![kept(1, "a")]);
+    fn a_first_use_of_the_day_dates_the_permission_and_a_second_writes_nothing() {
+        let mut permissions = holding(&["Claude Code", "Desk"]);
 
-        assert_eq!(used(9, "2026-12-07").run(&file), Ok(false));
-        assert_eq!(file.writes(), 0);
+        assert!(used(" claude code ", "2026-12-07").run(&mut permissions));
+        let listed = permissions.list();
+        assert_eq!(listed[0].last_used, Some(day("2026-12-07")));
+        assert_eq!(listed[1].last_used, None);
+
+        assert!(
+            !used("Claude Code", "2026-12-07").run(&mut permissions),
+            "a second use the same day writes nothing"
+        );
+        assert!(
+            used("Claude Code", "2026-12-08").run(&mut permissions),
+            "the next day's first use writes again"
+        );
+        assert_eq!(permissions.list()[0].last_used, Some(day("2026-12-08")));
     }
 
     #[test]
-    fn a_failed_write_is_returned_and_leaves_the_file_as_it_was() {
-        let file = InMemoryAssistantsFile::holding(vec![kept(1, "a")]);
-        file.refuse(Some(Error::WriteFailed));
+    fn an_assistant_with_no_permission_gets_none() {
+        let mut permissions = holding(&["Claude Code"]);
 
-        assert_eq!(used(1, "2026-12-07").run(&file), Err(Error::WriteFailed));
-        file.refuse(None);
-        assert_eq!(file.read(), Ok(vec![kept(1, "a")]));
+        assert!(!used("Stranger", "2026-12-07").run(&mut permissions));
+        assert_eq!(permissions, holding(&["Claude Code"]));
     }
 }

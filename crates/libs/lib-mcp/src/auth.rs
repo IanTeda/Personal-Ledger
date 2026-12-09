@@ -11,21 +11,19 @@ use axum::extract::{Request, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use lib_assistant::{AccessLevels, Approval, AssistantId, ServedAssistant, TokenHash};
+use lib_assistant::{AssistantId, ServedAssistant, TokenHash};
 use tokio_util::sync::CancellationToken;
 
 use crate::used::UseSender;
 
 /// The Assistant a request passed the bearer check as, put in the request's extensions for the
-/// tool handlers to filter by.
+/// tool handlers, which filter by its name's Assistant Permission in the Open Ledger (ADR-0076).
 #[derive(Debug, Clone)]
 pub(crate) struct Caller {
     pub(crate) id: AssistantId,
-    /// The Assistant's name as last handed, which labels its changes (ADR-0075).
+    /// The Assistant's name as last handed, which labels its changes (ADR-0075) and finds its
+    /// Assistant Permission (ADR-0076).
     pub(crate) name: String,
-    pub(crate) access: AccessLevels,
-    /// Whether each write is approved first (ADR-0073).
-    pub(crate) approve: Approval,
     /// The hash the request's token matched, which an approval is bound to so a rotation voids it
     /// (ADR-0073).
     pub(crate) token_hash: TokenHash,
@@ -64,8 +62,6 @@ impl Assistants {
                 Caller {
                     id: assistant.id,
                     name: assistant.name,
-                    access: assistant.access,
-                    approve: assistant.approve,
                     token_hash: assistant.token_hash,
                     revoked,
                 },
@@ -102,8 +98,9 @@ pub(crate) async fn bearer(
         tracing::warn!("Refused an MCP request with no token or one no Assistant holds");
         return unauthorised();
     };
-    // Any request that passes is a use; the Client dates it, at most once a day (#1743).
-    assistants.uses.used(caller.id);
+    // Any request that passes is a use; the Client dates its Permission, at most once a day
+    // (ADR-0076).
+    assistants.uses.used(&caller.name);
     let revoked = caller.revoked.clone();
     request.extensions_mut().insert(caller);
     tokio::select! {

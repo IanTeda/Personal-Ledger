@@ -7,12 +7,12 @@
 //! [`AssistantsRouter`].
 
 use std::cell::Cell;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use lib_core::{Clock, Date};
 use lib_toast::Notify;
-use lib_viper::assistant::{ToolAccess, ToolDescriptor};
+use lib_viper::assistant::{ToolAccess, ToolCall, ToolDescriptor};
 
 use crate::Result;
 use crate::entity::{Access, Approval, Assistant, AssistantId, AssistantPermission, Token};
@@ -57,6 +57,18 @@ pub trait AssistantPermissions {
     /// Notes `date` as the day `name` last used the Ledger, outside History. Nothing where it has no
     /// Permission: a use never grants one.
     fn record_use(&mut self, name: &str, date: Date);
+}
+
+/// How the MCP server reads the Open Ledger's Assistant Permission for the Assistant a request
+/// came from (ADR-0076), afresh on each request, so a change on the Permissions page applies from
+/// the next one. `lib-database` answers it over the server's read-only pool (ADR-0068). `Send` and
+/// `Sync` with a runtime-free future, as [`lib_viper::assistant::AssistantToolbox`] is, since the
+/// server reads it from its Tokio workers.
+pub trait PermissionReader: Send + Sync {
+    /// The Permission of the Assistant named `name`, matched by [`crate::name_key`], in the Ledger
+    /// file at `ledger`; none where the Ledger gives it none. A Ledger that can't be read fails as
+    /// [`lib_viper::assistant::ToolFailure::Failed`], the reader logging why.
+    fn permission(&self, name: &str, ledger: &Path) -> ToolCall<Option<AssistantPermission>>;
 }
 
 /// Makes a new token, each one different (ADR-0067). The Client draws 32 bytes from the OS random

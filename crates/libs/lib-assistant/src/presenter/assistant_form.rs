@@ -1055,7 +1055,6 @@ mod tests {
 
         let kept = dialog.fakes.file.read().expect("the in-memory file reads");
         assert_eq!(kept[0].approve, Approval::Auto);
-        assert_eq!(dialog.fakes.server.handed()[0][0].approve, Approval::Auto);
         assert_eq!(
             dialog.view().created.expect("the token step").access,
             "read & write 1 · read 6 of 7 · no ask"
@@ -1078,7 +1077,6 @@ mod tests {
 
         let kept = dialog.fakes.file.read().expect("the in-memory file reads");
         assert_eq!(kept[0].approve, Approval::Ask);
-        assert_eq!(dialog.fakes.server.handed()[0][0].approve, Approval::Ask);
     }
 
     #[test]

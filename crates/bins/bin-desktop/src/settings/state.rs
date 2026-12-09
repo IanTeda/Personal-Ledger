@@ -145,21 +145,6 @@ impl SettingsView {
         });
     }
 
-    /// A request from `used` passed the server's bearer check: the AI assistants page dates the
-    /// Assistant's Last used, at most once a day, and redraws it at once (#1757).
-    pub fn assistants_used(
-        &mut self,
-        used: lib_assistant::AssistantId,
-        cx: &mut Context<'_, Self>,
-    ) {
-        self.pages.ai_assistants.update(cx, |page, cx| {
-            page.told(
-                lib_assistant::presenter::AssistantsPageEvent::Used(used),
-                cx,
-            );
-        });
-    }
-
     /// The Client started: the AI assistants page brings the server up if it is switched on
     /// (ADR-0068), queueing an Error Toast for a failure.
     pub fn bring_up_assistants(&mut self, cx: &mut Context<'_, Self>) {

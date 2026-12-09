@@ -24,7 +24,7 @@ use crossterm::event::{KeyCode, KeyEvent};
 use lib_assistant::presenter::{
     AssistantsPageEvent, AssistantsPagePresenter, AssistantsPageViewModel, LedgerState,
 };
-use lib_assistant::{AssistantId, AssistantPorts, Clipboard};
+use lib_assistant::{AssistantPorts, Clipboard};
 use lib_core::configuration::KeyBindingConfig;
 use lib_list_cursor::Step;
 use lib_mcp::AssistantHosting;
@@ -117,13 +117,6 @@ impl AssistantsHost {
             state: LedgerState::from(path.is_some()),
             path: path.map(Path::to_path_buf),
         });
-    }
-
-    /// Hands the page the Assistant a request has passed the server's bearer check as, which dates
-    /// its Last used at most once a day (#1757). Called as the server sends each use, since the
-    /// server runs on Tokio and never writes `assistants.conf` (ADR-0071, #1787).
-    pub fn record_uses(&mut self, used: AssistantId) {
-        self.send(AssistantsPageEvent::Used(used));
     }
 
     /// Stops the server as the Shell quits, giving in-flight responses their grace (ADR-0068).

@@ -109,10 +109,6 @@ fn approve_changes_is_dim_until_a_domain_is_read_and_write_and_dont_ask_is_kept(
     ui.press("enter");
     let kept = fakes.file.read().expect("the in-memory file reads");
     assert_eq!(kept[0].approve, lib_assistant::Approval::Auto);
-    assert_eq!(
-        fakes.server.handed().last().map(|served| served[0].approve),
-        Some(lib_assistant::Approval::Auto)
-    );
     let access = page(&mut ui).access;
     assert!(access[0].ends_with(" · no ask"), "{access:?}");
 }
@@ -388,36 +384,78 @@ fn each_ledger_opened_swapped_and_closed_reaches_the_server(app: &mut TestAppCon
     );
 }
 
-#[gpui::test]
-fn a_request_dates_its_assistants_last_used_on_the_open_page(app: &mut TestAppContext) {
-    let fakes = AssistantFakes::install(app, &["Claude Code", "Desk"], true);
-    let mut ui = Harness::new(app);
-    focused(&mut ui);
-    assert_eq!(page(&mut ui).last_used, ["—", "—"]);
-
-    fakes.uses.used(page(&mut ui).ids[1]);
-    ui.cx.run_until_parked();
-
-    assert_eq!(
-        page(&mut ui).last_used,
-        ["—", "Jun 15, 2026"],
-        "without reopening Settings"
-    );
-    let kept = fakes.file.read().expect("the in-memory file reads");
-    assert_eq!(kept[1].last_used, Some(common::today()));
+/// The Last used of each Assistant Permission in the Open Ledger, by name.
+fn permissions_last_used(ui: &Harness<'_>) -> Vec<(String, Option<lib_core::Date>)> {
+    ui.stores(|stores| {
+        stores
+            .assistant_permissions
+            .borrow()
+            .permissions()
+            .iter()
+            .map(|row| (row.permission.name.clone(), row.permission.last_used))
+            .collect()
+    })
 }
 
 #[gpui::test]
-fn a_use_that_wont_save_changes_nothing_and_raises_no_toast(app: &mut TestAppContext) {
-    let fakes = AssistantFakes::install(app, &["Claude Code"], true);
+fn a_request_dates_its_permission_in_the_open_ledger_once_a_day(app: &mut TestAppContext) {
+    let fakes = AssistantFakes::install(app, &["Claude Code", "Desk"], true);
     let mut ui = Harness::new(app);
     focused(&mut ui);
-    fakes.file.refuse(Some(lib_assistant::Error::WriteFailed));
+    assert_eq!(
+        permissions_last_used(&ui),
+        [("Claude Code".to_string(), None)],
+        "the Sample Ledger gives only Claude Code a Permission"
+    );
+    let before = ui.commits();
 
-    fakes.uses.used(page(&mut ui).ids[0]);
+    fakes.uses.used("Claude Code");
     ui.cx.run_until_parked();
 
-    assert_eq!(page(&mut ui).last_used, ["—"]);
+    assert_eq!(
+        permissions_last_used(&ui),
+        [("Claude Code".to_string(), Some(common::today()))]
+    );
+    assert_eq!(ui.commits(), before + 1, "the use is one input's commit");
+
+    fakes.uses.used("Claude Code");
+    ui.cx.run_until_parked();
+    assert_eq!(
+        ui.commits(),
+        before + 1,
+        "a second use the same day writes nothing"
+    );
+
+    fakes.uses.used("Desk");
+    ui.cx.run_until_parked();
+    assert_eq!(
+        ui.commits(),
+        before + 1,
+        "no Permission, so nothing is written"
+    );
+    assert_eq!(
+        permissions_last_used(&ui).len(),
+        1,
+        "a use never grants one"
+    );
+    assert_eq!(
+        page(&mut ui).last_used,
+        ["—", "—"],
+        "the page no longer dates a use"
+    );
+    assert!(ui.toast_texts().is_empty(), "{:?}", ui.toast_texts());
+}
+
+#[gpui::test]
+fn with_no_ledger_open_a_use_writes_nothing(app: &mut TestAppContext) {
+    let fakes = AssistantFakes::install(app, &["Claude Code"], true);
+    let mut ui = Harness::without_ledger(app);
+    let before = ui.commits();
+
+    fakes.uses.used("Claude Code");
+    ui.cx.run_until_parked();
+
+    assert_eq!(ui.commits(), before);
     assert!(ui.toast_texts().is_empty(), "{:?}", ui.toast_texts());
 }
 

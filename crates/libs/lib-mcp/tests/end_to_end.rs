@@ -1,6 +1,8 @@
 //! The MCP server end to end (ADR-0071, testing layer 4): a real listener on port 0, driven by
 //! JSON-RPC posts over `reqwest` as an Assistant makes them, over a fake [`AssistantToolbox`], with
-//! no `lib-database` and no Ledger file. A write tool's call goes over the write channel to a test
+//! no `lib-database` and no Ledger file. Each Assistant's levels and Approve changes are its
+//! Assistant Permission, which the fake reads from memory on each request as `lib-database` reads
+//! the Open Ledger (ADR-0076). A write tool's call goes over the write channel to a test
 //! thread standing in for the Client's main thread (ADR-0074). An Assistant on Ask each time has
 //! each write approved first through a form elicitation and a signed `requestState` (ADR-0073),
 //! posted as a 2026-07-28 client does. It follows `bin-sync-server`'s `auth_flow.rs`.
@@ -12,14 +14,16 @@
     reason = "integration test crate: a failed setup should fail the test"
 )]
 
+use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use lib_assistant::{
-    Access, AccessLevels, Approval, AssistantId, AssistantServer, Reason, ServedAssistant,
-    ServerStatus, TokenHash, tool_failure_message,
+    Access, AccessLevels, Approval, AssistantId, AssistantPermission, AssistantServer,
+    PermissionReader, Reason, ServedAssistant, ServerStatus, TokenHash, name_key,
+    no_permission_message, tool_failure_message,
 };
 use lib_mcp::{McpServer, UseSender, WriteCalls, use_channel, write_channel};
 use lib_viper::assistant::{
@@ -36,6 +40,8 @@ const WRITER: &str = "plk_writer";
 const ASKER: &str = "plk_asker";
 /// Another at Read & write on Ask each time.
 const OTHER_ASKER: &str = "plk_other_asker";
+/// Served, but with no Assistant Permission in the Open Ledger.
+const STRANGER: &str = "plk_stranger";
 
 /// Tags' `list_tags` and `hold` (which blocks until released), and the write tools `retag`, which
 /// the test thread answering writes doesn't know, `add_tag` and `edit_tag`, Payees' `list_payees`
@@ -45,11 +51,44 @@ const OTHER_ASKER: &str = "plk_other_asker";
 #[derive(Clone, Default)]
 struct FakeToolbox(Arc<Held>);
 
-/// How many `hold` calls are in, and what lets them out.
+/// How many `hold` calls are in, what lets them out, and the Open Ledger's Assistant Permissions
+/// by name key, which a test changes between requests.
 #[derive(Default)]
 struct Held {
     holding: AtomicUsize,
     release: Notify,
+    permissions: Mutex<HashMap<String, AssistantPermission>>,
+}
+
+impl Held {
+    /// Gives `permission` to its name in the Open Ledger, replacing any it had.
+    fn permit(&self, permission: AssistantPermission) {
+        self.permissions
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(name_key(&permission.name), permission);
+    }
+
+    /// Takes the Permission of the Assistant named `name` away.
+    fn deny(&self, name: &str) {
+        self.permissions
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&name_key(name));
+    }
+}
+
+/// The Open Ledger's Permissions, read afresh on each request as `lib-database` reads them.
+impl PermissionReader for FakeToolbox {
+    fn permission(&self, name: &str, _ledger: &Path) -> ToolCall<Option<AssistantPermission>> {
+        let permission = self
+            .permissions
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&name_key(name))
+            .cloned();
+        ToolCall::new(async move { Ok(permission) })
+    }
 }
 
 impl std::ops::Deref for FakeToolbox {
@@ -147,27 +186,34 @@ impl AssistantToolbox for FakeToolbox {
     }
 }
 
-fn served(id: u32, token: &str, tags: Access, approve: Approval) -> ServedAssistant {
+fn served(id: u32, token: &str) -> ServedAssistant {
     ServedAssistant {
         id: AssistantId(id),
         name: format!("Assistant {id}"),
         token_hash: TokenHash::of(token),
-        access: [("tags", tags)].into_iter().collect::<AccessLevels>(),
-        approve,
     }
 }
 
-/// As [`served`], at Read & write on the Payees and Categories too.
-fn served_widely(id: u32, token: &str, approve: Approval) -> ServedAssistant {
-    ServedAssistant {
-        access: [
+/// The Permission of the Assistant `id` serves as, at `tags` on the Tags.
+fn permission(id: u32, tags: Access, approve: Approval) -> AssistantPermission {
+    AssistantPermission {
+        levels: [("tags", tags)].into_iter().collect::<AccessLevels>(),
+        approve,
+        ..AssistantPermission::new(&format!("Assistant {id}"))
+    }
+}
+
+/// As [`permission`], at Read & write on the Tags, Payees and Categories.
+fn permission_widely(id: u32, approve: Approval) -> AssistantPermission {
+    AssistantPermission {
+        levels: [
             ("tags", Access::ReadWrite),
             ("payees", Access::ReadWrite),
             ("categories", Access::ReadWrite),
         ]
         .into_iter()
         .collect::<AccessLevels>(),
-        ..served(id, token, Access::ReadWrite, approve)
+        ..permission(id, Access::ReadWrite, approve)
     }
 }
 
@@ -175,8 +221,9 @@ fn served_widely(id: u32, token: &str, approve: Approval) -> ServedAssistant {
 const HOME: &str = "/ledgers/home.pldb";
 
 /// A server On at a port of its own, serving a reader (Tags at Read), a writer (Tags at Read &
-/// write, on Don't ask) and two askers (Tags at Read & write, on Ask each time), with a Ledger
-/// open, and the channel its writes reach the Client's main thread on.
+/// write, on Don't ask), two askers (Tags at Read & write, on Ask each time) and a stranger the
+/// Ledger gives no Permission, with a Ledger open, and the channel its writes reach the Client's
+/// main thread on.
 fn serve_writing(
     toolbox: &FakeToolbox,
     slot_wait: Duration,
@@ -212,6 +259,7 @@ fn serve_using(
     let (writes, calls) = write_channel();
     let mut server = McpServer::new(
         Arc::new(toolbox.clone()),
+        Arc::new(toolbox.clone()),
         tokio::runtime::Handle::current(),
         writes,
         uses,
@@ -222,11 +270,16 @@ fn serve_using(
         server = server.with_approval_ttl(ttl);
     }
     server.set_assistants(vec![
-        served(1, READER, Access::Read, Approval::Ask),
-        served(2, WRITER, Access::ReadWrite, Approval::Auto),
-        served_widely(3, ASKER, Approval::Ask),
-        served(4, OTHER_ASKER, Access::ReadWrite, Approval::Ask),
+        served(1, READER),
+        served(2, WRITER),
+        served(3, ASKER),
+        served(4, OTHER_ASKER),
+        served(5, STRANGER),
     ]);
+    toolbox.permit(permission(1, Access::Read, Approval::Ask));
+    toolbox.permit(permission(2, Access::ReadWrite, Approval::Auto));
+    toolbox.permit(permission_widely(3, Approval::Ask));
+    toolbox.permit(permission(4, Access::ReadWrite, Approval::Ask));
     server.set_ledger(Some(HOME.into()));
     let ServerStatus::On { port } = server.start(0) else {
         panic!("the server starts on a free port: {:?}", server.status());
@@ -356,7 +409,7 @@ async fn each_assistant_whose_request_passes_the_bearer_check_is_sent_once_as_a_
     rpc(&url, READER, &list).await;
     rpc(&url, READER, &call_tool("list_tags")).await;
 
-    assert_eq!(uses.recv().await, Some(AssistantId(1)));
+    assert_eq!(uses.recv().await.as_deref(), Some("Assistant 1"));
     assert!(
         tokio::time::timeout(Duration::from_millis(100), uses.recv())
             .await
@@ -365,8 +418,8 @@ async fn each_assistant_whose_request_passes_the_bearer_check_is_sent_once_as_a_
     );
     rpc(&url, READER, &list).await;
     assert_eq!(
-        uses.recv().await,
-        Some(AssistantId(1)),
+        uses.recv().await.as_deref(),
+        Some("Assistant 1"),
         "a use received is sent again"
     );
     drop(server);
@@ -486,7 +539,7 @@ async fn revoke_cuts_an_assistant_off_at_once_its_call_in_flight_included() {
         tokio::task::yield_now().await;
     }
 
-    server.set_assistants(vec![served(2, WRITER, Access::ReadWrite, Approval::Auto)]);
+    server.set_assistants(vec![served(2, WRITER)]);
 
     assert_eq!(held.await.unwrap(), StatusCode::UNAUTHORIZED);
     let after = post(&url, Some(READER), &call_tool("list_tags")).await;
@@ -511,10 +564,7 @@ async fn rotating_refuses_the_old_token_at_once_and_passes_the_new_one() {
         tokio::task::yield_now().await;
     }
 
-    server.set_assistants(vec![
-        served(1, "plk_reader_rotated", Access::Read, Approval::Ask),
-        served(2, WRITER, Access::ReadWrite, Approval::Auto),
-    ]);
+    server.set_assistants(vec![served(1, "plk_reader_rotated"), served(2, WRITER)]);
 
     assert_eq!(
         held.await.unwrap(),
@@ -533,6 +583,7 @@ async fn a_port_in_use_is_not_running_with_that_reason() {
     let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = taken.local_addr().unwrap().port();
     let server = McpServer::new(
+        Arc::new(FakeToolbox::default()),
         Arc::new(FakeToolbox::default()),
         tokio::runtime::Handle::current(),
         write_channel().0,
@@ -1014,7 +1065,7 @@ async fn an_approval_asked_under_a_token_since_rotated_is_refused_as_expired() {
         serve_writing(&toolbox, Duration::from_secs(10), Duration::from_secs(30));
     let state = ask(&url, ASKER, "holiday").await;
     let rotated = "plk_asker_rotated";
-    server.set_assistants(vec![served_widely(3, rotated, Approval::Ask)]);
+    server.set_assistants(vec![served(3, rotated)]);
 
     let refused = rpc(
         &url,
@@ -1179,5 +1230,119 @@ async fn a_first_call_that_changes_nothing_asks_nothing_and_answers_changed_fals
     assert_eq!(
         response["result"]["structuredContent"]["changed"],
         json!(false)
+    );
+}
+
+/// The `initialize` an Assistant's host opens with.
+fn initialize() -> Value {
+    request(
+        "initialize",
+        json!({
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": { "name": "a test host", "version": "1.0" },
+        }),
+    )
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_assistant_the_ledger_gives_no_permission_lists_nothing_and_is_told_why() {
+    let (_toolbox, _server, url) = started();
+    let told = json!(no_permission_message("Assistant 5"));
+
+    let listed_tools = rpc(&url, STRANGER, &request("tools/list", json!({}))).await;
+    let opened = rpc(&url, STRANGER, &initialize()).await;
+    let read = rpc(&url, STRANGER, &call_tool("list_tags")).await;
+    let unknown = rpc(&url, STRANGER, &call_tool("drop_tables")).await;
+    let permitted = rpc(&url, READER, &initialize()).await;
+
+    assert_eq!(listed(&listed_tools), Vec::<&str>::new());
+    assert_eq!(opened["result"]["instructions"], told, "{opened}");
+    assert_eq!(failure_text(&read), &told);
+    assert_eq!(failure_text(&unknown), &told, "any call answers it");
+    assert_eq!(
+        permitted["result"]["instructions"],
+        Value::Null,
+        "an Assistant with a Permission is told nothing: {permitted}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn with_no_ledger_open_every_tool_is_listed_and_a_call_says_none_is_open() {
+    let (_toolbox, server, url) = started();
+    server.set_ledger(None);
+
+    let listed_tools = rpc(&url, STRANGER, &request("tools/list", json!({}))).await;
+    let read = rpc(&url, STRANGER, &call_tool("list_tags")).await;
+
+    assert_eq!(listed(&listed_tools).len(), 8, "{listed_tools}");
+    assert_eq!(
+        failure_text(&read),
+        &json!(tool_failure_message(&ToolFailure::NoLedgerOpen))
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_permission_changed_between_two_requests_applies_on_the_second() {
+    let (toolbox, _server, url) = started();
+    let list = request("tools/list", json!({}));
+    assert_eq!(
+        listed(&rpc(&url, READER, &list).await),
+        ["list_tags", "hold"]
+    );
+
+    toolbox.permit(AssistantPermission {
+        levels: [("payees", Access::Read)].into_iter().collect(),
+        ..permission(1, Access::Off, Approval::Ask)
+    });
+
+    assert_eq!(
+        listed(&rpc(&url, READER, &list).await),
+        ["list_payees"],
+        "Tags now Off, Payees at Read"
+    );
+    let withheld = rpc(&url, READER, &call_tool("list_tags")).await;
+    assert_eq!(
+        withheld["error"]["code"],
+        json!(-32602),
+        "a domain Off is an unknown tool"
+    );
+
+    toolbox.deny("Assistant 1");
+    let gone = rpc(&url, READER, &call_tool("list_tags")).await;
+    assert_eq!(
+        failure_text(&gone),
+        &json!(no_permission_message("Assistant 1"))
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn approve_changes_follows_the_permission_from_one_request_to_the_next() {
+    let (toolbox, _server, url) = started();
+
+    let asked_first = rpc(
+        &url,
+        OTHER_ASKER,
+        &asked("holiday", eliciting(), None, None),
+    )
+    .await;
+    assert_eq!(
+        asked_first["result"]["resultType"],
+        json!("input_required"),
+        "on Ask each time: {asked_first}"
+    );
+
+    toolbox.permit(permission(4, Access::ReadWrite, Approval::Auto));
+    let made = rpc(
+        &url,
+        OTHER_ASKER,
+        &asked("holiday", eliciting(), None, None),
+    )
+    .await;
+
+    assert_eq!(
+        made["result"]["structuredContent"],
+        json!({ "name": "holiday", "assistant": "Assistant 4", "changed": true }),
+        "on Don't ask the change is made at once: {made}"
     );
 }

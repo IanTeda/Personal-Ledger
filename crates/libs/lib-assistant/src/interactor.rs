@@ -1,8 +1,8 @@
 //! One Interactor per Assistant intent, each a request value whose `run` takes the ports it needs.
 //! Each reads the file, checks its rule, and writes the whole file back only when the rule holds,
 //! so a refusal leaves the file as it was. Each logs its outcome at `info` by the Assistant's id,
-//! never its name or token (ADR-0047), but Record uses, a read record, which logs at `debug`
-//! (#1743).
+//! never its name or token (ADR-0047). Record uses is the one that writes the Open Ledger's
+//! Assistant Permission rather than the file, and, a read record, logs at `debug` (ADR-0076).
 
 mod add_assistant;
 mod change_port;
@@ -37,8 +37,6 @@ fn hand_over(server: &dyn AssistantServer, assistants: &[Assistant]) {
                 id: assistant.id,
                 name: assistant.name.clone(),
                 token_hash: assistant.token_sha256.clone(),
-                access: assistant.access.clone(),
-                approve: assistant.approve,
             })
             .collect(),
     );

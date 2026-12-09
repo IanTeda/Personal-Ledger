@@ -3,12 +3,13 @@
 //! the page Presenter tells of each Ledger opened or closed, and `[AI-Assistants]` as start-up read
 //! it. A Client builds
 //! [`AssistantHosting::device`], this crate's server on its Tokio runtime, over the bound tools it
-//! hands in as an [`AssistantToolbox`]; a test builds one over a fake server, so none binds a
+//! hands in as an [`AssistantToolbox`] and the [`lib_assistant::PermissionReader`] each request's
+//! Assistant Permission is read through (ADR-0076); a test builds one over a fake server, so none binds a
 //! socket. A Client given none stands [`AssistantHosting::detached`]: no file, a server that never
 //! runs and no tools bound, so it lists no domains. The channels the server sends writes and uses
 //! on are here too: the write channel, whose calls the Client runs on its own tools over the Open
-//! Ledger (ADR-0074), and the use channel, whose uses the Client hands to the page to date its
-//! Last used (#1787).
+//! Ledger (ADR-0074), and the use channel, whose uses the Client dates on the Open Ledger's
+//! Assistant Permission (#1787, ADR-0076).
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -16,8 +17,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use lib_assistant::{
-    AssistantDomain, AssistantPorts, AssistantServer, AssistantsFile, Clipboard, Reason,
-    ServedAssistant, ServerStatus, ServerSwitch, TokenMint,
+    AssistantDomain, AssistantPorts, AssistantServer, AssistantsFile, Clipboard, PermissionReader,
+    Reason, ServedAssistant, ServerStatus, ServerSwitch, TokenMint,
 };
 use lib_viper::assistant::AssistantToolbox;
 
@@ -48,19 +49,25 @@ pub struct AssistantHosting {
 
 impl AssistantHosting {
     /// The device's: its `assistants.conf`, tokens from the OS random source, the switch written
-    /// through `config`'s writer, and the MCP server serving `toolbox` on `runtime`, or with no
-    /// runtime a server that never runs.
-    pub fn device(
+    /// through `config`'s writer, and the MCP server serving `tools` on `runtime`, each Assistant
+    /// as the Assistant Permission `tools` reads from the Open Ledger allows (ADR-0076), or with
+    /// no runtime a server that never runs.
+    pub fn device<T>(
         config: &lib_config::Config,
         runtime: Option<tokio::runtime::Handle>,
-        toolbox: Arc<dyn AssistantToolbox>,
-    ) -> Self {
+        tools: Arc<T>,
+    ) -> Self
+    where
+        T: AssistantToolbox + PermissionReader + 'static,
+    {
         let section = config.ai_assistants_config();
+        let toolbox: Arc<dyn AssistantToolbox> = tools.clone();
+        let permissions: Arc<dyn PermissionReader> = tools;
         let domains = domains_of(toolbox.as_ref());
         let (writes, calls) = write_channel();
         let (used, uses) = use_channel();
         let server: Rc<dyn AssistantServer> = match runtime {
-            Some(runtime) => Rc::new(McpServer::new(toolbox, runtime, writes, used)),
+            Some(runtime) => Rc::new(McpServer::new(toolbox, permissions, runtime, writes, used)),
             None => Rc::new(Unserved::default()),
         };
         Self {

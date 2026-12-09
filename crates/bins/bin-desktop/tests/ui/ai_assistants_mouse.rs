@@ -362,15 +362,19 @@ fn rotate_tokens_buttons_rotate_copy_and_close_on_done(app: &mut TestAppContext)
 }
 
 #[gpui::test]
-fn a_request_dates_last_used_on_the_page_reached_by_clicks(app: &mut TestAppContext) {
+fn a_request_leaves_last_used_on_the_page_reached_by_clicks(app: &mut TestAppContext) {
     let fakes = AssistantFakes::install(app, &["Claude Code"], true);
     let mut ui = on_assistants(app);
     assert_eq!(page(&mut ui).last_used, ["—"]);
 
-    fakes.uses.used(page(&mut ui).ids[0]);
+    fakes.uses.used("Claude Code");
     ui.cx.run_until_parked();
 
-    assert_eq!(page(&mut ui).last_used, ["Jun 15, 2026"]);
+    assert_eq!(
+        page(&mut ui).last_used,
+        ["—"],
+        "a use dates the Open Ledger's Permission, not the page (ADR-0076)"
+    );
 }
 
 /// The docked pane's group slugs and the ASSISTANT group's title.

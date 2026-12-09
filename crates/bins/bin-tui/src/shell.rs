@@ -430,6 +430,22 @@ impl Shell {
         self.raise_assistant_toasts();
     }
 
+    /// Dates the Last used of the Assistant Permission the Open Ledger gives the Assistant named
+    /// `used`, whose request passed the server's bearer check, at most once a day, committing only
+    /// when it wrote (ADR-0076). With no Ledger open, or no Permission for the name, nothing is
+    /// written: a use never grants one.
+    pub fn record_assistant_use(&mut self, used: String) {
+        let Some(ledger) = &self.ledger else {
+            return;
+        };
+        let today = self.clock.today();
+        let permissions = ledger.ports.assistant_permissions();
+        let wrote = lib_assistant::RecordUses { used, today }.run(&mut *permissions.borrow_mut());
+        if wrote {
+            ledger.units.commit();
+        }
+    }
+
     /// Runs one write tool's call from the Assistants' server on the Open Ledger's stores, as one
     /// input with one commit, and raises its Info Toast naming the Assistant (ADR-0074). The TUI
     /// keeps no History, so its label goes nowhere else (ADR-0075); the Views still drawing
@@ -876,8 +892,7 @@ impl Shell {
                     continue;
                 }
                 Some(used) = next_use(&mut self.assistant_uses) => {
-                    self.assistants.borrow_mut().record_uses(used);
-                    tui.draw(|frame| self.draw(frame))?;
+                    self.record_assistant_use(used);
                     continue;
                 }
             };
@@ -3241,9 +3256,9 @@ async fn next_write(writes: Option<&mut lib_mcp::WriteCalls>) -> Option<lib_mcp:
     writes?.recv().await
 }
 
-/// The next Assistant the Assistants' server sends a use of; `None`, which disables the event
-/// loop's branch, with no server or once it has gone.
-async fn next_use(uses: &mut Option<lib_mcp::Uses>) -> Option<lib_assistant::AssistantId> {
+/// The name of the next Assistant the Assistants' server sends a use of; `None`, which disables
+/// the event loop's branch, with no server or once it has gone.
+async fn next_use(uses: &mut Option<lib_mcp::Uses>) -> Option<String> {
     uses.as_mut()?.recv().await
 }
 
@@ -3567,38 +3582,49 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_use_the_server_sends_dates_the_assistants_last_use_once_a_day() {
+    async fn a_use_the_server_sends_dates_the_open_ledgers_permission_once_a_day() {
         crate::locale::init_for_tests();
         let (hosting, _server) = recording_hosting(true);
         let (sender, uses) = lib_mcp::use_channel();
         let hosting = hosting.with_used(uses);
-        let assistant = lib_assistant::Assistant {
-            id: lib_assistant::AssistantId(1),
-            name: "Claude Code".into(),
-            access: lib_assistant::AccessLevels::default(),
-            token_sha256: lib_assistant::TokenHash::of("plk_test"),
-            created: SAMPLE_DAY,
-            last_used: None,
-            approve: lib_assistant::Approval::Ask,
-        };
-        let file = Rc::new(lib_assistant::fake::InMemoryAssistantsFile::holding(vec![
-            assistant,
-        ]));
-        let hosting = hosting.with_file(file.clone());
-        let mut shell = Shell::new(test_clock()).with_assistants(hosting, assistant_tools());
-        shell.bring_up_assistants();
+        let (stores, commits) = Stores::fake(lib_database::FakeStores::sample(SAMPLE_DAY));
+        let mut shell = Shell::new(test_clock())
+            .with_assistants(hosting, assistant_tools())
+            .with_open_ledger("test.pldb", stores);
+        let permissions = shell
+            .ledger
+            .as_ref()
+            .map(|ledger| ledger.ports.assistant_permissions())
+            .expect("a Ledger is open");
+        let before = commits.get();
 
-        for _ in 0..2 {
-            sender.used(lib_assistant::AssistantId(1));
+        for name in ["Claude Code", "Claude Code", "Desk"] {
+            sender.used(name);
             let used = next_use(&mut shell.assistant_uses)
                 .await
                 .expect("the server sends the use");
-            shell.assistants.borrow_mut().record_uses(used);
+            shell.record_assistant_use(used);
         }
 
-        let kept = lib_assistant::AssistantsFile::read(&*file).expect("the in-memory file reads");
+        let kept = permissions.borrow().list();
+        assert_eq!(kept.len(), 1, "a use never grants a Permission");
+        assert_eq!(kept[0].name, "Claude Code");
         assert_eq!(kept[0].last_used, Some(test_clock().today()));
-        assert_eq!(file.writes(), 1, "a second use the same day dates nothing");
+        assert_eq!(
+            commits.get(),
+            before + 1,
+            "a second use the same day, and one with no Permission, write nothing"
+        );
+    }
+
+    #[test]
+    fn with_no_ledger_open_a_use_writes_nothing() {
+        crate::locale::init_for_tests();
+        let mut shell = Shell::new(test_clock());
+
+        shell.record_assistant_use("Claude Code".to_string());
+
+        assert!(shell.ledger.is_none());
     }
 
     #[test]

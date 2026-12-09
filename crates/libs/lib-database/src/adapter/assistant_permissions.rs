@@ -237,6 +237,21 @@ async fn write_permission(conn: &mut SqliteConnection, row: &StoredPermission) -
     Ok(())
 }
 
+/// The Permission of the Assistant named `name`, by its name key, with its levels; none where the
+/// Ledger gives it none. The MCP server's per-request read over its read-only pool (ADR-0076): the
+/// table is a few rows, so it reads them all as a load does and keeps the one.
+pub(crate) async fn read_permission(
+    conn: &mut SqliteConnection,
+    name: &str,
+) -> Result<Option<AssistantPermission>> {
+    let key = name_key(name);
+    Ok(read(conn)
+        .await?
+        .into_iter()
+        .map(|row| row.permission)
+        .find(|permission| name_key(&permission.name) == key))
+}
+
 /// Every Permission with its levels, in name-key order.
 async fn read(conn: &mut SqliteConnection) -> Result<Vec<StoredPermission>> {
     let mut levels: HashMap<RowID, AccessLevels> = HashMap::new();

@@ -1,9 +1,15 @@
 //! The MCP tools an Assistant is shown and calls (ADR-0071): `tools/list` and `tools/call` over the
-//! [`AssistantToolbox`], each filtered by the calling Assistant's access per domain (ADR-0070).
+//! [`AssistantToolbox`], each filtered by the levels per domain (ADR-0070) of the calling
+//! Assistant's Assistant Permission in the Open Ledger, read afresh on each request (ADR-0076).
 //! A tool it can't see is answered exactly as one that doesn't exist, a `-32602` protocol error;
 //! every other failure is a tool error whose text is a `lib-assistant` Message, so the model can
-//! correct its call. A write by an Assistant on Ask each time is approved first (ADR-0073,
-//! [`crate::approval`]).
+//! correct its call. A write by an Assistant whose Permission is on Ask each time is approved
+//! first (ADR-0073, [`crate::approval`]).
+//!
+//! An Assistant the Open Ledger has no Permission for is shown no tools, is told why in its
+//! `initialize` instructions, and has any call answered with that Message. With no Ledger open
+//! there is no Permission to read: every tool is listed and a call answers that none is open, as
+//! before the Permissions moved into the Ledger.
 
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
@@ -11,12 +17,14 @@ use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
 use axum::http::request::Parts;
-use lib_assistant::{Approval, tool_failure_message};
+use lib_assistant::{
+    Approval, AssistantPermission, PermissionReader, no_permission_message, tool_failure_message,
+};
 use lib_viper::assistant::{AssistantToolbox, ToolAccess, ToolDescriptor, ToolFailure};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
-    InputResponses, JsonObject, ListToolsResult, PaginatedRequestParams, ServerCapabilities,
-    ServerConfig, Tool, ToolAnnotations,
+    InitializeRequestParams, InitializeResult, InputResponses, JsonObject, ListToolsResult,
+    PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool, ToolAnnotations,
 };
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler};
@@ -37,6 +45,8 @@ pub(crate) const SLOT_WAIT: Duration = Duration::from_secs(10);
 /// channel writes go to the Client's main thread on.
 pub(crate) struct Tools {
     pub(crate) toolbox: Arc<dyn AssistantToolbox>,
+    /// Where each request's Assistant Permission is read from (ADR-0076).
+    pub(crate) permissions: Arc<dyn PermissionReader>,
     pub(crate) ledger: RwLock<Option<PathBuf>>,
     pub(crate) slots: Arc<Semaphore>,
     pub(crate) slot_wait: Duration,
@@ -64,39 +74,71 @@ pub(crate) struct Asking {
     pub(crate) responses: Option<InputResponses>,
 }
 
+/// What the calling Assistant may do on this request, as the Open Ledger's Permission says.
+enum Grant {
+    /// No Ledger is open, so there is no Permission to read: every tool is listed, and a call
+    /// answers that no Ledger is open.
+    NoLedger,
+    /// The Open Ledger's Permission for the Assistant, read for this request.
+    Permitted(PathBuf, AssistantPermission),
+    /// The Open Ledger gives the Assistant no Permission: no tool, and the Message on every call.
+    Denied,
+    /// The Permission couldn't be read: no tool, and the failure on every call.
+    Unread(ToolFailure),
+}
+
 /// The `rmcp` handler, built afresh for each request.
 #[derive(Clone)]
 pub(crate) struct Handler(pub(crate) Arc<Tools>);
 
 impl Handler {
-    /// Whether `caller` may see `tool`: a read tool of a domain at Read or Read & write, a write
-    /// tool only at Read & write.
-    fn sees(caller: &Caller, tool: &ToolDescriptor) -> bool {
-        caller.access.get(tool.domain).allows(tool.access)
+    /// Whether `permission` lets its Assistant see `tool`: a read tool of a domain at Read or Read
+    /// & write, a write tool only at Read & write.
+    fn sees(permission: &AssistantPermission, tool: &ToolDescriptor) -> bool {
+        permission.levels.get(tool.domain).allows(tool.access)
     }
 
-    /// The tool's result, or none when the toolbox doesn't know it, which is answered as for a
-    /// tool not on the list.
-    async fn call(
-        &self,
-        caller: &Caller,
-        tool: &ToolDescriptor,
-        arguments: Value,
-        asking: Asking,
-    ) -> Option<CallToolResponse> {
-        tracing::debug!(assistant_id = %caller.id, tool = tool.name, "An Assistant called a tool");
+    /// What `caller` may do on this request: the Open Ledger's Permission for its name, read now,
+    /// so a change the Permissions page made applies from the next request.
+    async fn grant(&self, caller: &Caller) -> Grant {
         let ledger = self
             .0
             .ledger
             .read()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
+        let Some(ledger) = ledger else {
+            return Grant::NoLedger;
+        };
+        match self.0.permissions.permission(&caller.name, &ledger).await {
+            Ok(Some(permission)) => Grant::Permitted(ledger, permission),
+            Ok(None) => {
+                tracing::debug!(assistant_id = %caller.id, "The Open Ledger gives an Assistant no Permission");
+                Grant::Denied
+            }
+            Err(failure) => Grant::Unread(failure),
+        }
+    }
+
+    /// The tool's result, or none when the toolbox doesn't know it, which is answered as for a
+    /// tool not on the list. `ledger` is the Ledger the Permission was read from, none with none
+    /// open; `approve` is the Permission's Approve changes.
+    async fn call(
+        &self,
+        caller: &Caller,
+        tool: &ToolDescriptor,
+        arguments: Value,
+        ledger: Option<PathBuf>,
+        approve: Approval,
+        asking: Asking,
+    ) -> Option<CallToolResponse> {
+        tracing::debug!(assistant_id = %caller.id, tool = tool.name, "An Assistant called a tool");
         // A write runs on the Client's main thread, not a snapshot, so it holds no slot
         // (ADR-0071, ADR-0074).
         match tool.access {
             ToolAccess::Read => self.read(caller, tool, arguments, ledger).await,
             ToolAccess::Write => {
-                self.gated_write(caller, tool, arguments, ledger, asking)
+                self.gated_write(caller, tool, arguments, ledger, approve, asking)
                     .await
             }
         }
@@ -132,12 +174,13 @@ impl Handler {
         tool: &ToolDescriptor,
         arguments: Value,
         ledger: Option<PathBuf>,
+        approve: Approval,
         asking: Asking,
     ) -> Option<CallToolResponse> {
         let Some(ledger) = ledger else {
             return Some(failed(&ToolFailure::NoLedgerOpen).into());
         };
-        if caller.approve == Approval::Ask {
+        if approve == Approval::Ask {
             match self.gate(caller, tool, &arguments, &ledger, asking) {
                 Gate::Write => {}
                 Gate::Refuse(failure) => return Some(failed(&failure).into()),
@@ -292,7 +335,12 @@ impl Handler {
 
 /// The tool error an Assistant's model reads for `failure`.
 fn failed(failure: &ToolFailure) -> CallToolResult {
-    CallToolResult::error(vec![ContentBlock::text(tool_failure_message(failure))])
+    refused(tool_failure_message(failure))
+}
+
+/// A tool error reading `message`.
+fn refused(message: String) -> CallToolResult {
+    CallToolResult::error(vec![ContentBlock::text(message)])
 }
 
 /// The answer for a tool that isn't on the list or that the Assistant's access withholds: the same
@@ -340,22 +388,42 @@ impl ServerHandler for Handler {
         )
     }
 
+    /// The default handshake, with instructions naming why for an Assistant the Open Ledger gives
+    /// no Permission, so its host can tell the person rather than show an empty tool list
+    /// (ADR-0076).
+    async fn initialize(
+        &self,
+        request: InitializeRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<InitializeResult, ErrorData> {
+        context.peer.set_peer_info(request.clone());
+        let mut result = self.negotiate_initialize(&request)?;
+        if let Some(caller) = caller(&context)
+            && let Grant::Denied = self.grant(&caller).await
+        {
+            result.instructions = Some(no_permission_message(&caller.name));
+        }
+        Ok(result)
+    }
+
     async fn list_tools(
         &self,
         _request: Option<PaginatedRequestParams>,
         context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
-        let tools = caller(&context)
-            .map(|caller| {
-                self.0
-                    .toolbox
-                    .tools()
-                    .iter()
-                    .filter(|descriptor| Self::sees(&caller, descriptor))
-                    .map(tool)
-                    .collect()
-            })
-            .unwrap_or_default();
+        let Some(caller) = caller(&context) else {
+            return Ok(ListToolsResult::with_all_items(Vec::new()));
+        };
+        let descriptors = self.0.toolbox.tools();
+        let tools = match self.grant(&caller).await {
+            Grant::NoLedger => descriptors.iter().map(tool).collect(),
+            Grant::Permitted(_, permission) => descriptors
+                .iter()
+                .filter(|descriptor| Self::sees(&permission, descriptor))
+                .map(tool)
+                .collect(),
+            Grant::Denied | Grant::Unread(_) => Vec::new(),
+        };
         Ok(ListToolsResult::with_all_items(tools))
     }
 
@@ -365,11 +433,24 @@ impl ServerHandler for Handler {
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         let caller = caller(&context).ok_or_else(unknown_tool)?;
+        let (ledger, permission) = match self.grant(&caller).await {
+            Grant::NoLedger => (None, None),
+            Grant::Permitted(ledger, permission) => (Some(ledger), Some(permission)),
+            Grant::Denied => return Ok(refused(no_permission_message(&caller.name)).into()),
+            Grant::Unread(failure) => return Ok(failed(&failure).into()),
+        };
         let tools = self.0.toolbox.tools();
         let tool = tools
             .iter()
-            .find(|tool| tool.name == request.name && Self::sees(&caller, tool))
+            .find(|tool| {
+                tool.name == request.name
+                    && permission
+                        .as_ref()
+                        .is_none_or(|permission| Self::sees(permission, tool))
+            })
             .ok_or_else(unknown_tool)?;
+        // With no Ledger open no write gets as far as asking, so Approve changes doesn't matter.
+        let approve = permission.map_or(Approval::Ask, |permission| permission.approve);
         let arguments = request.arguments.map_or(Value::Null, Value::Object);
         let asking = Asking {
             can_elicit: can_elicit(
@@ -379,7 +460,7 @@ impl ServerHandler for Handler {
             state: request.request_state,
             responses: request.input_responses,
         };
-        self.call(&caller, tool, arguments, asking)
+        self.call(&caller, tool, arguments, ledger, approve, asking)
             .await
             .ok_or_else(unknown_tool)
     }

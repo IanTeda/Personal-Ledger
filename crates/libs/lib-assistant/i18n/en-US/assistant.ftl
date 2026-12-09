@@ -8,6 +8,12 @@ assistant-tool-bad-arguments = The arguments don't match this tool's input schem
 assistant-tool-failed = Personal Ledger couldn't read the Ledger for this tool. Its log says why.
 assistant-tool-busy = Personal Ledger is busy with other tool calls. Wait a moment, then call the tool again.
 
+## An Assistant the Open Ledger has no Assistant Permission for (ADR-0076): the MCP `initialize`
+## instructions it is given, and the tool error any call it makes answers. `$name` is the
+## Assistant's name as the device keeps it.
+
+assistant-no-permission = This Ledger hasn't given { $name } access. Set it in Personal Ledger's Settings › Permissions.
+
 ## A write tool's call that made no change (ADR-0074): Personal Ledger didn't answer in time, or
 ## the Ledger the call was for is no longer the one open.
 

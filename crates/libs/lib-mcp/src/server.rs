@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::middleware;
-use lib_assistant::{AssistantServer, Reason, ServedAssistant, ServerStatus};
+use lib_assistant::{AssistantServer, PermissionReader, Reason, ServedAssistant, ServerStatus};
 use lib_viper::assistant::AssistantToolbox;
 use rmcp::transport::streamable_http_server::session::never::NeverSessionManager;
 use rmcp::transport::{StreamableHttpServerConfig, StreamableHttpService};
@@ -55,11 +55,13 @@ struct Running {
 }
 
 impl McpServer {
-    /// A server, Off, serving `toolbox`'s tools on `runtime` once started, sending each write
-    /// tool's call on `writes` (ADR-0074) and each Assistant's use on `uses` (#1787) to the
-    /// Client's main thread.
+    /// A server, Off, serving `toolbox`'s tools on `runtime` once started to each Assistant as
+    /// its Assistant Permission, read through `permissions` on each request, allows (ADR-0076),
+    /// sending each write tool's call on `writes` (ADR-0074) and each Assistant's use on `uses`
+    /// (#1787) to the Client's main thread.
     pub fn new(
         toolbox: Arc<dyn AssistantToolbox>,
+        permissions: Arc<dyn PermissionReader>,
         runtime: Handle,
         writes: WriteSender,
         uses: UseSender,
@@ -69,6 +71,7 @@ impl McpServer {
             assistants: Arc::new(Assistants::new(uses)),
             tools: Arc::new(Tools {
                 toolbox,
+                permissions,
                 ledger: RwLock::new(None),
                 slots: Arc::new(Semaphore::new(SNAPSHOT_SLOTS)),
                 slot_wait: SLOT_WAIT,
@@ -111,6 +114,7 @@ impl McpServer {
         change(&mut timings);
         self.tools = Arc::new(Tools {
             toolbox: Arc::clone(&self.tools.toolbox),
+            permissions: Arc::clone(&self.tools.permissions),
             ledger: RwLock::new(None),
             slots: Arc::clone(&self.tools.slots),
             slot_wait: timings.slot_wait,
