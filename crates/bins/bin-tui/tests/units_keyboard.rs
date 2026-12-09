@@ -1483,3 +1483,51 @@ fn cancel_on_add_price_source_leaves_the_unit_not_on_this_device() {
     let frame = large(&mut shell);
     assert!(frame.contains("Broker · not on this device"), "{frame}");
 }
+
+#[test]
+fn editing_the_broker_source_rewrites_its_section_and_keeps_every_other_line() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let (mut shell, conf) = common::device_shell(&dir, &[broker()], "");
+    let before = common::read(&conf);
+    assert!(before.contains("[Price-Source-broker]"), "{before}");
+    run_command(&mut shell, "settings units");
+    // The sources list by name: Broker first.
+    press(&mut shell, "o Tab");
+    let pane = common::screen_sized(&mut shell, 220, 60);
+    assert!(pane.contains("Broker"), "{pane}");
+
+    // The Edit dialog opens on Updates, Hourly; Right steps it to Daily.
+    press(&mut shell, "e Right Enter");
+    let saved = common::screen_sized(&mut shell, 220, 60);
+    assert!(saved.contains("Saved"), "{saved}");
+
+    let after = common::read(&conf);
+    assert!(
+        after.contains("[Price-Source-broker]\nname = \"Broker\"\nupdates = daily\n"),
+        "the section takes the new Updates: {after}"
+    );
+    for line in before.lines().filter(|line| !line.starts_with("updates")) {
+        assert!(after.contains(line), "`{line}` is kept: {after}");
+    }
+}
+
+#[test]
+fn deleting_the_broker_source_with_its_name_typed_back_removes_its_section() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let (mut shell, conf) = common::device_shell(&dir, &[broker()], "");
+    assert!(common::read(&conf).contains("[Price-Source-broker]"));
+    run_command(&mut shell, "settings units");
+    press(&mut shell, "o Tab");
+
+    press(&mut shell, "d");
+    type_text(&mut shell, "Broker");
+    press(&mut shell, "Enter");
+    let deleted = common::screen_sized(&mut shell, 220, 60);
+    assert!(!deleted.contains("Type Broker to confirm"), "{deleted}");
+
+    let after = common::read(&conf);
+    assert!(
+        !after.contains("[Price-Source-broker]"),
+        "the section is removed from this device's file: {after}"
+    );
+}
