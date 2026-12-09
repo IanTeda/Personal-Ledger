@@ -554,38 +554,40 @@ The page is in both apps. In the Desktop app and in the TUI, Settings › AI ass
 - **Reachable from** reads **This device only**: assistants on this computer can connect, and nothing on your network can. The server always listens on this computer alone; listening on a network needs encryption and connection rules that aren't built.
 - **Port** is the port the server listens on (7421 unless you change it), and **Address** the full URL to paste into an assistant, `http://127.0.0.1:<port>/mcp`.
 - **Change port** (`:assistants port`, or click the Port row in the Desktop app; there is no letter key) takes a whole number from 1024 to 65535. A number outside that range, anything that isn't a number, and the port the server already uses are refused under the field. Because every assistant's saved address holds the port, the dialog warns that each one changes. With the server on, **Save** binds the new port before letting go of the old one: if it's free, the server moves there (requests still open on the old port end), the port is saved to `personal-ledger.conf`, and a Success Toast (or an ACTIVITY line while the pane is docked) tells you to update each assistant's address. If another program has the port, nothing changes, the server stays on the old port, and the dialog says why. With the server off, **Save** only saves the port. While `PERSONAL_LEDGER_AI_ASSISTANTS__PORT` or a flag sets the port, the dialog names it, the field can't be changed and there is nothing to save; unset it to change the port here. **Cancel** or `Esc` changes nothing.
-- **Add**: the **+**, `n` or `:assistants new` names an assistant, sets Off, Read or Read & write per domain, and sets **Approve changes**. Create shows its address and token once, with **Copy token**; give both to the assistant, for example with `claude mcp add`.
-- **Approve changes** is **Ask each time** (the default) or **Don't ask**, after the domains (`←`/`→` once it's focused). It is dim until some domain is on Read & write, since there is nothing to approve. With **Ask each time**, the assistant asks you in its own window before each change, Approve or Decline. With **Don't ask**, a warning replaces the field's hint and the assistant's ACCESS ends `· no ask`.
-- **Edit** (`e`, or double-click a row) changes the name, access and Approve changes, and **Revoke** (`x`) cuts an assistant off at once. Revoke is also in the Desktop app's Edit assistant dialog: **Revoke assistant…** at the left of its footer closes Edit, dropping any unsaved changes, and opens the Revoke confirmation on that assistant; its **Cancel** goes back to the page. In the Desktop app, right-click a row for its menu, **Edit assistant…** and **Revoke assistant…**; `Esc` or a click elsewhere closes it. Rotate token is not in the menu.
+- **Add**: the **+**, `n` or `:assistants new` names an assistant. The name is fixed once added, and no other assistant on this device may have it (case and surrounding spaces are ignored); to rename one, Revoke it and add it again. Create shows its address and token once, with **Copy token**; give both to the assistant, for example with `claude mcp add`. Add grants nothing: what the assistant may do is set per Ledger on Settings › Permissions (see Permissions below).
+- **Revoke** (`x`) cuts an assistant off at once. It removes only the assistant from `personal-ledger.conf`; each Ledger keeps its Permission for that name, so an assistant added again under the same name gets it back. In the Desktop app, right-click a row for its menu, **Revoke assistant…**; `Esc` or a click elsewhere closes it. There is no Edit: the name is fixed, and the access and Approve changes live on each Ledger's Permissions page. Rotate token is not in the menu.
+- **Overrides**: an assistant can also be defined in a configuration file above your own, such as a system-wide one. The page tags it **set by** that file's path, and refuses Rotate token and Revoke for it, since your file doesn't hold it; change it in that file. A higher file that names the same assistant replaces its whole entry, never key by key.
 - **Rotate token** (`r` or `:assistants rotate`, on the selected assistant or the one you name) replaces an assistant's token, for example when it has leaked or you are moving the assistant to another computer. Confirm with **Rotate** and the current token stops working at once, with no grace period: requests running with it end, and changes it was waiting for you to approve are void. The new token then shows once, as after Create, with **Copy token**; paste it into the assistant's settings. The name, access, Approve changes, Added and Last used stay as they were. **Cancel** or `Esc` before **Rotate** changes nothing. It works with the server on or off.
 - **Detail pane**: in the Desktop app's widest (X-Large) window, the page docks a detail pane at the right that follows the selected assistant, by `j`/`k` or a click. **ASSISTANT** shows its name and ACCESS summary, when it was added and last used, and its address (`http://127.0.0.1:7421/mcp` while the server is on, otherwise Off or Not running), with **Edit** and **Revoke** buttons that open the same dialogs as `e` and `x`. **ACCESS** lists each domain's level. With no assistants, **SERVER** shows the server's state, port and address instead, with an **Add** button. **ACTIVITY** closes the pane: this session's outcomes on the page, newest first (an assistant added, saved or revoked, a token rotated, the server switched on or off, the port changed). While the pane is docked these land there instead of raising a Toast, since the pane is already in view; errors still toast. In a narrower window there is no pane and they toast as before.
 
-In the TUI, reach the page with `:settings ai-assistants` or from the Settings index, then use these keys on it: `s` switches the server on or off, `n` opens Add (type the name, move through the domains and Approve changes, then `Enter` to create), `e` edits the selected assistant, `x` revokes it, `r` rotates its token, `:assistants port` opens Change port (type the port, then `Enter`), and `j`/`k` move the selection; `Esc` cancels a dialog. After Create or Rotate, the address and token show once and `c` copies the token. The `:assistants` Commands run in both apps; the mouse is Desktop only.
+In the TUI, reach the page with `:settings ai-assistants` or from the Settings index, then use these keys on it: `s` switches the server on or off, `n` opens Add (type the name, then `Enter` to create), `x` revokes the selected assistant, `r` rotates its token, `:assistants port` opens Change port (type the port, then `Enter`), and `j`/`k` move the selection; `Esc` cancels a dialog. After Create or Rotate, the address and token show once and `c` copies the token. The `:assistants` Commands run in both apps; the mouse is Desktop only.
 
-The assistants are kept in this device's `assistants.conf`, which holds only a hash of each token.
+The assistants are kept in this device's `personal-ledger.conf`, by name, each as an `[AI-Assistant-<slug>]` section that holds only a hash of its token. The page writes them; you needn't edit them by hand.
 
 ### What Assistant Access is
 
-Assistant Access lets an AI assistant work with your open Ledger without you copying figures into a chat. Nothing leaves your computer through Personal Ledger: the server listens only on this computer, and each assistant needs its own token. You decide, per domain, whether an assistant sees nothing (Off), can read (Read) or can read and change (Read & write). Revoking an assistant ends its access at once, and rotating its token stops the old token at once.
+Assistant Access lets an AI assistant work with your open Ledger without you copying figures into a chat. Nothing leaves your computer through Personal Ledger: the server listens only on this computer, and each assistant needs its own token. You decide, per Ledger and per domain, whether an assistant sees nothing (Off), can read (Read) or can read and change (Read & write). A new assistant is Off everywhere until you set it. Revoking an assistant ends its access at once, and rotating its token stops the old token at once.
 
 ### Access per domain
 
-Each assistant has one level for each domain that offers tools: Accounts, Bills, Budgets, Categories, Payees, Tags and Transactions. Off hides the domain's tools from the assistant entirely. Read shows the reading tools. Read & write adds the changing tools, and is dim for a domain with none (today Accounts and Transactions). The ACCESS column on the page summarises each assistant's levels.
+Each assistant has one level on each Ledger for each domain that offers tools: Accounts, Bills, Budgets, Categories, Payees, Tags and Transactions. Off hides the domain's tools from the assistant entirely. Read shows the reading tools. Read & write adds the changing tools, and is dim for a domain with none (today Accounts and Transactions). The ACCESS column on the page summarises each assistant's levels on the open Ledger.
 
 ### Undoing an assistant's change
 
 Every change an assistant makes is one History entry named for it, so in the Desktop app `u` undoes it and `ctrl`+`r` redoes it, as for any change of your own (see History below). A Toast names the change as it happens. The TUI keeps no History, so there you undo the change by hand.
 
-### The restricted folder
+### The ownership check
 
-`assistants.conf` lives in `personal-ledger/assistants/` under your configuration folder, for example `~/.config/personal-ledger/assistants/assistants.conf` on Linux. On Linux and macOS, Personal Ledger only reads it while the folder and the file belong to you and no one else can read or write them. If they are open to others, the server doesn't start and the page names the path and the fix, and Personal Ledger never changes the permissions itself. Run the commands it shows:
+On Linux, Personal Ledger only reads assistants from a configuration file that is yours: it belongs to you (or to one of your groups, which may then read and write it), no other user has any access to it, and neither it nor its folder is a symlink. The check runs every time the app starts, on `personal-ledger.conf` and on every other configuration file that holds an assistant. A file that fails gives no assistants: the app still starts and loads the rest of its settings, the server stays off if no assistant is left, Add is unavailable, and an Error Toast and the page name the file and the fix. Personal Ledger never changes the permissions itself. Run the commands it shows, for example:
 
 ```sh
-chmod 700 ~/.config/personal-ledger/assistants
-chmod 600 ~/.config/personal-ledger/assistants/assistants.conf
+chmod 700 ~/.config/personal-ledger
+chmod 600 ~/.config/personal-ledger/personal-ledger.conf
 ```
 
-Windows has no such check.
+A `personal-ledger.conf` readable by others, as many are by default (`0644`), fails the check on the first start after upgrading, until you run these. Personal Ledger creates a new file `0600` and keeps an existing file's mode when it rewrites it. Windows has no such check.
+
+Assistants from the earlier `assistants/` folder aren't carried over: add them again.
 
 ### Connecting an assistant
 
@@ -613,7 +615,7 @@ Claude Desktop reaches a server through `mcp-remote`. Add this to its `claude_de
 
 If Claude Desktop doesn't show the approval, set the assistant to **Don't ask**, or use Claude Code. The address and port are the ones the page shows, so use those if you changed the port.
 
-An assistant reads, and where a domain allows it changes, through tools, each belonging to one domain. What it may use is set per domain: at Read it sees the domain's reading tools, and at Read & write its changing tools too. Read & write is offered only for a domain with a changing tool, today the Categories, Payees, Tags, Budgets and Bills:
+An assistant reads, and where a domain allows it changes, through tools, each belonging to one domain. What it may use is set per Ledger and per domain, on Permissions: at Read it sees the domain's reading tools, and at Read & write its changing tools too. Read & write is offered only for a domain with a changing tool, today the Categories, Payees, Tags, Budgets and Bills:
 
 | Tool | Domain | Returns |
 | --- | --- | --- |
@@ -636,6 +638,17 @@ An assistant reads, and where a domain allows it changes, through tools, each be
 | `match_bill` | Bills | Matches an open Bill Schedule entry (its Bill Plan's id and due date) to the Split that paid it (its Transaction's id and the Split's `index`), as the Match existing transaction Dialog does, and returns the entry as `bills` reads it with `changed` |
 | `skip_bill` | Bills | Skips an open Bill Schedule entry, as the Skip dialog does, and returns it with `changed`; one already skipped is left as it is |
 | `unskip_bill` | Bills | Undoes a skip, returning the entry to the status its due date gives it, and returns it with `changed`; a paid entry is refused |
+
+### Permissions
+
+Settings › Permissions (`:settings permissions`, under This Ledger, in both apps) sets what each assistant may do with the open Ledger. It lists every assistant on this device and every assistant the Ledger has a Permission for but this device doesn't know, tagged **not on this device**. Each is Off until you set it.
+
+- Select an assistant (`j`/`k`, or a click), then `tab` to its domains. `j`/`k` move between domains and `←`/`→` step the level through Off, Read and Read & write. Read & write is dim for a domain with no changing tool.
+- **Approve changes** (`a`, `:permissions approve`) is **Ask each time** (the default) or **Don't ask**; it is dim until some domain is on Read & write. With **Ask each time**, the assistant asks you in its own window before each change. With **Don't ask**, a warning shows and the assistant's ACCESS ends `· no ask`.
+- **Remove from this Ledger…** (`x`, `:permissions remove [assistant]`) deletes the assistant's Permission from this Ledger, so it is Off again here.
+- Permissions belong to the Ledger and sync with it; the assistant's name and token don't, so the same name on two devices is the same assistant, each device with its own token. Last used is per Ledger, and recorded at most once a day.
+- With no Permission for an assistant on the open Ledger, it lists no tools, its connection says this Ledger doesn't allow it, and every call it makes is refused with that reason. A domain set Off simply has no tools for it.
+- Each change here is a History entry in the Desktop app, so `u` undoes it.
 
 ### Heads up
 

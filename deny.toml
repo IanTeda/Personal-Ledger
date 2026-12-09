@@ -118,7 +118,7 @@ deny = [
   { crate = "reqwest", wrappers = ["lib_price_feed", "bin_sync_server", "lib_mcp"], reason = "HTTP: only the price feed adapter, and the Sync Server's and the MCP adapter's tests, may depend on it (ADR-0062, ADR-0071)" },
   { crate = "lib_price_feed", wrappers = ["bin_desktop", "bin_tui"], reason = "price fetch adapter: only the two Clients may depend on it (ADR-0062)" },
   { crate = "lib_settings", wrappers = ["bin_desktop", "bin_tui", "lib_commands", "lib_database"], reason = "the Settings module: only the two Clients and the adapter answering its ports may depend on it (VIPER Dependencies rule)" },
-  { crate = "lib_config", wrappers = ["bin_desktop", "bin_tui", "bin_sync_server", "lib_database", "lib_mcp"], reason = "Configuration: only the bins and the adapters (lib_mcp for assistants.conf and [AI-Assistants], ADR-0071) may depend on it, a feature crate takes KeyBindingConfig from lib_core (VIPER Dependencies rule)" },
+  { crate = "lib_config", wrappers = ["bin_desktop", "bin_tui", "bin_sync_server", "lib_database", "lib_mcp"], reason = "Configuration: only the bins and the adapters (lib_mcp for the Assistants' sections and [AI-Assistants], ADR-0071, ADR-0076) may depend on it, a feature crate takes KeyBindingConfig from lib_core (VIPER Dependencies rule)" },
   { crate = "lib_tracing", wrappers = ["bin_desktop", "bin_tui", "bin_sync_server", "lib_config"], reason = "telemetry: only the bins and lib_config may depend on it (VIPER Dependencies rule)" },
 ]
 

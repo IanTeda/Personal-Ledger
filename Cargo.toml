@@ -146,7 +146,7 @@ regex = { version = "1.11" }
 # An Assistant Tool's input and output JSON Schema, derived beside its types (ADR-0069).
 schemars = { version = "1.2.2" }
 # Safe Unix syscalls (`cfg(unix)` only): the TUI's stdin poll, and the effective uid and
-# `O_NOFOLLOW` open behind `assistants.conf`'s permission check (ADR-0067).
+# `O_NOFOLLOW` open behind the configuration files' ownership check (ADR-0076).
 rustix = { version = "1.1.4" }
 reqwest = { version = "0.12", default-features = false, features = [
   "rustls-tls",
