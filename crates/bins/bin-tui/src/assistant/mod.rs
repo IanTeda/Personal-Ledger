@@ -37,6 +37,12 @@ use ratatui::{Frame, layout::Rect};
 
 pub use clipboard::{NoClipboard, ShellClipboard};
 
+use crate::colours::Colours;
+use crate::keys::chord;
+use crate::view::Action;
+use dialog::Dialog;
+pub use permissions::PermissionsHost;
+
 /// The Toast a Notice reads as in the TUI, whose status line has no message slot: a status is an
 /// Info Toast, and a change's label goes nowhere since the TUI keeps no History.
 fn toast_of(notice: Notice) -> Option<(ToastKind, String)> {
@@ -46,12 +52,6 @@ fn toast_of(notice: Notice) -> Option<(ToastKind, String)> {
         Notice::Changed(_) => return None,
     })
 }
-
-use crate::colours::Colours;
-use crate::keys::chord;
-use crate::view::Action;
-use dialog::Dialog;
-pub use permissions::PermissionsHost;
 
 /// The page Presenter, the Dialog open over it and the Toasts they raised since the Shell last
 /// took them.

@@ -21,6 +21,7 @@ use std::path::{Path, PathBuf};
 use secrecy::{ExposeSecret as _, SecretString};
 
 use lib_core::Date;
+use lib_core::assistant_name::name_key;
 
 use crate::assistant_sections::{AssistantLayers, ConfAssistants};
 use crate::overrides::Overrides;
@@ -384,11 +385,11 @@ fn checked_hash(token_sha256: &str) -> crate::Result<()> {
 }
 
 fn assistant_span(text: &str, name: &str) -> Option<Span> {
-    let key = lib_core::assistant_name::name_key(name);
+    let key = name_key(name);
     let mut open: Option<Span> = None;
     let mut matched = false;
     for (at, line) in text.split_inclusive('\n').enumerate() {
-        if crate::assistant_sections::header_name(line).is_some() {
+        if header_name(line).is_some() {
             if matched {
                 return open;
             }
@@ -405,8 +406,7 @@ fn assistant_span(text: &str, name: &str) -> Option<Span> {
             span.end = at + 1;
             if let Some((key_text, value)) = line.trim().split_once('=')
                 && key_text.trim() == "name"
-                && lib_core::assistant_name::name_key(crate::assistant_sections::unquoted(value))
-                    == key
+                && name_key(crate::assistant_sections::unquoted(value)) == key
             {
                 matched = true;
             }
@@ -418,10 +418,7 @@ fn assistant_span(text: &str, name: &str) -> Option<Span> {
 /// `text` with a new Assistant section appended, after a blank line, under a header made from the
 /// name: its slug, with a number added when another section already normalises the same.
 fn add_section(text: &str, name: &str, token_sha256: &str, created: Date) -> String {
-    let taken: Vec<String> = text
-        .lines()
-        .filter_map(crate::assistant_sections::header_name)
-        .collect();
+    let taken: Vec<String> = text.lines().filter_map(header_name).collect();
     let base = slug(name);
     let header = (1..)
         .map(|number| {
@@ -501,7 +498,7 @@ fn set_entry(text: &str, section: &str, header: &str, name: &str, value: &str) -
     // trailing comment, which more likely heads the next section.
     let mut insert_at = None;
     for (index, line) in lines.iter_mut().enumerate() {
-        if let Some(header) = section_name(line) {
+        if let Some(header) = header_name(line) {
             in_section = header == section;
             if in_section {
                 insert_at = Some(index + 1);
@@ -630,7 +627,7 @@ fn marking_key<'t>(
     let section = crate::keys::normalised(key.section());
     let mut in_section = false;
     lines.map(move |line| {
-        if let Some(name) = section_name(line) {
+        if let Some(name) = header_name(line) {
             in_section = name == section;
             return (line, false);
         }
@@ -640,8 +637,9 @@ fn marking_key<'t>(
     })
 }
 
-/// A section header's name as `normalise_ini` reads it, or `None` for any other line.
-fn section_name(line: &str) -> Option<String> {
+/// A header line's name as `normalise_ini` reads it, or `None` for any other line. Read for any
+/// section, not only an Assistant's, so `assistant_sections` shares it from here.
+pub(crate) fn header_name(line: &str) -> Option<String> {
     let inner = line.trim().strip_prefix('[')?.strip_suffix(']')?;
     Some(inner.trim().to_lowercase().replace('-', "_"))
 }

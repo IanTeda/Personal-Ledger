@@ -31,6 +31,9 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use lib_core::Date;
+use lib_core::assistant_name::name_key;
+
+use crate::writer::header_name;
 
 /// The normalised prefix of an Assistant section's header: `[AI-Assistant-…]` lower-cased with
 /// `-` made `_`, as `LedgerConfig::normalise_ini` reads every header. `[AI-Assistants]`, the
@@ -43,12 +46,6 @@ pub(crate) const HEADER_PREFIX: &str = "AI-Assistant-";
 /// Whether a line is the header of an Assistant section.
 pub(crate) fn is_assistant_header(line: &str) -> bool {
     header_name(line).is_some_and(|name| name.starts_with(SECTION_PREFIX))
-}
-
-/// A header line's name as `normalise_ini` reads it, or `None` for any other line.
-pub(crate) fn header_name(line: &str) -> Option<String> {
-    let inner = line.trim().strip_prefix('[')?.strip_suffix(']')?;
-    Some(inner.trim().to_lowercase().replace('-', "_"))
 }
 
 /// Whether `hex` is a token's SHA-256: 64 hex digits.
@@ -142,11 +139,11 @@ impl AssistantLayers {
                     created: section.created,
                     source: source.clone(),
                 };
-                let key = lib_core::assistant_name::name_key(&assistant.name);
+                let key = name_key(&assistant.name);
                 match read
                     .assistants
                     .iter_mut()
-                    .find(|kept| lib_core::assistant_name::name_key(&kept.name) == key)
+                    .find(|kept| name_key(&kept.name) == key)
                 {
                     Some(kept) => *kept = assistant,
                     None => read.assistants.push(assistant),
@@ -353,11 +350,8 @@ pub(crate) fn parse(text: &str) -> crate::Result<Vec<Section>> {
             return Ok(());
         };
         let section = entry.finish().ok_or(garbled(opened))?;
-        let key = lib_core::assistant_name::name_key(&section.name);
-        if sections
-            .iter()
-            .any(|kept| lib_core::assistant_name::name_key(&kept.name) == key)
-        {
+        let key = name_key(&section.name);
+        if sections.iter().any(|kept| name_key(&kept.name) == key) {
             return Err(garbled(opened).into());
         }
         sections.push(section);
