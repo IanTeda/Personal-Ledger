@@ -224,11 +224,16 @@ impl Presenter for PermissionsPagePresenter {
         }
     }
 
+    /// Gathers the rows only in the arms that read them, so a key that reads none (`Back`,
+    /// `ToggleFocus`, `Reload`, `DialogClosed`) gathers nothing.
     fn handle(&mut self, event: PermissionsPageEvent, router: &mut Self::Router<'_>) {
-        let rows = self.gathered();
         match event {
-            PermissionsPageEvent::Move(step) => self.step(step, &rows),
+            PermissionsPageEvent::Move(step) => {
+                let rows = self.gathered();
+                self.step(step, &rows);
+            }
             PermissionsPageEvent::Select(key) => {
+                let rows = self.gathered();
                 if rows.contains_key(&key) {
                     self.selected = Some(key);
                     self.focus = PermissionsFocus::Assistants;
@@ -244,6 +249,7 @@ impl Presenter for PermissionsPagePresenter {
             }
             PermissionsPageEvent::Back => self.focus = PermissionsFocus::Assistants,
             PermissionsPageEvent::Level(towards) => {
+                let rows = self.gathered();
                 if let Some(domain) = self.ports.domains.get(self.domain).cloned() {
                     let level = self.level(&domain.key, &rows);
                     let at = LEVELS.iter().position(|kept| *kept == level).unwrap_or(0);
@@ -252,12 +258,14 @@ impl Presenter for PermissionsPagePresenter {
                 }
             }
             PermissionsPageEvent::SetLevel { domain, level } => {
+                let rows = self.gathered();
                 if let Some(at) = self.ports.domains.iter().position(|d| d.key == domain) {
                     self.domain = at;
                     self.set_level(&domain, level, &rows, router);
                 }
             }
             PermissionsPageEvent::ToggleApprove => {
+                let rows = self.gathered();
                 let next = match self.approve(&rows) {
                     Approval::Ask => Approval::Auto,
                     Approval::Auto => Approval::Ask,
@@ -265,14 +273,17 @@ impl Presenter for PermissionsPagePresenter {
                 self.set_approve(next, &rows, router);
             }
             PermissionsPageEvent::SetApprove(approve) => {
+                let rows = self.gathered();
                 self.set_approve(approve, &rows, router);
             }
             PermissionsPageEvent::Remove => {
+                let rows = self.gathered();
                 if let Some(permission) = self.selected_permission(&rows) {
                     self.open_remove(&permission.name, router);
                 }
             }
             PermissionsPageEvent::RemoveNamed(name) => {
+                let rows = self.gathered();
                 let key = name_key(&name);
                 let found = rows
                     .get(&key)

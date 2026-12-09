@@ -117,8 +117,14 @@ impl PermissionsHost {
 
     /// Runs the page Presenter's `event` as one input, hosting the Dialog it asks for.
     pub fn send(&mut self, event: PermissionsPageEvent) {
+        self.run(event);
+    }
+
+    /// `send`, returning whether the Presenter took the event. `takes` runs once here, so a key
+    /// that reaches `handle_key` gathers its rows once.
+    fn run(&mut self, event: PermissionsPageEvent) -> bool {
         if !self.presenter.takes(&event) {
-            return;
+            return false;
         }
         let mut router = router(&self.ports, &self.dialog_keymap, &mut self.toasts);
         self.presenter.handle(event, &mut router);
@@ -126,6 +132,7 @@ impl PermissionsHost {
             self.dialog = Some(opened);
         }
         self.commit.commit();
+        true
     }
 
     /// `key` for the open Dialog, or the page's keymap: `None` leaves the key to Settings.
@@ -135,11 +142,7 @@ impl PermissionsHost {
             return Some(Action::NoOp);
         }
         let event = self.page_event(key)?;
-        if !self.presenter.takes(&event) {
-            return None;
-        }
-        self.send(event);
-        Some(Action::NoOp)
+        self.run(event).then_some(Action::NoOp)
     }
 
     /// `Esc` with the domains focused hands the keyboard back to the list, so Settings doesn't
