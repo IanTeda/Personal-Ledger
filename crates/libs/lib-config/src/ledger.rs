@@ -415,7 +415,8 @@ impl LedgerConfig {
             .filter_map(|line| {
                 let trimmed = line.trim();
                 if trimmed.starts_with('[') && trimmed.ends_with(']') {
-                    in_assistant = crate::assistant_sections::is_assistant_header(trimmed);
+                    in_assistant = crate::assistant_sections::is_assistant_header(trimmed)
+                        || crate::price_source_sections::is_price_source_header(trimmed);
                     let inner = &trimmed[1..trimmed.len() - 1];
                     (!in_assistant).then(|| format!("[{}]", inner.to_lowercase().replace('-', "_")))
                 } else {
@@ -1673,6 +1674,40 @@ mod tests {
             LedgerConfig::normalise_text(&fs::read_to_string(&path).unwrap())
                 .lines()
                 .all(|line| !line.contains("claude") && !line.contains("token_sha256")),
+            "the section is dropped before the config crate reads the file"
+        );
+    }
+
+    #[test]
+    fn a_price_source_comes_only_from_a_file_and_the_config_crate_never_sees_its_section() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("personal-ledger.conf");
+        fs::write(
+            &path,
+            "[Logs]\nlog = trace\n\n[Price-Source-coingecko]\nname = Gecko\nupdates = daily\napi_key = k\n",
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        let env = env_map(&[
+            ("PERSONAL_LEDGER_PRICE_SOURCE_FRANKFURTER__NAME", "From env"),
+            ("PERSONAL_LEDGER_PRICE_SOURCE_FRANKFURTER__UPDATES", "daily"),
+        ]);
+
+        let config = LedgerConfig::parse_with_detector(Some(&path), env, || None).unwrap();
+
+        let read = config.writer().price_sources();
+        let names: Vec<_> = read.sources.iter().map(|kept| kept.name.as_str()).collect();
+        assert_eq!(names, ["Gecko"], "environment variables define none");
+        assert_eq!(read.sources[0].source.as_deref(), Some(path.as_path()));
+        assert!(
+            LedgerConfig::normalise_text(&fs::read_to_string(&path).unwrap())
+                .lines()
+                .all(|line| !line.contains("Gecko") && !line.contains("api_key")),
             "the section is dropped before the config crate reads the file"
         );
     }

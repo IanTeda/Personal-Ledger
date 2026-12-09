@@ -10,6 +10,8 @@
 //! - [`error`] - Configuration error types
 //! - [`assistant_sections`] - the device's AI Assistants, each an `[AI-Assistant-<slug>]` section
 //!   of a configuration file, merged across file layers behind the ownership check (ADR-0076)
+//! - [`price_source_sections`] - the device's Price Sources, each a `[Price-Source-<slug>]` section
+//!   kept as an Assistant is (ADR-0043)
 //! - [`ledger`] - Top-level application configuration, shared by all three consumers
 //! - [`general`] - `[General]` section: Settings › General's keys (On start, Start view,
 //!   Toasts, the Locale, the data dir and the Ledger file), ADR-0057
@@ -49,6 +51,7 @@ mod keys;
 mod ledger;
 mod logs;
 mod overrides;
+mod price_source_sections;
 mod secrets;
 mod sync_server;
 mod theme;
@@ -93,6 +96,12 @@ pub use secrets::SecretsConfig;
 /// The device's AI Assistants as the configuration file layers give them, which `lib-mcp` answers
 /// `lib-assistant`'s `AssistantsFile` port over (ADR-0076).
 pub use assistant_sections::{ConfAssistant, ConfAssistants, ConfRefusal, ConfRefusalKind};
+
+/// The device's Price Sources as the configuration file layers give them (ADR-0043).
+pub use price_source_sections::{
+    ConfBuiltIn, ConfCustomSource, ConfHistory, ConfHistoryShape, ConfKeyField, ConfKeyPlacement,
+    ConfPriceSource, ConfPriceSources, ConfSourceId, ConfSourceKind, ConfUpdates,
+};
 
 /// Sync-Server-only configuration (bind address and database URI).
 pub use sync_server::SyncServerConfig;

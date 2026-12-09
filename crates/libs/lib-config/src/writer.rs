@@ -25,6 +25,7 @@ use lib_core::assistant_name::name_key;
 
 use crate::assistant_sections::{AssistantLayers, ConfAssistants};
 use crate::overrides::Overrides;
+use crate::price_source_sections::{self, ConfPriceSource, ConfPriceSources, ConfSourceId};
 use crate::{ConfigKey, ConfigValue};
 
 /// Where Settings writes Configuration, and what outranks it there: the overrides report the parse
@@ -147,6 +148,146 @@ impl ConfigWriter {
         };
         let mut out = lines[..from].concat();
         out.push_str(&lines[span.end..].concat());
+        write_whole(path, &out)
+    }
+
+    /// The device's Price Sources, read afresh from every configuration file layer with the
+    /// ownership check, merged by identity, and every file refused (ADR-0043).
+    pub fn price_sources(&self) -> ConfPriceSources {
+        self.assistant_layers.read_price_sources()
+    }
+
+    /// Adds a Price Source section to the target file, every other byte kept: a built-in's under
+    /// its fixed key, a Custom source's under a header made from its name.
+    ///
+    /// # Errors
+    /// [`crate::Error::Validation`] for a value the file can't hold or no target;
+    /// [`crate::Error::PriceSourceInUse`] when the file already holds the source;
+    /// [`crate::Error::Write`] when the file can't be read or written.
+    pub fn add_price_source(&self, source: &ConfPriceSource) -> crate::Result<()> {
+        price_source_sections::validate(source)?;
+        let path = self.target_file()?;
+        let text = read_target(path)?;
+        if price_source_sections::find_span(&text, &source.id()).is_some() {
+            return Err(crate::Error::PriceSourceInUse);
+        }
+        let header = price_source_sections::header_for(
+            &text,
+            source,
+            &slug_or(&source.name, "price-source"),
+        );
+        let mut out = text;
+        if !out.is_empty() {
+            if !out.ends_with('\n') {
+                out.push('\n');
+            }
+            out.push('\n');
+        }
+        out.push_str(&price_source_sections::render(source, &header));
+        write_whole(path, &out)
+    }
+
+    /// Replaces the whole target-file section naming the same source as `source`, in place under
+    /// its own header, every other byte kept.
+    ///
+    /// # Errors
+    /// As [`Self::add_price_source`], and [`crate::Error::NoSuchPriceSource`] when the file holds
+    /// no section for it.
+    pub fn replace_price_source(&self, source: &ConfPriceSource) -> crate::Result<()> {
+        price_source_sections::validate(source)?;
+        let path = self.target_file()?;
+        let text = read_target(path)?;
+        let span = price_source_sections::find_span(&text, &source.id())
+            .ok_or(crate::Error::NoSuchPriceSource)?;
+        let lines: Vec<&str> = text.split_inclusive('\n').collect();
+        let header = lines[span.header].trim();
+        let header = header
+            .strip_prefix('[')
+            .and_then(|inner| inner.strip_suffix(']'))
+            .unwrap_or(header)
+            .trim();
+        let mut out = lines[..span.header].concat();
+        out.push_str(&price_source_sections::render(source, header));
+        out.push_str(&lines[span.end..].concat());
+        write_whole(path, &out)
+    }
+
+    /// Removes the target file's section for `id`, every other byte kept.
+    ///
+    /// # Errors
+    /// As [`Self::replace_price_source`].
+    pub fn remove_price_source(&self, id: &ConfSourceId) -> crate::Result<()> {
+        let path = self.target_file()?;
+        let text = read_target(path)?;
+        let span =
+            price_source_sections::find_span(&text, id).ok_or(crate::Error::NoSuchPriceSource)?;
+        let lines: Vec<&str> = text.split_inclusive('\n').collect();
+        // The blank line Add put before the header goes with it.
+        let from = if span.header > 0 && lines[span.header - 1].trim().is_empty() {
+            span.header - 1
+        } else {
+            span.header
+        };
+        let mut out = lines[..from].concat();
+        out.push_str(&lines[span.end..].concat());
+        write_whole(path, &out)
+    }
+
+    /// Sets the `api_key` line of the target file's section for `id`: the line rewritten in
+    /// place, else added after the section's last entry.
+    ///
+    /// # Errors
+    /// As [`Self::replace_price_source`]; a blank or multi-line key is
+    /// [`crate::Error::Validation`].
+    pub fn set_price_source_key(&self, id: &ConfSourceId, key: &SecretString) -> crate::Result<()> {
+        let key = key.expose_secret();
+        if key.trim().is_empty() || key.contains(['\n', '\r']) {
+            return Err(crate::Error::Validation(
+                "a Price Source's API key must be one line of text".into(),
+            ));
+        }
+        let path = self.target_file()?;
+        let text = read_target(path)?;
+        let span =
+            price_source_sections::find_span(&text, id).ok_or(crate::Error::NoSuchPriceSource)?;
+        let mut lines: Vec<String> = text.split_inclusive('\n').map(str::to_owned).collect();
+        let entry = format!("api_key = \"{key}\"\n");
+        match price_source_sections::key_line(&text, &span, "api_key") {
+            Some(at) => {
+                let indent = &lines[at][..lines[at].len() - lines[at].trim_start().len()];
+                let ending = if lines[at].ends_with('\n') { "\n" } else { "" };
+                lines[at] = format!("{indent}api_key = \"{key}\"{ending}");
+            }
+            None => {
+                // The last entry may lack its newline when it ends the file.
+                if !lines[span.end - 1].ends_with('\n') {
+                    lines[span.end - 1].push('\n');
+                }
+                lines.insert(span.end, entry);
+            }
+        }
+        write_whole(path, &lines.concat())
+    }
+
+    /// Removes the `api_key` line of the target file's section for `id`; a section with none is
+    /// left as it is.
+    ///
+    /// # Errors
+    /// As [`Self::replace_price_source`].
+    pub fn remove_price_source_key(&self, id: &ConfSourceId) -> crate::Result<()> {
+        let path = self.target_file()?;
+        let text = read_target(path)?;
+        let span =
+            price_source_sections::find_span(&text, id).ok_or(crate::Error::NoSuchPriceSource)?;
+        let Some(at) = price_source_sections::key_line(&text, &span, "api_key") else {
+            return Ok(());
+        };
+        let out: String = text
+            .split_inclusive('\n')
+            .enumerate()
+            .filter(|(index, _)| *index != at)
+            .map(|(_, line)| line)
+            .collect();
         write_whole(path, &out)
     }
 
@@ -452,6 +593,11 @@ fn add_section(text: &str, name: &str, token_sha256: &str, created: Date) -> Str
 /// A header label from a name: its ASCII letters and digits lower-cased, every other run made one
 /// `-`, or `assistant` when nothing is left.
 fn slug(name: &str) -> String {
+    slug_or(name, "assistant")
+}
+
+/// [`slug`] with the label to use when nothing is left.
+fn slug_or(name: &str, fallback: &str) -> String {
     let mut slug = String::new();
     for c in name.chars() {
         if c.is_ascii_alphanumeric() {
@@ -462,7 +608,7 @@ fn slug(name: &str) -> String {
     }
     let slug = slug.trim_end_matches('-');
     if slug.is_empty() {
-        "assistant".to_owned()
+        fallback.to_owned()
     } else {
         slug.to_owned()
     }
@@ -1166,6 +1312,285 @@ back = \"esc\"
             ConfigWriter::default().set(ConfigValue::HintBar(true)),
             Err(crate::Error::Validation(_))
         ));
+    }
+
+    mod price_sources {
+        use super::*;
+        use crate::price_source_sections::{
+            ConfBuiltIn, ConfCustomSource, ConfHistory, ConfHistoryShape, ConfKeyField,
+            ConfKeyPlacement, ConfSourceKind, ConfUpdates,
+        };
+
+        const MINE: &str = "# my notes\n[General]\ntoasts = false\n\n# the server\n[AI-Assistants]\nenabled = true\n";
+
+        fn writer() -> (TempDir, PathBuf, ConfigWriter) {
+            let home = TempDir::new().unwrap();
+            let path = home.path().join("pl").join("personal-ledger.conf");
+            let writer =
+                ConfigWriter::with_assistant_files(Some(path.clone()), vec![(path.clone(), true)]);
+            (home, path, writer)
+        }
+
+        fn hand_written(path: &Path, text: &str) {
+            let folder = path.parent().unwrap();
+            std::fs::create_dir_all(folder).unwrap();
+            std::fs::write(path, text).unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt as _;
+                std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o700)).unwrap();
+                std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+            }
+        }
+
+        fn built_in(name: &str) -> ConfPriceSource {
+            ConfPriceSource {
+                name: name.into(),
+                updates: ConfUpdates::Hourly,
+                kind: ConfSourceKind::BuiltIn(ConfBuiltIn::YahooFinance),
+                api_key: None,
+                source: None,
+            }
+        }
+
+        fn custom(name: &str) -> ConfPriceSource {
+            ConfPriceSource {
+                name: name.into(),
+                updates: ConfUpdates::Daily,
+                kind: ConfSourceKind::Custom(Box::new(ConfCustomSource {
+                    address: "https://example.com".into(),
+                    request: "/p?s={symbol}".into(),
+                    price_path: "/price".into(),
+                    key_field: Some(ConfKeyField {
+                        placement: ConfKeyPlacement::Param,
+                        name: "apikey".into(),
+                    }),
+                    headers: vec!["A: 1".into(), "B: 2".into()],
+                    history: Some(ConfHistory {
+                        request: "/h".into(),
+                        series_path: "/s".into(),
+                        date_path: "/d".into(),
+                        price_path: "/p".into(),
+                        shape: ConfHistoryShape::Points,
+                    }),
+                })),
+                api_key: Some("secret".to_owned().into()),
+                source: None,
+            }
+        }
+
+        fn text(path: &Path) -> String {
+            std::fs::read_to_string(path).unwrap()
+        }
+
+        #[test]
+        fn add_appends_sections_keeping_every_other_byte_and_reads_back() {
+            let (_home, path, writer) = writer();
+            hand_written(&path, MINE);
+
+            writer.add_price_source(&built_in("Yahoo")).unwrap();
+            writer.add_price_source(&custom(" My Feed ")).unwrap();
+
+            let written = text(&path);
+            assert!(written.starts_with(MINE));
+            assert!(written.contains("\n[Price-Source-yahoo-finance]\nname = \"Yahoo\"\nupdates = hourly\n\n[Price-Source-my-feed]\n"));
+            assert!(written.contains("headers = \"A: 1\\nB: 2\"\n"));
+            let read = writer.price_sources();
+            assert_eq!(read.refused, Vec::new());
+            assert_eq!(read.sources.len(), 2);
+            let mut expected = custom("My Feed");
+            expected.source = None;
+            assert_eq!(read.sources[1], expected);
+            let parsed = crate::ledger::parsed_for_test(&written, &[]);
+            assert!(
+                parsed.ai_assistants_config().enabled(),
+                "the rest still parses"
+            );
+        }
+
+        #[test]
+        fn a_source_already_in_the_file_is_refused_by_identity() {
+            let (_home, path, writer) = writer();
+            writer.add_price_source(&custom("My Feed")).unwrap();
+            writer.add_price_source(&built_in("Yahoo")).unwrap();
+            let before = text(&path);
+
+            assert!(matches!(
+                writer.add_price_source(&custom(" my feed")),
+                Err(crate::Error::PriceSourceInUse)
+            ));
+            assert!(matches!(
+                writer.add_price_source(&built_in("Renamed")),
+                Err(crate::Error::PriceSourceInUse)
+            ));
+            assert_eq!(text(&path), before);
+        }
+
+        #[test]
+        fn a_custom_slug_never_takes_a_built_ins_or_a_taken_header() {
+            let (_home, path, writer) = writer();
+            writer.add_price_source(&custom("Frankfurter")).unwrap();
+            writer.add_price_source(&custom("Manual")).unwrap();
+            writer.add_price_source(&custom("my feed")).unwrap();
+            writer.add_price_source(&custom("My-Feed!")).unwrap();
+
+            let written = text(&path);
+            let headers: Vec<&str> = written.lines().filter(|l| l.starts_with('[')).collect();
+            assert_eq!(
+                headers,
+                [
+                    "[Price-Source-frankfurter-2]",
+                    "[Price-Source-manual-2]",
+                    "[Price-Source-my-feed]",
+                    "[Price-Source-my-feed-2]"
+                ]
+            );
+            assert_eq!(writer.price_sources().sources.len(), 4);
+        }
+
+        #[test]
+        fn replace_swaps_the_whole_section_in_place_and_remove_drops_only_it() {
+            let (_home, path, writer) = writer();
+            hand_written(&path, MINE);
+            writer.add_price_source(&custom("My Feed")).unwrap();
+            writer.add_price_source(&built_in("Yahoo")).unwrap();
+            let both = text(&path);
+
+            let mut changed = custom("my feed");
+            changed.updates = ConfUpdates::ManualOnly;
+            changed.api_key = None;
+            writer.replace_price_source(&changed).unwrap();
+            let replaced = text(&path);
+            assert!(replaced.starts_with(MINE));
+            assert!(
+                replaced.ends_with(
+                    "[Price-Source-yahoo-finance]\nname = \"Yahoo\"\nupdates = hourly\n"
+                )
+            );
+            assert!(replaced.contains("updates = manual_only"));
+            assert!(!replaced.contains("secret"));
+            assert_eq!(writer.price_sources().sources[0].name, "my feed");
+
+            writer
+                .remove_price_source(&ConfSourceId::Custom("MY FEED".into()))
+                .unwrap();
+            writer
+                .remove_price_source(&ConfSourceId::BuiltIn(ConfBuiltIn::YahooFinance))
+                .unwrap();
+            assert_eq!(text(&path), MINE);
+            assert_ne!(both, MINE);
+
+            assert!(matches!(
+                writer.remove_price_source(&ConfSourceId::Custom("x".into())),
+                Err(crate::Error::NoSuchPriceSource)
+            ));
+            assert!(matches!(
+                writer.replace_price_source(&built_in("Y")),
+                Err(crate::Error::NoSuchPriceSource)
+            ));
+        }
+
+        #[test]
+        fn a_hand_written_section_keeps_its_comments_when_another_is_removed() {
+            let (_home, path, writer) = writer();
+            let hand = "[price-source-mine]\n# by hand\nname = Mine\nupdates = daily\naddress = a\nrequest = r\nprice_path = p\n# heads the next\n[Price-Source-coingecko]\nname = \"G\"\nupdates = daily\n[General]\ntoasts = true\n";
+            hand_written(&path, hand);
+
+            writer
+                .remove_price_source(&ConfSourceId::BuiltIn(ConfBuiltIn::CoinGecko))
+                .unwrap();
+
+            assert_eq!(
+                text(&path),
+                "[price-source-mine]\n# by hand\nname = Mine\nupdates = daily\naddress = a\nrequest = r\nprice_path = p\n# heads the next\n[General]\ntoasts = true\n"
+            );
+        }
+
+        #[test]
+        fn a_key_is_set_in_place_added_or_removed_keeping_every_other_byte() {
+            let (_home, path, writer) = writer();
+            hand_written(&path, MINE);
+            writer.add_price_source(&built_in("Yahoo")).unwrap();
+            writer.add_price_source(&custom("My Feed")).unwrap();
+            let id = ConfSourceId::BuiltIn(ConfBuiltIn::YahooFinance);
+            let before = text(&path);
+
+            writer
+                .set_price_source_key(&id, &"k1".to_owned().into())
+                .unwrap();
+            let added = text(&path);
+            assert_eq!(
+                added,
+                before.replacen(
+                    "updates = hourly\n",
+                    "updates = hourly\napi_key = \"k1\"\n",
+                    1
+                )
+            );
+            assert_eq!(
+                writer.price_sources().sources[0]
+                    .api_key
+                    .as_ref()
+                    .unwrap()
+                    .expose_secret(),
+                "k1"
+            );
+
+            writer
+                .set_price_source_key(&id, &"k2".to_owned().into())
+                .unwrap();
+            assert_eq!(text(&path), added.replacen("k1", "k2", 1));
+
+            writer.remove_price_source_key(&id).unwrap();
+            assert_eq!(text(&path), before);
+            writer.remove_price_source_key(&id).unwrap();
+            assert_eq!(text(&path), before, "no key, nothing to remove");
+
+            // The last section of a file with no final newline.
+            std::fs::write(
+                &path,
+                "[Price-Source-frankfurter]\nname = F\nupdates = daily",
+            )
+            .unwrap();
+            let id = ConfSourceId::BuiltIn(ConfBuiltIn::Frankfurter);
+            writer
+                .set_price_source_key(&id, &"k".to_owned().into())
+                .unwrap();
+            assert_eq!(
+                text(&path),
+                "[Price-Source-frankfurter]\nname = F\nupdates = daily\napi_key = \"k\"\n"
+            );
+
+            assert!(matches!(
+                writer.set_price_source_key(
+                    &ConfSourceId::Custom("none".into()),
+                    &"k".to_owned().into()
+                ),
+                Err(crate::Error::NoSuchPriceSource)
+            ));
+            assert!(matches!(
+                writer.set_price_source_key(&id, &"a\nb".to_owned().into()),
+                Err(crate::Error::Validation(_))
+            ));
+        }
+
+        #[test]
+        fn a_value_the_file_cant_hold_is_refused_writing_nothing() {
+            let (_home, path, writer) = writer();
+            assert!(matches!(
+                writer.add_price_source(&custom("two\nlines")),
+                Err(crate::Error::Validation(_))
+            ));
+            let mut bad = custom("x");
+            if let ConfSourceKind::Custom(c) = &mut bad.kind {
+                c.address = " ".into();
+            }
+            assert!(matches!(
+                writer.add_price_source(&bad),
+                Err(crate::Error::Validation(_))
+            ));
+            assert!(!path.exists());
+        }
     }
 
     mod assistants {

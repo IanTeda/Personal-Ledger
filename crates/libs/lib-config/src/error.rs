@@ -49,6 +49,14 @@ pub enum Error {
     #[error("the configuration file holds no assistant of that name")]
     NoSuchAssistant,
 
+    /// The user's file already holds that Price Source (ADR-0043).
+    #[error("the configuration file already holds that price source")]
+    PriceSourceInUse,
+
+    /// The user's file holds no section for that Price Source.
+    #[error("the configuration file holds no such price source")]
+    NoSuchPriceSource,
+
     /// Two commands are bound to the same key, leaving one unreachable.
     #[error("Invalid key binding config: {0}")]
     InvalidKeyBindingConfig(String),

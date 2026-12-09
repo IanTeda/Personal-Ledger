@@ -99,6 +99,11 @@ pub(crate) struct AssistantLayers {
 }
 
 impl AssistantLayers {
+    /// The layers, lowest first, each with whether it is the user's file.
+    pub(crate) fn files(&self) -> &[(PathBuf, bool)] {
+        &self.files
+    }
+
     /// The layers in precedence order, lowest first, each with whether it is the user's file.
     pub(crate) fn new(files: Vec<(PathBuf, bool)>) -> Self {
         let mut kept: Vec<(PathBuf, bool)> = Vec::with_capacity(files.len());
@@ -165,22 +170,33 @@ pub(crate) struct Section {
 /// A layer's Assistant sections, or why it gives none. A file that doesn't exist gives none; the
 /// user's file is checked whatever it holds, any other only when it holds an Assistant section.
 fn read_layer(path: &Path, user: bool) -> crate::Result<Vec<Section>> {
-    if !user {
-        let text = match std::fs::read_to_string(path) {
-            Ok(text) => text,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-            // The `config` crate reads every layer too, and refuses the start over a file it
-            // can't: here it only costs the Assistants.
-            Err(_) => return Err(ConfRefusalKind::Unreadable.into()),
-        };
-        if !text.lines().any(is_assistant_header) {
-            return Ok(Vec::new());
-        }
-    }
-    match read_checked(path)? {
+    match read_checked_if(path, user, is_assistant_header)? {
         Some(text) => parse(&text),
         None => Ok(Vec::new()),
     }
+}
+
+/// A layer's text through the ownership check: the user's file is checked whatever it holds, any
+/// other only when a line satisfies `is_header`, and `None` when there is no file or no such
+/// section to read.
+pub(crate) fn read_checked_if(
+    path: &Path,
+    user: bool,
+    is_header: fn(&str) -> bool,
+) -> crate::Result<Option<String>> {
+    if !user {
+        let text = match std::fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            // The `config` crate reads every layer too, and refuses the start over a file it
+            // can't: here it only costs the sections.
+            Err(_) => return Err(ConfRefusalKind::Unreadable.into()),
+        };
+        if !text.lines().any(is_header) {
+            return Ok(None);
+        }
+    }
+    read_checked(path)
 }
 
 /// The file's text, read through a handle the ownership check passed, or `None` when there is no
