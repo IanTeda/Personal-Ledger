@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO assistant_permissions (id, name, name_key, approve, last_used)\n         VALUES (?, ?, ?, ?, ?)\n         ON CONFLICT (id) DO UPDATE SET\n             name = excluded.name,\n             name_key = excluded.name_key,\n             approve = excluded.approve,\n             last_used = excluded.last_used",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "6d8be27e80e9e16dff1fcebbc39faf9b47589315dd56493a47b85e8517399db8"
+}

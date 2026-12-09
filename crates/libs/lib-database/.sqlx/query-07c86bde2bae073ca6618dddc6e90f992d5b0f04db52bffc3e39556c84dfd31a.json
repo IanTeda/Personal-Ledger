@@ -1,0 +1,32 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT permission_id AS \"permission_id!: RowID\", domain, level\n           FROM assistant_permission_levels",
+  "describe": {
+    "columns": [
+      {
+        "name": "permission_id!: RowID",
+        "ordinal": 0,
+        "type_info": "Null"
+      },
+      {
+        "name": "domain",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "level",
+        "ordinal": 2,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "07c86bde2bae073ca6618dddc6e90f992d5b0f04db52bffc3e39556c84dfd31a"
+}

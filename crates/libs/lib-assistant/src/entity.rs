@@ -183,6 +183,39 @@ impl AssistantDraft {
     }
 }
 
+/// An Assistant Permission (`GLOSSARY.md`, ADR-0076): what one Assistant, by name, may do with
+/// this Ledger. Ledger data, not Configuration, so each Ledger keeps its own and it syncs with the
+/// Ledger. An Assistant with none has every domain Off.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssistantPermission {
+    /// The name as first set, as the Permissions page shows it; matched by [`name_key`].
+    pub name: String,
+    pub levels: AccessLevels,
+    pub approve: Approval,
+    /// The last day the Assistant used this Ledger, `None` until it does.
+    pub last_used: Option<Date>,
+}
+
+impl AssistantPermission {
+    /// A new Permission for `name`, every domain Off and Approve changes Ask: what a first set on
+    /// a name with no Permission starts from.
+    pub fn new(name: &str) -> Self {
+        Self {
+            name: name.trim().to_owned(),
+            levels: AccessLevels::default(),
+            approve: Approval::Ask,
+            last_used: None,
+        }
+    }
+}
+
+/// The key an Assistant's name is matched by, in the conf and in the Ledger alike (ADR-0076): the
+/// name trimmed, then lowercased by Unicode's rules, so " claude code " is "Claude Code" and
+/// "ölbot" is "Ölbot".
+pub fn name_key(name: &str) -> String {
+    name.trim().to_lowercase()
+}
+
 /// The `chmod` that restricts the folder or the file to its owner (ADR-0067).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Chmod {
@@ -261,6 +294,13 @@ mod tests {
 
         levels.set("tags", Access::Off);
         assert_eq!(levels, AccessLevels::default());
+    }
+
+    #[test]
+    fn a_names_key_is_trimmed_and_case_folded_beyond_ascii() {
+        assert_eq!(name_key(" Claude Code "), name_key("claude code"));
+        assert_eq!(name_key("Ölbot"), "ölbot");
+        assert_ne!(name_key("Claude Code"), name_key("ClaudeCode"));
     }
 
     #[test]

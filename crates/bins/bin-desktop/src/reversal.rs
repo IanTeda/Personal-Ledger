@@ -162,6 +162,7 @@ fn domain_name(domain: Domain) -> String {
         Domain::Documents => crate::msg::desktop_history_domain_documents(),
         Domain::DocumentTypes => crate::msg::desktop_history_domain_document_types(),
         Domain::Ledger => crate::msg::desktop_history_domain_ledger(),
+        Domain::AssistantPermissions => crate::msg::desktop_history_domain_assistant_permissions(),
     }
 }
 

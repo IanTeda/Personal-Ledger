@@ -36,7 +36,7 @@ use fake::rand::{Rng, SeedableRng};
 use fake::{Fake, Faker};
 use lib_bills::{AmountKind, BillPlan, BillsSeed, Recurrence};
 use lib_core::{
-    AccountId, BillPlanId, CategoryId, Clock, Date, Money, PayeeId, TagId, Timestamp,
+    AccountId, BillPlanId, CategoryId, Clock, Date, Money, PayeeId, RowID, TagId, Timestamp,
     TransactionId, TransactionStatus, UnitId, UnitKind,
 };
 use lib_ledger_creation::NewLedger;
@@ -46,6 +46,7 @@ use lib_units::{Precision, PriceLink, UnitRow, seed_weekly_prices};
 
 use crate::Result;
 use crate::adapter::accounts::AccountsAdapter;
+use crate::adapter::assistant_permissions::{AssistantPermissionsAdapter, StoredPermission};
 use crate::adapter::bills::BillsAdapter;
 use crate::adapter::budgets::BudgetsAdapter;
 use crate::adapter::categories::CategoriesAdapter;
@@ -177,6 +178,8 @@ pub struct SampleLedger {
     pub inventory: lib_inventory::Inventory,
     pub document_types: Vec<lib_documents::types::DocumentTypeRow>,
     pub documents: Vec<lib_documents::Document>,
+    /// The Assistant Permissions, which `NewLedger` writes none of.
+    pub assistant_permissions: Vec<StoredPermission>,
 }
 
 impl SampleLedger {
@@ -208,6 +211,7 @@ impl SampleLedger {
             inventory: sample_inventory(today),
             document_types: new.document_types,
             documents,
+            assistant_permissions: sample_assistant_permissions(),
         }
     }
 }
@@ -249,6 +253,7 @@ pub(crate) fn write_sample_rows(writer: &Writer, today: Date, documents: bool) -
         inventory,
         document_types,
         documents: sample_documents,
+        assistant_permissions,
     } = SampleLedger::new(today);
     let (types, documents) = if documents {
         (document_types, sample_documents)
@@ -273,6 +278,7 @@ pub(crate) fn write_sample_rows(writer: &Writer, today: Date, documents: bool) -
         BudgetsAdapter::seed_in(&mut conn, &budgets).await?;
         InventoryAdapter::seed_in(&mut conn, &inventory).await?;
         DocumentsAdapter::seed_in(&mut conn, &types, &documents).await?;
+        AssistantPermissionsAdapter::seed_in(&mut conn, &assistant_permissions).await?;
         conn.commit().await?;
         Ok(())
     })
@@ -317,6 +323,36 @@ pub fn sample_budgets(today: Date) -> Vec<lib_budgets::Budget> {
             }
         })
         .collect()
+}
+
+/// The Sample Ledger's Assistant Permission's fixed id, so the file and the in-memory stores
+/// agree.
+pub const SAMPLE_ASSISTANT_PERMISSION: RowID = RowID::from_uuid(uuid::Uuid::from_u128(
+    0x0190_0000_0000_7000_8000_0010_0000_0001,
+));
+
+/// The Sample Ledger's one Assistant Permission (ADR-0076): Claude Code, on Read in every domain
+/// the Assistant server serves, asking before each change.
+pub fn sample_assistant_permissions() -> Vec<StoredPermission> {
+    let domains = [
+        lib_accounts::assistant::DOMAIN,
+        lib_categories::assistant::DOMAIN,
+        lib_payees::assistant::DOMAIN,
+        lib_tags::assistant::DOMAIN,
+        lib_transactions::assistant::DOMAIN,
+        lib_budgets::assistant::DOMAIN,
+        lib_bills::assistant::DOMAIN,
+    ];
+    vec![StoredPermission {
+        id: SAMPLE_ASSISTANT_PERMISSION,
+        permission: lib_assistant::AssistantPermission {
+            levels: domains
+                .into_iter()
+                .map(|domain| (domain, lib_assistant::Access::Read))
+                .collect(),
+            ..lib_assistant::AssistantPermission::new("Claude Code")
+        },
+    }]
 }
 
 /// `lib-tags`' sample, the Sample Ledger's Tags, with the ids its Splits carry.
@@ -948,7 +984,58 @@ mod tests {
                 memory.documents.documents,
                 "Documents on {today}"
             );
+            assert_eq!(
+                file.assistant_permissions.permissions(),
+                memory.assistant_permissions.rows,
+                "Assistant Permissions on {today}"
+            );
         }
+    }
+
+    /// The Assistant Permission is the Sample Ledger's, Claude Code on Read in every domain the
+    /// Assistant server serves, and seeding twice leaves the one row.
+    #[test]
+    fn the_sample_seed_writes_the_sample_ledgers_assistant_permission_twice_over_the_same_row() {
+        let (_dir, writer) = temp_writer();
+        let clock = clock();
+
+        sample(&writer, &clock).expect("the first seed lands");
+        sample(&writer, &clock).expect("the second seed lands");
+
+        let stored = AssistantPermissionsAdapter::load(PendingWrites::new(writer.clone()))
+            .expect("the Assistant Permissions load");
+        assert_eq!(stored.permissions(), sample_assistant_permissions());
+        let served: Vec<&str> = lib_viper::assistant::AssistantToolbox::tools(
+            &crate::AssistantTools::bound(clock.clone()),
+        )
+        .iter()
+        .map(|tool| tool.domain)
+        .collect();
+        let permission = &stored.permissions()[0].permission;
+        assert_eq!(permission.name, "Claude Code");
+        for domain in served {
+            assert_eq!(
+                permission.levels.get(domain),
+                lib_assistant::Access::Read,
+                "{domain}"
+            );
+        }
+    }
+
+    /// `:new` writes no Assistant Permission: an Assistant reaches a new Ledger only once it is
+    /// given one (ADR-0076).
+    #[test]
+    fn a_created_ledger_has_no_assistant_permissions() {
+        use lib_ledger_creation::LedgerCreation as _;
+
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let path = dir.path().join("new.pldb");
+        crate::LedgerCreationAdapter::new()
+            .create_ledger(&path, &sample_new_ledger(today()))
+            .expect("the Ledger is created");
+
+        let opened = crate::open_storage(&path).expect("the new Ledger opens");
+        assert_eq!(opened.assistant_permissions.permissions(), []);
     }
 
     /// The Sample Ledger is what `:new` writes with the sample on top: the Personal Institution,

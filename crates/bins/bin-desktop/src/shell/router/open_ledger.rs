@@ -40,6 +40,10 @@ pub struct LedgerFile {
 /// The stores a [`LedgerFile`] holds: unshared for a file the Desktop opened, which only its
 /// `LedgerPorts` ever shares out, or shared out already by a caller keeping its own clone of them
 /// (a test, #1117).
+#[expect(
+    clippy::large_enum_variant,
+    reason = "one per open Ledger, moved once into its ports: boxing saves nothing that matters"
+)]
 enum LedgerStores {
     /// A Ledger file's stores, which `LedgerPorts`' `new` shares out and builds on.
     Unshared(Stores),

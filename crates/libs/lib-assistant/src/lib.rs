@@ -27,7 +27,8 @@ pub mod protocols;
 mod server;
 
 pub use entity::{
-    Access, AccessLevels, Approval, Assistant, AssistantDraft, AssistantId, Chmod, Token, TokenHash,
+    Access, AccessLevels, Approval, Assistant, AssistantDraft, AssistantId, AssistantPermission,
+    Chmod, Token, TokenHash, name_key,
 };
 pub use error::{Error, Result};
 pub use interactor::{
@@ -35,7 +36,8 @@ pub use interactor::{
     Rotated,
 };
 pub use protocols::{
-    AssistantChange, AssistantDomain, AssistantPorts, AssistantServer, AssistantsDialog,
-    AssistantsFile, AssistantsOutcome, AssistantsRouter, Clipboard, ServerSwitch, TokenMint,
+    AssistantChange, AssistantDomain, AssistantPermissions, AssistantPorts, AssistantServer,
+    AssistantsDialog, AssistantsFile, AssistantsOutcome, AssistantsRouter, Clipboard, ServerSwitch,
+    TokenMint,
 };
 pub use server::{Reason, ServedAssistant, ServerStatus, tool_failure_message};

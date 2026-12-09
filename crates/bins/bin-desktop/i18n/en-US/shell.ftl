@@ -100,6 +100,8 @@ desktop-toast-write-failed-documents = Couldn't save the change to documents, so
 desktop-toast-write-failed-documents-unsaved = Couldn't save the change to documents or reload them, so what you see isn't saved
 desktop-toast-write-failed-ledger = Couldn't save the change to the ledger's details, so they are back as last saved
 desktop-toast-write-failed-ledger-unsaved = Couldn't save the change to the ledger's details or reload them, so what you see isn't saved
+desktop-toast-write-failed-assistant-permissions = Couldn't save the change to the assistant permissions, so they are back as last saved
+desktop-toast-write-failed-assistant-permissions-unsaved = Couldn't save the change to the assistant permissions or reload them, so what you see isn't saved
 
 ## History: what an entry is called when no Presenter named the Ledger change it made, by the
 ## domains it wrote (#1247). `$domains` is a list of the domain names below.
@@ -118,3 +120,4 @@ desktop-history-domain-inventory = inventory
 desktop-history-domain-documents = documents
 desktop-history-domain-document-types = document types
 desktop-history-domain-ledger = ledger details
+desktop-history-domain-assistant-permissions = assistant permissions

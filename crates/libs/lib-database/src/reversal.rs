@@ -59,6 +59,7 @@ use lib_transactions::Transaction;
 use lib_units::{PriceSourceRecord, UnitRow, UnitUse};
 
 use crate::Domain;
+use crate::adapter::assistant_permissions::StoredPermission;
 use crate::adapter::ledger::LedgerRow;
 use crate::adapter::store::SharedStores;
 
@@ -483,6 +484,35 @@ row_images! {
         (inventory, inventory_mut, location, upsert_location, delete_location);
     Item(Item) by ItemId = |row| row.id, "Item"
         (inventory, inventory_mut, item, upsert_item, delete_item);
+    /// A whole Assistant Permission with its levels. Last used is written outside History
+    /// (ADR-0076), so a step leaves it as it is and the check doesn't compare it.
+    AssistantPermission(StoredPermission) by RowID = |row| row.id, "Assistant Permission" {
+        fn held(stores: &SharedStores, id: RowID) -> Option<Self> {
+            stores
+                .assistant_permissions
+                .borrow()
+                .permissions()
+                .iter()
+                .find(|row| row.id == id)
+                .cloned()
+        }
+
+        fn put(stores: &SharedStores, mut row: Self) {
+            if let Some(held) = Self::held(stores, row.id) {
+                row.permission.last_used = held.permission.last_used;
+            }
+            stores.assistant_permissions.borrow_mut().upsert_permission(row);
+        }
+
+        fn remove(stores: &SharedStores, id: RowID) {
+            stores.assistant_permissions.borrow_mut().delete_permission(id);
+        }
+
+        fn checked(mut self) -> Self {
+            self.permission.last_used = None;
+            self
+        }
+    };
 }
 
 impl RowImage {
@@ -503,6 +533,7 @@ impl RowImage {
             Self::Tag(..) => Domain::Tags,
             Self::Payee(..) => Domain::Payees,
             Self::Location(..) | Self::Item(..) => Domain::Inventory,
+            Self::AssistantPermission(..) => Domain::AssistantPermissions,
         }
     }
 }

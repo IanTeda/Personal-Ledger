@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!: RowID\", name, approve, last_used AS \"last_used?: Date\"\n           FROM assistant_permissions\n           ORDER BY name_key",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: RowID",
+        "ordinal": 0,
+        "type_info": "Null"
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "approve",
+        "ordinal": 2,
+        "type_info": "Text"
+      },
+      {
+        "name": "last_used?: Date",
+        "ordinal": 3,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "ab783e58f86b2f6e7c933129d9b8fef0abba203543479606f14191a22e0aed59"
+}

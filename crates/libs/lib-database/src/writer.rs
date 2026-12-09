@@ -57,6 +57,8 @@ pub enum Domain {
     /// The Ledger's own Preferences, its name, Owner and Financial year start (ADR-0061). The
     /// base Unit beside them on the `ledger` row is the Units'.
     Ledger,
+    /// The Ledger's Assistant Permissions (ADR-0076): what each Assistant, by name, may do with it.
+    AssistantPermissions,
     /// The test-only second adapter, which proves one commit spans domains.
     #[cfg(test)]
     Test,

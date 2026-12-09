@@ -1,6 +1,6 @@
 //! A Client's Ledger file, opened at start-up: the shared writer on the `[General] file`,
 //! the Client migrations, then the Units, Institutions, Accounts, Categories, Tags, Payees,
-//! Transactions, Bills, Budgets, Inventory, Documents and Ledger adapters on the pending batch every
+//! Transactions, Bills, Budgets, Inventory, Documents, Ledger and Assistant Permissions adapters on the pending batch every
 //! adapter shares. The Desktop and the TUI both open it here,
 //! so they read and write the same rows (ADR-0046), and both build their Shell on the [`Stores`]
 //! made from it.
@@ -31,6 +31,7 @@ pub struct Storage {
     pub inventory: InventoryAdapter,
     pub documents: DocumentsAdapter,
     pub ledger: LedgerAdapter,
+    pub assistant_permissions: crate::AssistantPermissionsAdapter,
     pub pending: PendingWrites,
     /// Flushed when the Client quits, so the last writes land before the thread dies.
     pub writer: Writer,
@@ -60,6 +61,7 @@ pub struct Stores {
     pub inventory: store::Recorded<dyn store::InventoryStore>,
     pub documents: store::Recorded<dyn store::DocumentsStore>,
     pub ledger: store::Recorded<dyn store::LedgerStore>,
+    pub assistant_permissions: store::Recorded<dyn store::AssistantPermissionsStore>,
     pub commit: Rc<dyn crate::Commit>,
     pub failures: mpsc::Receiver<WriteFailure>,
 }
@@ -101,6 +103,7 @@ impl Stores {
                 inventory: Rc::new(std::cell::RefCell::new(self.inventory)),
                 documents,
                 ledger: Rc::new(std::cell::RefCell::new(self.ledger)),
+                assistant_permissions: Rc::new(std::cell::RefCell::new(self.assistant_permissions)),
             },
             commit: self.commit,
             failures: self.failures,
@@ -123,6 +126,7 @@ pub struct StoreParts {
     pub inventory: Box<dyn store::InventoryStore>,
     pub documents: Box<dyn store::DocumentsStore>,
     pub ledger: Box<dyn store::LedgerStore>,
+    pub assistant_permissions: Box<dyn store::AssistantPermissionsStore>,
 }
 
 impl Stores {
@@ -161,6 +165,11 @@ impl Stores {
             inventory: store::Recorded::new(Domain::Inventory, written.clone(), parts.inventory),
             documents: store::Recorded::new(Domain::Documents, written.clone(), parts.documents),
             ledger: store::Recorded::new(Domain::Ledger, written.clone(), parts.ledger),
+            assistant_permissions: store::Recorded::new(
+                Domain::AssistantPermissions,
+                written.clone(),
+                parts.assistant_permissions,
+            ),
             commit,
             failures,
         }
@@ -185,6 +194,7 @@ impl From<Storage> for Stores {
                 inventory: Box::new(storage.inventory),
                 documents: Box::new(storage.documents),
                 ledger: Box::new(storage.ledger),
+                assistant_permissions: Box::new(storage.assistant_permissions),
             },
             &written,
             Rc::new(storage.pending),
@@ -241,6 +251,7 @@ pub fn open_storage(path: &Path) -> Result<Storage> {
     let budgets = BudgetsAdapter::load(pending.clone())?;
     let inventory = InventoryAdapter::load(pending.clone())?;
     let documents = DocumentsAdapter::load(pending.clone())?;
+    let assistant_permissions = crate::AssistantPermissionsAdapter::load(pending.clone())?;
     Ok(Storage {
         units,
         price_source_keys,
@@ -255,6 +266,7 @@ pub fn open_storage(path: &Path) -> Result<Storage> {
         inventory,
         documents,
         ledger,
+        assistant_permissions,
         pending,
         writer,
         failures,

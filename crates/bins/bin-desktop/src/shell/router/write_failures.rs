@@ -164,5 +164,9 @@ fn messages(domain: Domain) -> (Message, Message) {
             crate::msg::desktop_toast_write_failed_ledger,
             crate::msg::desktop_toast_write_failed_ledger_unsaved,
         ),
+        Domain::AssistantPermissions => (
+            crate::msg::desktop_toast_write_failed_assistant_permissions,
+            crate::msg::desktop_toast_write_failed_assistant_permissions_unsaved,
+        ),
     }
 }

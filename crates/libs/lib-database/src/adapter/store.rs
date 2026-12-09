@@ -93,6 +93,9 @@ use lib_units::{
 };
 
 use crate::StoreSource;
+use crate::adapter::assistant_permissions::{
+    AssistantPermissionsAdapter, InMemoryPermissionRows, StoredPermission,
+};
 use crate::adapter::ordered::{Ordered, place_by};
 use crate::adapter::payees::payee_refs;
 use crate::adapter::price_source_keys::{InMemorySealedKeys, PriceSourceKeysStore, SealedKey};
@@ -832,6 +835,121 @@ pub type SharedPriceSourceKeysStore = Rc<RefCell<dyn PriceSourceKeysStore>>;
 /// The Ledger store, shared so a reload by [`Domain::Ledger`] reaches it.
 pub type SharedLedgerStore = Rc<RefCell<dyn LedgerStore>>;
 
+/// The Assistant Permissions store, shared so a reload by [`Domain::AssistantPermissions`] reaches
+/// it.
+pub type SharedAssistantPermissionsStore = Rc<RefCell<dyn AssistantPermissionsStore>>;
+
+/// The Ledger's Assistant Permissions (ADR-0076) by row id, wherever they are kept: the adapter or
+/// the in-memory rows. Finding one by name is the port's, over [`Self::permissions`].
+pub trait AssistantPermissionsStore {
+    /// Every Permission, in name-key order.
+    fn permissions(&self) -> &[StoredPermission];
+
+    /// Writes the Permission whole, its levels and Last used included, adding it where absent.
+    fn upsert_permission(&mut self, row: StoredPermission);
+
+    /// Removes the Permission and its levels.
+    fn delete_permission(&mut self, id: RowID);
+
+    /// Sets the Permission's Last used, and nothing else; nothing where it is absent.
+    fn record_use(&mut self, id: RowID, date: lib_core::Date);
+
+    /// Puts the rows back as they are stored, after a write failed (ADR-0046).
+    ///
+    /// # Errors
+    /// Returns the error reading them back; the rows in memory are left as they were.
+    fn reload(&mut self) -> Result<()>;
+}
+
+impl AssistantPermissionsStore for AssistantPermissionsAdapter {
+    fn permissions(&self) -> &[StoredPermission] {
+        AssistantPermissionsAdapter::permissions(self)
+    }
+
+    fn upsert_permission(&mut self, row: StoredPermission) {
+        AssistantPermissionsAdapter::upsert_permission(self, row);
+    }
+
+    fn delete_permission(&mut self, id: RowID) {
+        AssistantPermissionsAdapter::delete_permission(self, id);
+    }
+
+    fn record_use(&mut self, id: RowID, date: lib_core::Date) {
+        AssistantPermissionsAdapter::record_use(self, id, date);
+    }
+
+    fn reload(&mut self) -> Result<()> {
+        AssistantPermissionsAdapter::reload(self)
+    }
+}
+
+/// Memory is all there is, so a reload has nothing to read.
+impl AssistantPermissionsStore for InMemoryPermissionRows {
+    fn permissions(&self) -> &[StoredPermission] {
+        &self.rows
+    }
+
+    fn upsert_permission(&mut self, row: StoredPermission) {
+        self.upsert(row);
+    }
+
+    fn delete_permission(&mut self, id: RowID) {
+        self.delete(id);
+    }
+
+    fn record_use(&mut self, id: RowID, date: lib_core::Date) {
+        InMemoryPermissionRows::record_use(self, id, date);
+    }
+
+    fn reload(&mut self) -> Result<()> {
+        Ok(())
+    }
+}
+
+/// The store, noting [`Domain::AssistantPermissions`] written on every write and recording each
+/// Permission's image, so a change on the Permissions page is a History entry, except a use: Last
+/// used is written outside History (ADR-0076), as the Price Source keys are (ADR-0043), so it is
+/// noted, for the page to repaint, and no image is recorded.
+impl<S: AssistantPermissionsStore + ?Sized> AssistantPermissionsStore for Recorded<S> {
+    fn permissions(&self) -> &[StoredPermission] {
+        self.store.store.permissions()
+    }
+
+    fn upsert_permission(&mut self, row: StoredPermission) {
+        self.store.written.note(self.domain);
+        let before = self.held_permission(row.id);
+        self.journal().record_upsert(before, row.clone());
+        self.store.store.upsert_permission(row);
+    }
+
+    fn delete_permission(&mut self, id: RowID) {
+        self.store.written.note(self.domain);
+        let before = self.held_permission(id);
+        self.journal().record_delete(before);
+        self.store.store.delete_permission(id);
+    }
+
+    fn record_use(&mut self, id: RowID, date: lib_core::Date) {
+        self.store.written.note(self.domain);
+        self.store.store.record_use(id, date);
+    }
+
+    fn reload(&mut self) -> Result<()> {
+        self.store.store.reload()
+    }
+}
+
+impl<S: AssistantPermissionsStore + ?Sized> Recorded<S> {
+    fn held_permission(&self, id: RowID) -> Option<StoredPermission> {
+        self.store
+            .store
+            .permissions()
+            .iter()
+            .find(|row| row.id == id)
+            .cloned()
+    }
+}
+
 /// The Ledger's own Preferences on the one-row `ledger` table (ADR-0061): its name, Owner and
 /// Financial year start, the adapter or the in-memory row. The base Unit on the same row is the
 /// Units store's. Each write changes only its own column, joining the pending batch.
@@ -950,6 +1068,7 @@ pub struct SharedStores {
     pub inventory: SharedInventoryStore,
     pub documents: SharedDocumentsStore,
     pub ledger: SharedLedgerStore,
+    pub assistant_permissions: SharedAssistantPermissionsStore,
 }
 
 impl SharedStores {
@@ -975,6 +1094,7 @@ impl SharedStores {
             StoreKey::Inventory => self.inventory.borrow_mut().reload(),
             StoreKey::Documents => self.documents.borrow_mut().reload(),
             StoreKey::Ledger => self.ledger.borrow_mut().reload(),
+            StoreKey::AssistantPermissions => self.assistant_permissions.borrow_mut().reload(),
             #[cfg(test)]
             StoreKey::Test => Ok(()),
         }
@@ -1032,6 +1152,7 @@ enum StoreKey {
     Inventory,
     Documents,
     Ledger,
+    AssistantPermissions,
     #[cfg(test)]
     Test,
 }
@@ -1052,6 +1173,7 @@ impl StoreKey {
             Domain::Inventory => Self::Inventory,
             Domain::Documents | Domain::DocumentTypes => Self::Documents,
             Domain::Ledger => Self::Ledger,
+            Domain::AssistantPermissions => Self::AssistantPermissions,
             #[cfg(test)]
             Domain::Test => Self::Test,
         }
@@ -1073,6 +1195,7 @@ impl StoreKey {
             Self::Inventory => &[Domain::Inventory],
             Self::Documents => &[Domain::Documents, Domain::DocumentTypes],
             Self::Ledger => &[Domain::Ledger],
+            Self::AssistantPermissions => &[Domain::AssistantPermissions],
             #[cfg(test)]
             Self::Test => &[Domain::Test],
         }
@@ -3023,6 +3146,7 @@ pub struct FakeStores {
     pub documents: InMemoryDocuments,
     /// The Ledger's name, Owner and Financial year start.
     pub ledger: LedgerRow,
+    pub assistant_permissions: InMemoryPermissionRows,
     /// The writes and reloads a test arranges to fail; nothing by default (#1118).
     pub fails: super::fake_fails::FakeFails,
 }
@@ -3046,6 +3170,7 @@ impl FakeStores {
             inventory,
             document_types,
             documents,
+            assistant_permissions,
         } = crate::seed::SampleLedger::new(today);
         let budgets = InMemoryBudgets { budgets };
         let mut accounts = lib_accounts::fake::InMemoryPorts {
@@ -3093,6 +3218,9 @@ impl FakeStores {
                 items: inventory.items,
             },
             ledger,
+            assistant_permissions: InMemoryPermissionRows {
+                rows: assistant_permissions,
+            },
             fails: super::fake_fails::FakeFails::default(),
         }
     }
@@ -3117,6 +3245,7 @@ impl From<FakeStores> for crate::StoreParts {
             documents: Box::new(fails.switch(Domain::Documents, fakes.documents)),
             // Nothing writes it yet, so no write of it can fail.
             ledger: Box::new(fakes.ledger),
+            assistant_permissions: Box::new(fakes.assistant_permissions),
         }
     }
 }
@@ -3179,6 +3308,7 @@ mod tests {
             StoreKey::Inventory,
             StoreKey::Documents,
             StoreKey::Ledger,
+            StoreKey::AssistantPermissions,
             StoreKey::Test,
         ];
         for key in keys {
@@ -3195,6 +3325,7 @@ mod tests {
                 | StoreKey::Inventory
                 | StoreKey::Documents
                 | StoreKey::Ledger
+                | StoreKey::AssistantPermissions
                 | StoreKey::Test => {}
             }
             assert!(!key.domains().is_empty(), "{key:?}");
@@ -3225,6 +3356,7 @@ mod tests {
             inventory: InMemoryInventory::default(),
             documents: InMemoryDocuments::default(),
             ledger: crate::seed::sample_ledger_row(),
+            assistant_permissions: InMemoryPermissionRows::default(),
             fails: crate::FakeFails::default(),
         });
 

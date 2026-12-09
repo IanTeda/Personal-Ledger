@@ -4,6 +4,7 @@
 
 pub mod account_deletion;
 pub mod accounts;
+pub mod assistant_permissions;
 pub mod bill_payments;
 pub mod bills;
 pub mod budgets;

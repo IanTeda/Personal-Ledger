@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM assistant_permission_levels WHERE permission_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "8d117a5ffaff7d744109f1df60def7bc7cdcd7a76b034a8747d07a2dd754d585"
+}

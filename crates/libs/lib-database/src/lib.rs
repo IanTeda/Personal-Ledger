@@ -58,6 +58,9 @@ pub use change_sets::ChangeSet;
 pub mod adapter;
 pub(crate) use adapter::account_deletion::AccountDeletionAdapter;
 pub use adapter::accounts::AccountsAdapter;
+pub use adapter::assistant_permissions::{
+    AssistantPermissionsAdapter, InMemoryPermissionRows, StoredPermission,
+};
 pub(crate) use adapter::bill_payments::BillPaymentsAdapter;
 pub use adapter::bills::BillsAdapter;
 pub use adapter::budgets::BudgetsAdapter;
@@ -78,12 +81,13 @@ pub use adapter::price_source_keys::{
 };
 pub(crate) use adapter::settings::{ApiKeysAdapter, LedgerPreferencesAdapter, StoredSettingsReads};
 pub use adapter::store::{
-    AccountsStore, BillsStore, BudgetsStore, CategoriesStore, CountingCommit, DocumentsStore,
-    FakeStores, InstitutionsStore, InventoryStore, LedgerStore, PayeesStore, Recorded,
-    SharedAccountsStore, SharedBillsStore, SharedBudgetsStore, SharedCategoriesStore,
-    SharedDocumentsStore, SharedInstitutionsStore, SharedInventoryStore, SharedLedgerStore,
-    SharedPayeesStore, SharedPriceSourceKeysStore, SharedStores, SharedTagsStore,
-    SharedTransactionsStore, SharedUnitsStore, TagsStore, TransactionsStore, UnitsStore,
+    AccountsStore, AssistantPermissionsStore, BillsStore, BudgetsStore, CategoriesStore,
+    CountingCommit, DocumentsStore, FakeStores, InstitutionsStore, InventoryStore, LedgerStore,
+    PayeesStore, Recorded, SharedAccountsStore, SharedAssistantPermissionsStore, SharedBillsStore,
+    SharedBudgetsStore, SharedCategoriesStore, SharedDocumentsStore, SharedInstitutionsStore,
+    SharedInventoryStore, SharedLedgerStore, SharedPayeesStore, SharedPriceSourceKeysStore,
+    SharedStores, SharedTagsStore, SharedTransactionsStore, SharedUnitsStore, TagsStore,
+    TransactionsStore, UnitsStore,
 };
 pub(crate) use adapter::tag_removal::TagRemovalAdapter;
 pub use adapter::tags::TagsAdapter;

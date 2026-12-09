@@ -10,12 +10,12 @@ use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use lib_core::Clock;
+use lib_core::{Clock, Date};
 use lib_toast::Notify;
 use lib_viper::assistant::{ToolAccess, ToolDescriptor};
 
 use crate::Result;
-use crate::entity::{Assistant, AssistantId, Token};
+use crate::entity::{Access, Approval, Assistant, AssistantId, AssistantPermission, Token};
 use crate::server::{ServedAssistant, ServerStatus};
 
 /// The device's Assistants, read and written whole. A read checks the folder and file are
@@ -35,6 +35,28 @@ pub trait AssistantsFile {
     /// # Errors
     /// As [`Self::read`], and [`crate::Error::WriteFailed`] when the file can't be written.
     fn write(&self, assistants: &[Assistant]) -> Result<()>;
+}
+
+/// The Open Ledger's Assistant Permissions (ADR-0076), which `lib-database` answers over the
+/// Ledger's store. Every name is matched by [`crate::name_key`], so " claude code " sets Claude
+/// Code's Permission. A set on a name with no Permission creates one, every other domain Off and
+/// Approve changes Ask. Infallible, as a Ledger port is (ADR-0046): a failed write reaches the
+/// person through the writer's channel.
+pub trait AssistantPermissions {
+    /// Every Permission, by name key.
+    fn list(&self) -> Vec<AssistantPermission>;
+
+    /// Sets `name`'s level on `domain` (`AssistantTool::domain`, such as `tags`); Off forgets it.
+    fn set_level(&mut self, name: &str, domain: &str, level: Access);
+
+    fn set_approve(&mut self, name: &str, approve: Approval);
+
+    /// Removes `name`'s Permission and its levels; nothing where it has none.
+    fn remove(&mut self, name: &str);
+
+    /// Notes `date` as the day `name` last used the Ledger, outside History. Nothing where it has no
+    /// Permission: a use never grants one.
+    fn record_use(&mut self, name: &str, date: Date);
 }
 
 /// Makes a new token, each one different (ADR-0067). The Client draws 32 bytes from the OS random

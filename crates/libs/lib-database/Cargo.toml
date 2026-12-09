@@ -31,6 +31,8 @@ lib_documents = { path = "../../../crates/libs/lib-documents" }
 lib_payees = { path = "../../../crates/libs/lib-payees" }
 lib_institutions = { path = "../../../crates/libs/lib-institutions" }
 lib_accounts = { path = "../../../crates/libs/lib-accounts" }
+## The Assistant Permissions port and its entity, which the Ledger keeps (ADR-0076).
+lib_assistant = { path = "../../../crates/libs/lib-assistant" }
 lib_categories = { path = "../../../crates/libs/lib-categories" }
 lib_tags = { path = "../../../crates/libs/lib-tags" }
 lib_inventory = { path = "../../../crates/libs/lib-inventory" }
@@ -87,6 +89,7 @@ lib_documents = { path = "../../../crates/libs/lib-documents", features = ["cont
 lib_payees = { path = "../../../crates/libs/lib-payees", features = ["contract-tests"] }
 lib_institutions = { path = "../../../crates/libs/lib-institutions", features = ["contract-tests"] }
 lib_accounts = { path = "../../../crates/libs/lib-accounts", features = ["contract-tests"] }
+lib_assistant = { path = "../../../crates/libs/lib-assistant", features = ["test-support"] }
 lib_categories = { path = "../../../crates/libs/lib-categories", features = ["contract-tests"] }
 lib_tags = { path = "../../../crates/libs/lib-tags", features = ["contract-tests"] }
 lib_inventory = { path = "../../../crates/libs/lib-inventory", features = ["contract-tests"] }

@@ -9,10 +9,12 @@ use std::rc::Rc;
 use lib_toast::{Notice, Notify};
 use lib_viper::dialog::DialogRouter;
 
-use crate::entity::{Assistant, Token};
+use lib_core::Date;
+
+use crate::entity::{Access, Approval, Assistant, AssistantPermission, Token, name_key};
 use crate::protocols::{
-    AssistantDomain, AssistantServer, AssistantsDialog, AssistantsFile, AssistantsOutcome,
-    AssistantsRouter, Clipboard, ServerSwitch, TokenMint,
+    AssistantDomain, AssistantPermissions, AssistantServer, AssistantsDialog, AssistantsFile,
+    AssistantsOutcome, AssistantsRouter, Clipboard, ServerSwitch, TokenMint,
 };
 use crate::server::{Reason, ServedAssistant, ServerStatus};
 use crate::{Error, Result};
@@ -75,6 +77,64 @@ impl AssistantsFile for InMemoryAssistantsFile {
         *self.assistants.borrow_mut() = assistants.to_vec();
         self.writes.set(self.writes.get() + 1);
         Ok(())
+    }
+}
+
+/// A Ledger's Assistant Permissions held in memory, empty to start.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct InMemoryAssistantPermissions {
+    pub permissions: Vec<AssistantPermission>,
+}
+
+impl InMemoryAssistantPermissions {
+    /// `name`'s Permission, made where it has none.
+    fn permission_mut(&mut self, name: &str) -> &mut AssistantPermission {
+        let key = name_key(name);
+        let at = match self
+            .permissions
+            .iter()
+            .position(|permission| name_key(&permission.name) == key)
+        {
+            Some(at) => at,
+            None => {
+                self.permissions.push(AssistantPermission::new(name));
+                self.permissions.len() - 1
+            }
+        };
+        &mut self.permissions[at]
+    }
+}
+
+impl AssistantPermissions for InMemoryAssistantPermissions {
+    fn list(&self) -> Vec<AssistantPermission> {
+        let mut permissions = self.permissions.clone();
+        permissions.sort_by_key(|permission| name_key(&permission.name));
+        permissions
+    }
+
+    fn set_level(&mut self, name: &str, domain: &str, level: Access) {
+        self.permission_mut(name).levels.set(domain, level);
+    }
+
+    fn set_approve(&mut self, name: &str, approve: Approval) {
+        self.permission_mut(name).approve = approve;
+    }
+
+    fn remove(&mut self, name: &str) {
+        let key = name_key(name);
+        self.permissions
+            .retain(|permission| name_key(&permission.name) != key);
+    }
+
+    fn record_use(&mut self, name: &str, date: Date) {
+        let key = name_key(name);
+        if let Some(permission) = self
+            .permissions
+            .iter_mut()
+            .find(|permission| name_key(&permission.name) == key)
+        {
+            permission.last_used = Some(date);
+        }
     }
 }
 

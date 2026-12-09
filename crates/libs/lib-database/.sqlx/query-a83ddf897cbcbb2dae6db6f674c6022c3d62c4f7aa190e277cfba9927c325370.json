@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO assistant_permission_levels (permission_id, domain, level)\n             VALUES (?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "a83ddf897cbcbb2dae6db6f674c6022c3d62c4f7aa190e277cfba9927c325370"
+}

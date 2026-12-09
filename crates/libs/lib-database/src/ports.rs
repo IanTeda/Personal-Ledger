@@ -33,6 +33,7 @@
 //! shared out first: a test reading rows back, or the TUI until its redesign (#805).
 
 mod accounts;
+mod assistant_permissions;
 mod bills;
 mod budgets;
 mod categories;
@@ -45,6 +46,7 @@ mod transactions;
 mod units;
 
 pub(crate) use accounts::{StoredAccountRepository, StoredAccountsPorts};
+pub(crate) use assistant_permissions::StoredAssistantPermissionsPorts;
 pub(crate) use bills::StoredBillsPorts;
 pub(crate) use budgets::StoredBudgetsPorts;
 pub(crate) use categories::{StoredCategoriesPorts, StoredCategoryRepository};
@@ -153,6 +155,8 @@ pub struct LedgerPorts {
     dashboard_reads: Rc<StoredDashboardReads>,
     /// The Shell's rail-count reads ([`StoredShellReads`]).
     shell_reads: Rc<StoredShellReads>,
+    /// The Ledger's Assistant Permissions ([`StoredAssistantPermissionsPorts`], ADR-0076).
+    assistant_permissions: Rc<RefCell<StoredAssistantPermissionsPorts>>,
     /// The one commit every input ends with, returning what it wrote ([`Committed`](crate::Committed)).
     commit: Rc<dyn Commit>,
     /// The row images the stores record each input's writes in, for History (#1247).
@@ -231,6 +235,9 @@ impl LedgerPorts {
             )),
             dashboard_reads,
             shell_reads,
+            assistant_permissions: Rc::new(RefCell::new(StoredAssistantPermissionsPorts::new(
+                stores.assistant_permissions.clone(),
+            ))),
             units: Rc::new(RefCell::new(StoredUnitsPorts::new(
                 stores.units.clone(),
                 built(StoredUnitReads::from_source(&stores)),
@@ -480,6 +487,13 @@ impl LedgerPorts {
     #[must_use]
     pub fn documents(&self) -> lib_documents::SharedRepository {
         self.documents.clone()
+    }
+
+    /// The Ledger's Assistant Permissions, which the Permissions page sets and the Assistant
+    /// server's uses are recorded on (ADR-0076).
+    #[must_use]
+    pub fn assistant_permissions(&self) -> Rc<RefCell<dyn lib_assistant::AssistantPermissions>> {
+        self.assistant_permissions.clone()
     }
 
     /// The one commit every input ends with, for the Client's input door to hold.

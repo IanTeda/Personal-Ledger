@@ -5016,6 +5016,7 @@ dependencies = [
  "hmac 0.12.1",
  "lib_account_deletion",
  "lib_accounts",
+ "lib_assistant",
  "lib_bill_payments",
  "lib_bills",
  "lib_budgets",
