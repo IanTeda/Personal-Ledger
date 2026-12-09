@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<!--
+  PROTOTYPE, throw away. #1828 on the AI Assistants map (#1735), ADR-0076.
+  Verdict (#1828): B for Permissions, D for AI assistants (no per-Ledger column, a link to Permissions), the TUI mirrors both.
+  Question: what should This Ledger › Permissions look like, and the AI assistants page once its
+  levels move out? Three structurally different Permissions variants (A matrix, B list + detail,
+  C domain first) plus the changed AI assistants page (D), switched by ?variant= and the bottom
+  bar (← / → keys). Desktop, Large Window Size; the TUI follows the winner. In-memory only.
+  Serve with `mise run mockups`, then open
+  http://127.0.0.1:8002/desktop-mockups/16-settings/prototype-permissions.html
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PROTOTYPE · Settings › Permissions</title>
+<link rel="stylesheet" href="../styles.css">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px/1.4 var(--font-body); }
+  .frame { width: 1280px; height: 800px; margin: 16px auto 0; background: var(--color-bg); display: grid; grid-template-columns: 206px 232px 1fr; grid-template-rows: 1fr 26px; box-shadow: var(--shadow-md); position: relative; }
+  .rail { background: #201e1d; color: #d7d3d3; padding: 18px 14px; grid-row: 1; }
+  .rail .mark { font: 800 15px/1 var(--font-heading); color: #fff; margin-bottom: 22px; }
+  .rail div.i { padding: 6px 8px; font-size: 12.5px; }
+  .rail div.i.on { background: #ec3013; color: #fff; }
+  .index { border-right: 1px solid #d7d3d3; padding: 18px 0; grid-row: 1; overflow: hidden; }
+  .index h6 { margin: 14px 18px 6px; font: 800 10px/1 var(--font-body); letter-spacing: .11em; color: #605d5d; }
+  .index div { padding: 5px 18px; font-size: 12.5px; }
+  .index div.on { background: #201e1d; color: #fff; }
+  .index div.new::after { content: " new"; color: #ec3013; font-size: 10px; font-weight: 800; }
+  .page { padding: 22px 28px; overflow: auto; grid-row: 1; }
+  .status { grid-column: 1 / -1; background: #201e1d; color: #d7d3d3; display: flex; justify-content: space-between; align-items: center; padding: 0 12px; font-size: 11.5px; }
+  h1 { margin: 0 0 4px; font-size: 24px; }
+  .note { color: #605d5d; font-size: 12px; margin-bottom: 20px; }
+  .block { margin-bottom: 26px; }
+  .cap { font: 800 10px/1 var(--font-body); letter-spacing: .11em; color: #605d5d; border-bottom: 2px solid #201e1d; padding-bottom: 6px; margin-bottom: 8px; display: flex; justify-content: space-between; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font: 800 10px/1 var(--font-body); letter-spacing: .08em; color: #605d5d; padding: 8px 10px; border-bottom: 1px solid #d7d3d3; }
+  td { padding: 9px 10px; border-bottom: 1px solid #d7d3d3; vertical-align: middle; }
+  tr.sel td { background: #eae7e7; }
+  tr.ghost td { color: #7d7979; }
+  .tag { font-size: 10.5px; padding: 1px 5px; border: 1px solid #bab6b6; color: #605d5d; margin-left: 6px; white-space: nowrap; }
+  .tag.warn { border-color: #ec3013; color: #ae1800; }
+  .muted { color: #7d7979; }
+  .seg { display: inline-flex; border: 1px solid #201e1d; }
+  .seg button { border: 0; background: transparent; font: 600 11.5px/1 var(--font-body); padding: 6px 10px; cursor: pointer; color: #201e1d; }
+  .seg button + button { border-left: 1px solid #201e1d; }
+  .seg button.on { background: #201e1d; color: #fff; }
+  .seg button:disabled { color: #bab6b6; cursor: not-allowed; }
+  .cell { display: inline-block; width: 74px; text-align: center; padding: 5px 0; cursor: pointer; font: 600 11px/1 var(--font-body); border: 1px solid transparent; user-select: none; }
+  .cell.off { color: #9b9797; }
+  .cell.read { border-color: #201e1d; }
+  .cell.rw { background: #201e1d; color: #fff; }
+  .cell.nowrite.rw { background: #bab6b6; }
+  .btn { border: 1px solid #201e1d; background: transparent; padding: 6px 12px; font: 600 12px/1 var(--font-body); cursor: pointer; }
+  .btn.danger { color: #ae1800; border-color: #ae1800; }
+  .split { display: grid; grid-template-columns: 320px 1fr; gap: 28px; }
+  .list div.row { padding: 10px; border-bottom: 1px solid #d7d3d3; cursor: pointer; }
+  .list div.row.sel { background: #201e1d; color: #fff; }
+  .list div.row.sel .muted { color: #bab6b6; }
+  .form-row { display: grid; grid-template-columns: 130px 1fr; align-items: center; padding: 7px 0; }
+  .hint { color: #605d5d; font-size: 11.5px; margin: 4px 0 0 130px; max-width: 460px; }
+  .warnline { font-size: 11.5px; color: #201e1d; margin-top: 6px; }
+  .warnline::before { content: ""; display: inline-block; width: 8px; height: 8px; background: #ec3013; margin-right: 6px; }
+  .domains { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 18px 28px; }
+  .dom { border-top: 2px solid #201e1d; padding-top: 8px; }
+  .dom h4 { margin: 0 0 6px; font-size: 14px; display: flex; justify-content: space-between; }
+  .dom .ln { display: flex; justify-content: space-between; align-items: center; padding: 5px 0; border-bottom: 1px solid #d7d3d3; }
+  .empty { padding: 40px; text-align: center; color: #605d5d; border: 1px dashed #bab6b6; }
+  .switch { display: inline-block; width: 36px; height: 18px; background: #201e1d; position: relative; vertical-align: middle; margin-left: 8px; }
+  .switch::after { content: ""; position: absolute; right: 2px; top: 2px; width: 14px; height: 14px; background: #ec3013; }
+  .dot { display: inline-block; width: 8px; height: 8px; background: #3a9a4a; margin-right: 6px; }
+  /* prototype chrome, not the design */
+  .proto { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #ff00aa; color: #fff; display: flex; gap: 10px; align-items: center; padding: 8px 12px; border-radius: 999px; box-shadow: 0 6px 20px rgba(0,0,0,.3); font: 600 13px/1 system-ui; z-index: 9; }
+  .proto button { background: rgba(255,255,255,.2); border: 0; color: #fff; border-radius: 999px; width: 28px; height: 28px; cursor: pointer; font-size: 15px; }
+  .knobs { width: 1280px; margin: 10px auto 90px; display: grid; grid-template-columns: 300px 1fr; gap: 16px; font: 12px/1.4 ui-monospace, monospace; }
+  .knobs label { display: block; margin: 3px 0; }
+  .knobs pre { margin: 0; background: #fff; padding: 8px; max-height: 220px; overflow: auto; border: 1px solid #ff00aa; }
+  .knobs .t { font: 600 11px system-ui; color: #ff00aa; margin-bottom: 4px; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="knobs">
+  <div>
+    <div class="t">PROTOTYPE STATE</div>
+    <label><input type="checkbox" id="k-ghost" checked> A Permission names an Assistant not on this device</label>
+    <label><input type="checkbox" id="k-override" checked> (D) An Assistant comes from an Override</label>
+    <label><input type="checkbox" id="k-refused"> (D) personal-ledger.conf fails the ownership check</label>
+  </div>
+  <div><div class="t">STATE AFTER LAST ACTION</div><pre id="dump"></pre></div>
+</div>
+<div class="proto"><button id="prev">←</button><span id="vlabel"></span><button id="next">→</button></div>
+<script>
+const DOMAINS = ["Accounts","Categories","Payees","Tags","Transactions","Budgets","Bills"];
+const WRITABLE = new Set(["Tags","Bills"]); // drawn as if these declare a write tool
+const LEVEL = { off: "Off", read: "Read", rw: "Read & write" };
+const VARIANTS = { A: "Matrix", B: "List + detail", C: "Domain first", D: "AI assistants, changed" };
+const device = [
+  { name: "Claude Code", added: "7 Dec 2026", source: "yours" },
+  { name: "Claude Desktop", added: "9 Dec 2026", source: "yours" },
+  { name: "Team bot", added: "1 Dec 2026", source: "/etc/personal-ledger/personal-ledger.conf" },
+];
+// The Open Ledger's Assistant Permissions, keyed by name. Absent = no Permission (every domain Off).
+let perms = {
+  "Claude Code": { levels: { Accounts:"read", Categories:"read", Payees:"read", Tags:"rw", Transactions:"read", Budgets:"read", Bills:"rw" }, approve: "ask", last: "today" },
+  "Old laptop agent": { levels: { Accounts:"read", Transactions:"read", Budgets:"read" }, approve: "ask", last: "14 Nov 2026" },
+};
+let selected = "Claude Code";
+let lastAction = "loaded";
+const $ = id => document.getElementById(id);
+const knob = id => $(id).checked;
+const key = n => n.trim().toLowerCase();
+
+function rows() {
+  const out = device.filter(d => knob("k-override") || d.source === "yours").map(d => ({ name: d.name, onDevice: true, perm: perms[d.name] }));
+  for (const n of Object.keys(perms)) {
+    if (!out.some(r => key(r.name) === key(n)) && (knob("k-ghost") || n !== "Old laptop agent")) out.push({ name: n, onDevice: false, perm: perms[n] });
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+const level = (r, d) => (r.perm && r.perm.levels[d]) || "off";
+function summary(r) {
+  if (!r.perm) return "no access";
+  const v = Object.values(r.perm.levels); const rw = v.filter(x => x === "rw").length, rd = v.filter(x => x === "read").length;
+  if (!rw && !rd) return "every domain off";
+  return [rw && `read & write ${rw}`, rd && `read ${rd}`].filter(Boolean).join(" · ") + ` of ${DOMAINS.length}` + (r.perm.approve === "auto" ? " · no ask" : "");
+}
+function setLevel(name, d, l) {
+  if (l === "rw" && !WRITABLE.has(d)) { lastAction = `refused: Assistants can't change ${d} yet (Info Toast)`; return render(); }
+  perms[name] ??= { levels: {}, approve: "ask", last: null };
+  if (l === "off") delete perms[name].levels[d]; else perms[name].levels[d] = l;
+  lastAction = `set_level(${name}, ${d}, ${l}) — one History entry`; render();
+}
+function cycle(name, d) { const order = WRITABLE.has(d) ? ["off","read","rw"] : ["off","read"]; const r = rows().find(x => x.name === name); setLevel(name, d, order[(order.indexOf(level(r, d)) + 1) % order.length]); }
+function setApprove(name, a) { perms[name] ??= { levels: {}, approve: "ask", last: null }; perms[name].approve = a; lastAction = `set_approve(${name}, ${a})`; render(); }
+function remove(name) { delete perms[name]; lastAction = `remove(${name}) — after the Remove Dialog`; render(); }
+
+function frame(inner, { group = "ledger", hints, right }) {
+  const dev = ["General","Display","AI Assistants","Price Sources","Logs","About"];
+  const led = ["Ledger","Units","Institutions","Accounts","Categories","Tags","Payees","Documents","Inventory","Permissions","Sync Server","Backups","History"];
+  const sel = group === "ledger" ? "Permissions" : "AI Assistants";
+  return `<div class="frame">
+    <div class="rail"><div class="mark">Personal Ledger</div>${["Dashboard","Transactions","Budgets","Bills","Documents"].map(x=>`<div class="i">${x}</div>`).join("")}<div class="i on">Settings</div></div>
+    <div class="index"><h6>THIS DEVICE</h6>${dev.map(x=>`<div class="${x===sel?"on":""}">${x}</div>`).join("")}
+      <h6>THIS LEDGER</h6>${led.map(x=>`<div class="${x===sel?"on":""} ${x==="Permissions"?"new":""}" >${x}</div>`).join("")}</div>
+    <div class="page">${inner}</div>
+    <div class="status"><span>${hints}</span><span>${right}</span></div></div>`;
+}
+const head = r => `<h1>Permissions</h1><div class="note">this ledger · ${r.filter(x=>x.perm).length} of ${r.length} assistants have access · each Assistant on this device starts Off here</div>`;
+const nameCell = r => `${r.name}${r.onDevice ? "" : `<span class="tag">not on this device</span>`}`;
+const approveSeg = (r, dim) => `<span class="seg">${["ask","auto"].map(a=>`<button class="${(r.perm?.approve??"ask")===a?"on":""}" ${dim?"disabled":""} onclick="setApprove('${r.name}','${a}')">${a==="ask"?"Ask each time":"Don't ask"}</button>`).join("")}</span>`;
+
+// A — the matrix: every Assistant × every domain at once; a cell cycles Off → Read → Read & write.
+function A() {
+  const r = rows();
+  return frame(`${head(r)}<div class="block"><div class="cap"><span>ASSISTANT PERMISSIONS</span><span>click a cell, or ←/→ on it, to change its level</span></div>
+  <table><tr><th>ASSISTANT</th>${DOMAINS.map(d=>`<th style="text-align:center">${d.toUpperCase()}${WRITABLE.has(d)?"":"<br><span style='font-weight:400;letter-spacing:0'>read only</span>"}</th>`).join("")}<th>APPROVE</th><th>LAST USED</th><th></th></tr>
+  ${r.map(x=>`<tr class="${x.name===selected?"sel":""} ${x.onDevice?"":"ghost"}" onclick="selected='${x.name}';render()"><td>${nameCell(x)}${x.perm?"":`<div class="muted" style="font-size:11px">no access on this Ledger</div>`}</td>
+    ${DOMAINS.map(d=>{const l=level(x,d);return `<td style="text-align:center;padding:4px"><span class="cell ${l}" onclick="event.stopPropagation();cycle('${x.name}','${d}')">${LEVEL[l]}</span></td>`}).join("")}
+    <td>${x.perm?(x.perm.approve==="ask"?"Ask":"<b>Don't ask</b>"):"—"}</td><td class="muted">${x.perm?.last??"—"}</td>
+    <td>${x.perm?`<span class="muted" style="cursor:pointer" onclick="event.stopPropagation();remove('${x.name}')">Remove…</span>`:""}</td></tr>`).join("")}</table></div>
+  <div class="muted" style="max-width:640px">Off hides a domain's tools from that Assistant on this Ledger. An Assistant on this device with no access here gets "This Ledger hasn't given it access" until you set a level. Approve changes and Remove are in the row's menu (right-click).</div>`,
+  { hints: "j/k assistant · h/l domain · space level · a approve · x remove", right: "…/teda.pldb" });
+}
+
+// B — list and detail: Assistants on the left, the selected one's levels as 16y·edit draws them.
+function B() {
+  const r = rows(); const s = r.find(x => x.name === selected) ?? r[0]; selected = s.name;
+  const anyRw = s.perm && Object.values(s.perm.levels).includes("rw");
+  return frame(`${head(r)}<div class="split">
+    <div class="list"><div class="cap"><span>ASSISTANTS</span><span>${r.length}</span></div>
+      ${r.map(x=>`<div class="row ${x.name===s.name?"sel":""}" onclick="selected='${x.name}';render()"><div>${nameCell(x)}</div><div class="muted" style="font-size:11.5px">${summary(x)} · last used ${x.perm?.last??"never"}</div></div>`).join("")}</div>
+    <div><div class="cap"><span>${s.name.toUpperCase()} ON THIS LEDGER</span><span>${s.perm?`last used ${s.perm.last??"never"}`:"no access yet"}</span></div>
+      ${s.onDevice?"":`<div class="warnline">${s.name} isn't on this device. Its levels still apply wherever a device has an Assistant of that name.</div>`}
+      ${DOMAINS.map(d=>{const l=level(s,d);return `<div class="form-row"><span>${d}</span><span class="seg">${["off","read","rw"].map(k=>`<button class="${l===k?"on":""}" ${k==="rw"&&!WRITABLE.has(d)?"disabled title=\"Assistants can't change "+d+" yet\"":""} onclick="setLevel('${s.name}','${d}','${k}')">${LEVEL[k]}</button>`).join("")}</span></div>`}).join("")}
+      <div class="form-row" style="margin-top:10px"><span>Approve changes</span>${approveSeg(s, !anyRw)}</div>
+      <div class="hint">${s.perm?.approve==="auto"?`${s.name} will change the domains on Read &amp; write without asking. Each change can still be undone.`:"With Ask each time, the assistant asks you before each change it makes; an assistant that can't ask is refused."}</div>
+      <div style="margin-top:22px">${s.perm?`<button class="btn danger" onclick="remove('${s.name}')">Remove from this Ledger…</button>`:""}</div>
+    </div></div>`,
+  { hints: "j/k assistant · tab domains · ←/→ level · a approve · x remove", right: "…/teda.pldb" });
+}
+
+// C — domain first: one box per domain listing who may read or change it.
+function C() {
+  const r = rows();
+  return frame(`${head(r)}
+  <div class="block"><div class="cap"><span>ASSISTANTS</span><span>approve · last used</span></div>
+    <table>${r.map(x=>`<tr class="${x.onDevice?"":"ghost"}"><td>${nameCell(x)}</td><td>${approveSeg(x, !x.perm)}</td><td class="muted">${x.perm?.last??"never"}</td><td>${x.perm?`<span class="muted" style="cursor:pointer" onclick="remove('${x.name}')">Remove…</span>`:""}</td></tr>`).join("")}</table></div>
+  <div class="cap"><span>WHO CAN REACH EACH DOMAIN</span><span>a domain lists every Assistant; Off is the default</span></div>
+  <div class="domains">${DOMAINS.map(d=>{const who=r.filter(x=>level(x,d)!=="off").length;return `<div class="dom"><h4><span>${d}</span><span class="muted" style="font-size:11px;font-weight:600">${who?who+" can reach":"no one"}${WRITABLE.has(d)?"":" · read only"}</span></h4>
+    ${r.map(x=>{const l=level(x,d);return `<div class="ln"><span class="${x.onDevice?"":"muted"}">${x.name}</span><span class="seg">${["off","read","rw"].filter(k=>k!=="rw"||WRITABLE.has(d)).map(k=>`<button class="${l===k?"on":""}" onclick="setLevel('${x.name}','${d}','${k}')">${k==="rw"?"R&amp;W":LEVEL[k]}</button>`).join("")}</span></div>`}).join("")}</div>`}).join("")}</div>`,
+  { hints: "j/k row · h/l level · ]/[ domain · x remove", right: "…/teda.pldb" });
+}
+
+// D — This device › AI assistants once the levels move to the Ledger.
+function D() {
+  const refused = knob("k-refused");
+  const list = refused ? device.filter(d => d.source !== "yours") : device;
+  const shown = list.filter(d => knob("k-override") || d.source === "yours");
+  return frame(`<h1>AI Assistants</h1><div class="note">this device · ${shown.length} assistants</div><div style="margin:-10px 0 18px">What each Assistant may do is set per Ledger: <a href="?variant=B" style="color:#ae1800;font-weight:600">This Ledger › Permissions →</a> <span class="muted">(or <code>:settings permissions</code>)</span></div>
+  <div class="block"><div class="cap"><span>ASSISTANT ACCESS · MCP SERVER</span></div>
+    <div class="form-row"><span>Server</span><span>${refused?`<span class="dot" style="background:#ec3013"></span>Not running`:`<span class="dot"></span>On`}<span class="switch"></span></span></div>
+    ${refused?`<div class="warnline" style="margin-left:130px">~/.config/personal-ledger/personal-ledger.conf is open to other users, so its Assistants aren't read. Run <code>chmod 600 ~/.config/personal-ledger/personal-ledger.conf</code> and <code>chmod 700 ~/.config/personal-ledger</code>, then switch the server on. Add assistant is unavailable until then.</div>`:""}
+    <div class="form-row"><span>Reachable from</span><span>This device only</span></div>
+    <div class="form-row"><span>Port</span><span><u>7421</u></span></div>
+    <div class="form-row"><span>Address</span><span>http://127.0.0.1:7421/mcp</span></div></div>
+  <div class="block"><div class="cap"><span>ASSISTANTS</span><span style="font-size:14px">${refused?"":"+"}</span></div>
+    <table><tr><th>NAME</th><th>ADDED</th><th></th></tr>
+    ${shown.map(d=>{const ov=d.source!=="yours";return `<tr><td>${d.name}${ov?`<span class="tag warn">set by ${d.source}</span>`:""}</td>
+      <td class="muted">${d.added}</td>
+      <td class="muted">${ov?"Rotate and Revoke refused: set by an Override":"r rotate · x revoke"}</td></tr>`}).join("")}</table>
+    ${refused?`<div class="muted" style="margin-top:8px">Assistants in your configuration file aren't shown while it fails the ownership check.</div>`:""}</div>
+  <div class="muted" style="max-width:640px">No Edit: a name is fixed once added. Revoke removes the Assistant from this device; each Ledger keeps its Permission, and an Assistant added later with the same name gets it back. After Create, Add assistant's token step reads "Set what Claude Code may do on teda.pldb in Settings › Permissions."</div>`,
+  { group: "device", hints: "j/k assistant · n add · r rotate token · x revoke · s server", right: "~/.config/personal-ledger/personal-ledger.conf" });
+}
+
+const keys = Object.keys(VARIANTS);
+function current() { const v = new URLSearchParams(location.search).get("variant"); return keys.includes(v) ? v : "A"; }
+function go(step) { const i = (keys.indexOf(current()) + step + keys.length) % keys.length; history.replaceState(null, "", `?variant=${keys[i]}`); lastAction = `switched to ${keys[i]}`; render(); }
+function render() {
+  const v = current();
+  $("app").innerHTML = { A, B, C, D }[v]();
+  $("vlabel").textContent = `${v} (${VARIANTS[v]})`;
+  $("dump").textContent = `last action: ${lastAction}\nselected: ${selected}\nperms (Open Ledger) = ${JSON.stringify(perms, null, 1)}`;
+}
+$("prev").onclick = () => go(-1); $("next").onclick = () => go(1);
+document.addEventListener("keydown", e => { if (e.target.closest("input,textarea,[contenteditable]")) return; if (e.key === "ArrowLeft") go(-1); if (e.key === "ArrowRight") go(1); });
+document.querySelectorAll(".knobs input").forEach(i => i.onchange = () => { lastAction = `knob ${i.id} = ${i.checked}`; render(); });
+render();
+</script>
+</body>
+</html>
