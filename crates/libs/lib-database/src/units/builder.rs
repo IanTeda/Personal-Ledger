@@ -12,7 +12,7 @@ pub struct UnitsBuilder {
     code: Option<String>,
     name: Option<String>,
     unit_kind: Option<lib_core::UnitKind>,
-    price_source_id: Option<String>,
+    price_source: Option<String>,
     price_symbol: Option<String>,
     quote_unit_id: Option<lib_core::RowID>,
     is_active: Option<bool>,
@@ -57,8 +57,8 @@ impl UnitsBuilder {
 
     /// Set the id of the Price Source that prices the Unit, defaulting to `manual` when unset.
     #[must_use]
-    pub fn with_price_source_id(mut self, price_source_id: impl Into<String>) -> Self {
-        self.price_source_id = Some(price_source_id.into());
+    pub fn with_price_source(mut self, price_source: impl Into<String>) -> Self {
+        self.price_source = Some(price_source.into());
         self
     }
 
@@ -127,7 +127,7 @@ impl UnitsBuilder {
             code,
             name,
             unit_kind: self.unit_kind.unwrap_or_default(),
-            price_source_id: self.price_source_id.unwrap_or_else(|| "manual".to_string()),
+            price_source: self.price_source.unwrap_or_else(|| "manual".to_string()),
             price_symbol: self.price_symbol.unwrap_or_default(),
             quote_unit_id: self.quote_unit_id.unwrap_or(id),
             is_active: self.is_active.unwrap_or(true),

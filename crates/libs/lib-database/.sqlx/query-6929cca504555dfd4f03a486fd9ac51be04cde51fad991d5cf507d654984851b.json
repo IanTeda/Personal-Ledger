@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT\n               id                    AS \"id!: UnitId\",\n               code,\n               name,\n               unit_kind             AS \"unit_kind!: UnitKind\",\n               precision             AS \"precision!: u8\",\n               price_source_id       AS \"price_source_id!: PriceSourceId\",\n               price_symbol,\n               quote_unit_id         AS \"quote_unit_id!: UnitId\",\n               is_active,\n               created_on            AS \"created_on!: lib_core::Timestamp\"\n           FROM units",
+  "query": "SELECT\n               id                    AS \"id!: UnitId\",\n               code,\n               name,\n               unit_kind             AS \"unit_kind!: UnitKind\",\n               precision             AS \"precision!: u8\",\n               price_source,\n               price_symbol,\n               quote_unit_id         AS \"quote_unit_id!: UnitId\",\n               is_active,\n               created_on            AS \"created_on!: lib_core::Timestamp\"\n           FROM units",
   "describe": {
     "columns": [
       {
@@ -29,7 +29,7 @@
         "type_info": "Integer"
       },
       {
-        "name": "price_source_id!: PriceSourceId",
+        "name": "price_source",
         "ordinal": 5,
         "type_info": "Text"
       },
@@ -70,5 +70,5 @@
       false
     ]
   },
-  "hash": "bfce2ec9f352e967203dc3e9f008e7ebc18b6b169b1d19d6bfba85a8d4d09435"
+  "hash": "6929cca504555dfd4f03a486fd9ac51be04cde51fad991d5cf507d654984851b"
 }

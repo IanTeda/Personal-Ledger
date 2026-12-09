@@ -1,9 +1,13 @@
 -- Migration: create units table -- currencies, cryptocurrencies, stocks, precious metals,
 -- and other tradeable instruments Accounts and Transactions are denominated in (FR.1-3,
--- CC-TUI-005). A Unit carries its Price Source link (source id, symbol, quote Unit) (ADR-0043,
+-- CC-TUI-005). A Unit carries its Price Source link (source, symbol, quote Unit) (ADR-0043,
 -- ADR-0044); its prices are Weekly Prices in unit_prices (ADR-0052). The quote Unit is the base
--- Unit unless a person picks another, and the base Unit quotes itself. price_source_id has no FK:
--- Manual entry and a built-in nobody has renamed have no price_sources row (see that table).
+-- Unit unless a person picks another, and the base Unit quotes itself. price_source names the
+-- source, not a row: Manual entry's or a built-in's fixed key (`manual`, `coingecko`,
+-- `yahoo-finance`, `frankfurter`) or a Custom source's name, so the link means the same source on
+-- every device. It has no FK, and is never rewritten because a device lacks the source: the Unit
+-- then reads Not on this device (ADR-0043's amendment "a Custom source is named, and a Unit keeps a
+-- link to a source this device lacks").
 -- precision is the decimal places its amounts and the prices quoted in it show at (GLOSSARY
 -- Precision); the adapter always writes it, and the default is only for the legacy units module.
 
@@ -14,7 +18,7 @@ CREATE TABLE IF NOT EXISTS units (
     unit_kind TEXT NOT NULL CHECK (unit_kind IN
         ('currency', 'crypto', 'equity', 'fixed_income', 'commodity', 'custom')),
     precision INTEGER NOT NULL DEFAULT 2 CHECK (precision BETWEEN 0 AND 18),
-    price_source_id TEXT NOT NULL,
+    price_source TEXT NOT NULL,
     price_symbol TEXT NOT NULL,
     quote_unit_id UUID NOT NULL REFERENCES units(id),
     is_active BOOLEAN NOT NULL DEFAULT TRUE,

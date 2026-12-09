@@ -632,7 +632,7 @@ mod tests {
         fn a_source_needing_a_key_fails_key_missing_unsent_until_a_key_is_stored() {
             let id = PriceSourceId::new();
             let mut eur = currency("EUR");
-            eur.link.source_id = id;
+            eur.link.source = "Rates".into();
             let mut client = client(vec![eur]);
             client
                 .ports()
@@ -668,7 +668,13 @@ mod tests {
                 .keys
                 .keys
                 .insert(id, crate::fake::InMemoryKey::Saved("k3y".into()));
-            client.fetching().borrow_mut().key_stored(id);
+            {
+                let ports = client.ports();
+                let ports = ports.borrow();
+                let catalogue = crate::protocols::UnitsPorts::source_catalogue(&*ports);
+                let source = catalogue.source(id).expect("Rates is stored");
+                client.fetching().borrow_mut().key_stored(&source);
+            }
 
             assert_eq!(client.source_failure(id), None);
             assert_eq!(client.unit_failure("EUR"), None);
@@ -690,9 +696,9 @@ mod tests {
         fn a_key_that_wont_decrypt_here_reads_as_key_missing_and_coingecko_asks_keyless() {
             let id = PriceSourceId::new();
             let mut eur = currency("EUR");
-            eur.link.source_id = id;
+            eur.link.source = "Rates".into();
             let mut btc = currency("BTC");
-            btc.link.source_id = crate::COINGECKO;
+            btc.link.source = "coingecko".into();
             let mut client = client(vec![eur, btc]);
             let keyed = Endpoint {
                 address: "https://rates.example".into(),

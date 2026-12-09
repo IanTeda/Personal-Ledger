@@ -3,8 +3,10 @@ use lib_core::PriceSourceId;
 use crate::protocols::{PriceSourceRepository, UnitRepository};
 use crate::{CustomSource, Error, MANUAL_ENTRY, PriceSourceRecord, Result, built_in};
 
-/// Delete a Custom Price Source, moving every Unit on it to Manual entry so none links to a source
-/// that doesn't exist. Each moved Unit keeps its symbol and last price.
+/// Delete a Custom Price Source. Its Units' links are left as they are: they name a source this
+/// device no longer has, so they read Not on this device, and adding the name again restores them
+/// (ADR-0043's amendment "a Custom source is named, and a Unit keeps a link to a source this device
+/// lacks").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DeletePriceSource(pub PriceSourceId);
 
@@ -12,21 +14,21 @@ pub struct DeletePriceSource(pub PriceSourceId);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PriceSourceDeleted {
     pub source: CustomSource,
-    /// How many Units moved to Manual entry.
-    pub moved: usize,
+    /// How many Units' links name it, which now read Not on this device.
+    pub stranded: usize,
 }
 
 impl DeletePriceSource {
     pub fn run(
         self,
         price_sources: &mut dyn PriceSourceRepository,
-        units: &mut dyn UnitRepository,
+        units: &dyn UnitRepository,
     ) -> Result<PriceSourceDeleted> {
         let outcome = self.apply(price_sources, units);
         match &outcome {
             Ok(deleted) => tracing::info!(
                 price_source_id = %self.0,
-                units_moved_to_manual = deleted.moved,
+                units_not_on_device = deleted.stranded,
                 "Deleted a Price Source"
             ),
             Err(refusal) => {
@@ -39,7 +41,7 @@ impl DeletePriceSource {
     fn apply(
         self,
         price_sources: &mut dyn PriceSourceRepository,
-        units: &mut dyn UnitRepository,
+        units: &dyn UnitRepository,
     ) -> Result<PriceSourceDeleted> {
         let id = self.0;
         if id == MANUAL_ENTRY {
@@ -56,16 +58,13 @@ impl DeletePriceSource {
                 _ => None,
             })
             .ok_or(Error::PriceSourceGone)?;
-        let mut moved = 0;
-        for mut unit in units.units() {
-            if unit.link.source_id == id {
-                unit.move_to_manual();
-                units.upsert_unit(unit);
-                moved += 1;
-            }
-        }
+        let stranded = units
+            .units()
+            .iter()
+            .filter(|unit| crate::entity::same_name(&unit.link.source, &source.name))
+            .count();
         price_sources.delete_price_source(id);
-        Ok(PriceSourceDeleted { source, moved })
+        Ok(PriceSourceDeleted { source, stranded })
     }
 }
 
@@ -94,26 +93,31 @@ mod tests {
             updates: Updates::Daily,
         }
         .run(&mut ports.price_sources)
+        .unwrap()
     }
 
     #[test]
-    fn deleting_a_custom_source_moves_its_units_to_manual_entry_with_their_weekly_prices() {
+    fn deleting_a_custom_source_leaves_its_units_links_which_read_not_on_this_device() {
         let mut ports = InMemoryPorts::sample(test_support::now());
         let source = add_custom(&mut ports);
-        ports.units.units[1].link.source_id = source.id;
+        ports.units.units[1].link.source = "broker".into();
         let btc = ports.units.units[1].clone();
 
         let deleted = DeletePriceSource(source.id)
-            .run(&mut ports.price_sources, &mut ports.units)
+            .run(&mut ports.price_sources, &ports.units)
             .unwrap();
 
-        assert_eq!(deleted, PriceSourceDeleted { source, moved: 1 });
-        let moved = ports.units.unit(UnitId::SEED_BTC).unwrap();
-        assert_eq!(moved.link.source_id, MANUAL_ENTRY);
-        assert_eq!(moved.link.symbol, btc.link.symbol);
-        assert_eq!(moved.prices, btc.prices);
-        assert!(!moved.prices.is_empty());
-        assert!(ports.price_sources.price_source_records().is_empty());
+        assert_eq!(
+            deleted,
+            PriceSourceDeleted {
+                source,
+                stranded: 1
+            }
+        );
+        assert_eq!(ports.units.unit(UnitId::SEED_BTC).unwrap(), btc);
+        let records = ports.price_sources.price_source_records();
+        assert!(records.is_empty());
+        assert!(!crate::price_source_exists(&records, &btc.link.source));
     }
 
     #[test]
@@ -123,10 +127,10 @@ mod tests {
         let source = add_custom(&mut ports);
 
         let deleted = DeletePriceSource(source.id)
-            .run(&mut ports.price_sources, &mut ports.units)
+            .run(&mut ports.price_sources, &ports.units)
             .unwrap();
 
-        assert_eq!(deleted.moved, 0);
+        assert_eq!(deleted.stranded, 0);
         assert_eq!(ports.units, units);
     }
 
@@ -150,7 +154,7 @@ mod tests {
             (PriceSourceId::new(), Error::PriceSourceGone),
         ] {
             assert_eq!(
-                DeletePriceSource(id).run(&mut ports.price_sources, &mut ports.units),
+                DeletePriceSource(id).run(&mut ports.price_sources, &ports.units),
                 Err(refusal)
             );
         }

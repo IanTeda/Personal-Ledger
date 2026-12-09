@@ -773,7 +773,7 @@ fn clicking_a_source_whose_round_failed_shows_its_reason_and_last_fetch(app: &mu
             lib_core::UnitKind::Currency,
             lib_units::Precision::of_kind(lib_core::UnitKind::Currency),
             lib_units::PriceLink {
-                source_id: lib_units::FRANKFURTER,
+                source: "frankfurter".into(),
                 symbol: "EUR".into(),
                 quote: UnitId::SEED_AUD,
             },
@@ -1220,4 +1220,87 @@ fn a_middle_click_pastes_the_primary_selection_at_the_click(app: &mut TestAppCon
         "the selection was cleared, not replaced"
     );
     assert_eq!(ui.dialog_value("api_key_caret").as_deref(), Some("4"));
+}
+
+/// Links BTC to "Broker", a Custom source this device lacks, so it reads Not on this device.
+fn btc_on_a_broker_this_device_lacks(fakes: &mut FakeStores) {
+    let btc = fakes
+        .units
+        .units
+        .units
+        .iter_mut()
+        .find(|unit| unit.id == UnitId::SEED_BTC)
+        .expect("btc is seeded");
+    btc.link.source = "Broker".into();
+}
+
+fn btc_line(ui: &mut Harness<'_>) -> lib_units::presenter::UnitLine {
+    ui.settings::<SettingsUnitsSnapshot>()
+        .units
+        .into_iter()
+        .find(|unit| unit.code == "BTC")
+        .expect("BTC is listed")
+}
+
+/// The Units page at X-Large with BTC, whose source this device lacks, clicked.
+fn on_btc_not_on_this_device(app: &mut TestAppContext) -> Harness<'_> {
+    let mut ui = to_units_at(
+        Harness::arrange(app, btc_on_a_broker_this_device_lacks),
+        WindowSize::XLarge,
+    );
+    ui.click("unit-row-1");
+    assert_eq!(selected(&mut ui), "BTC");
+    ui
+}
+
+#[gpui::test]
+fn a_unit_not_on_this_device_draws_so_and_its_pane_button_adds_the_source_by_click(
+    app: &mut TestAppContext,
+) {
+    let mut ui = on_btc_not_on_this_device(app);
+    assert_eq!(
+        btc_line(&mut ui).price_source,
+        "Broker · not on this device"
+    );
+    assert!(ui.is_drawn("units-pane-add-linked-source"));
+
+    ui.click("units-pane-add-linked-source");
+    assert_eq!(ui.dialog(), Some("AddPriceSource"));
+    assert_eq!(ui.dialog_value("name").as_deref(), Some("Broker"));
+    ui.click("price-source-name");
+    ui.press("x");
+    assert_eq!(
+        ui.dialog_value("name").as_deref(),
+        Some("Broker"),
+        "the name is read-only"
+    );
+    ui.click("price-source-address");
+    ui.press("h t t p s : / / b . e x a m p l e");
+    ui.click("price-source-request");
+    ui.press("/ q");
+    ui.click("price-source-price-path");
+    ui.press("/ l a s t");
+    ui.click("add-price-source-confirm");
+
+    assert_eq!(ui.dialog(), None);
+    let btc = btc_line(&mut ui);
+    assert_eq!(btc.price_source, "Broker");
+    assert!(!btc.not_on_device);
+    assert!(
+        ui.is_drawn("units-pane-edit-source"),
+        "the pane draws the source it now reads"
+    );
+}
+
+#[gpui::test]
+fn the_add_dialogs_cancel_button_leaves_the_unit_not_on_this_device(app: &mut TestAppContext) {
+    let mut ui = on_btc_not_on_this_device(app);
+    ui.click("units-pane-add-linked-source");
+    assert_eq!(ui.dialog(), Some("AddPriceSource"));
+
+    ui.click("add-price-source-cancel");
+
+    assert_eq!(ui.dialog(), None);
+    assert!(btc_line(&mut ui).not_on_device);
+    assert!(ui.is_drawn("units-pane-add-linked-source"));
 }

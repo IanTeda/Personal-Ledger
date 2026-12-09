@@ -39,7 +39,7 @@ impl AddUnit {
         units: &mut dyn UnitRepository,
         price_sources: &dyn PriceSourceRepository,
     ) -> Result<UnitRow> {
-        if !price_source_exists(&price_sources.price_source_records(), self.link.source_id) {
+        if !price_source_exists(&price_sources.price_source_records(), &self.link.source) {
             return Err(Error::PriceSourceGone);
         }
         if self.link.quote != self.id && units.unit(self.link.quote).is_none() {
@@ -57,10 +57,9 @@ impl AddUnit {
 
 #[cfg(test)]
 mod tests {
-    use lib_core::PriceSourceId;
 
     use super::*;
-    use crate::COINGECKO;
+
     use crate::fake::InMemoryPorts;
     use crate::presenter::test_support;
 
@@ -80,7 +79,7 @@ mod tests {
     fn adding_a_unit_stores_it_active_with_its_link_and_no_price() {
         let mut ports = InMemoryPorts::sample(test_support::now());
         let link = PriceLink {
-            source_id: COINGECKO,
+            source: "coingecko".into(),
             symbol: "ethereum".into(),
             quote: UnitId::SEED_AUD,
         };
@@ -120,7 +119,7 @@ mod tests {
         let mut ports = InMemoryPorts::sample(test_support::now());
         let before = ports.clone();
         let gone = PriceLink {
-            source_id: PriceSourceId::new(),
+            source: "Gone broker".into(),
             symbol: "x".into(),
             quote: UnitId::SEED_AUD,
         };

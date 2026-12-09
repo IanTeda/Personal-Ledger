@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "\n                SELECT\n                    id             AS \"id!: domain::RowID\",\n                    code,\n                    name,\n                    unit_kind      AS \"unit_kind!: domain::UnitKind\",\n                    price_source_id,\n                    price_symbol,\n                    quote_unit_id  AS \"quote_unit_id!: domain::RowID\",\n                    is_active,\n                    created_on     AS \"created_on!: lib_core::Timestamp\",\n                    updated_on     AS \"updated_on!: lib_core::Timestamp\"\n                FROM units\n                WHERE is_active = TRUE\n                ORDER BY code ASC\n            ",
+  "query": "\n                SELECT\n                    id             AS \"id!: domain::RowID\",\n                    code,\n                    name,\n                    unit_kind      AS \"unit_kind!: domain::UnitKind\",\n                    price_source,\n                    price_symbol,\n                    quote_unit_id  AS \"quote_unit_id!: domain::RowID\",\n                    is_active,\n                    created_on     AS \"created_on!: lib_core::Timestamp\",\n                    updated_on     AS \"updated_on!: lib_core::Timestamp\"\n                FROM units\n                WHERE code = ?\n            ",
   "describe": {
     "columns": [
       {
@@ -24,7 +24,7 @@
         "type_info": "Text"
       },
       {
-        "name": "price_source_id",
+        "name": "price_source",
         "ordinal": 4,
         "type_info": "Text"
       },
@@ -55,7 +55,7 @@
       }
     ],
     "parameters": {
-      "Right": 0
+      "Right": 1
     },
     "nullable": [
       true,
@@ -70,5 +70,5 @@
       false
     ]
   },
-  "hash": "5f7be8cf9e3368d56a025e25936e717510d3257bddf3849425236669df18e922"
+  "hash": "04fb3a3cdf2b76b8dbef1536e002e92b53cc40e5ddfac41db77598851d3bc102"
 }

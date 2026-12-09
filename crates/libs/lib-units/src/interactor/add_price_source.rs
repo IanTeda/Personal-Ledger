@@ -1,9 +1,10 @@
 use lib_core::PriceSourceId;
 
 use crate::protocols::PriceSourceRepository;
-use crate::{CustomSource, Endpoint, PriceSourceRecord, Updates};
+use crate::{CustomSource, Endpoint, PriceSourceRecord, Result, Updates, custom_name_refusal};
 
-/// Add a Custom Price Source. The form has already checked it, so an add is never refused.
+/// Add a Custom Price Source. Its name is its identity on every device, so it is refused when
+/// another Custom source has it, trimmed and ignoring case, or it is a built-in's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AddPriceSource {
     pub name: String,
@@ -13,16 +14,22 @@ pub struct AddPriceSource {
 
 impl AddPriceSource {
     /// Returns the source added.
-    pub fn run(self, price_sources: &mut dyn PriceSourceRepository) -> CustomSource {
+    pub fn run(self, price_sources: &mut dyn PriceSourceRepository) -> Result<CustomSource> {
+        if let Some(refusal) =
+            custom_name_refusal(&price_sources.price_source_records(), &self.name)
+        {
+            tracing::info!(%refusal, "Refused to add a Price Source");
+            return Err(refusal);
+        }
         let source = CustomSource {
             id: PriceSourceId::new(),
-            name: self.name,
+            name: self.name.trim().to_string(),
             endpoint: self.endpoint,
             updates: self.updates,
         };
         price_sources.upsert_price_source(PriceSourceRecord::Custom(source.clone()));
         tracing::info!(price_source_id = %source.id, "Added a Price Source");
-        source
+        Ok(source)
     }
 }
 
@@ -55,7 +62,8 @@ mod tests {
             endpoint: endpoint.clone(),
             updates: Updates::Daily,
         }
-        .run(&mut ports.price_sources);
+        .run(&mut ports.price_sources)
+        .unwrap();
 
         let records = ports.price_sources.price_source_records();
         assert_eq!(records, vec![PriceSourceRecord::Custom(added.clone())]);
@@ -63,5 +71,60 @@ mod tests {
         assert_eq!((listed.name, listed.updates), ("Broker", Updates::Daily));
         assert_eq!(listed.endpoint(), Some(&endpoint));
         assert!(UnitKind::all().iter().all(|kind| listed.prices(*kind)));
+    }
+
+    fn add(name: &str) -> AddPriceSource {
+        AddPriceSource {
+            name: name.into(),
+            endpoint: Endpoint {
+                address: "https://broker.example".to_string().into(),
+                request: "/price?id={symbol}".to_string().into(),
+                price_path: "/price".to_string().into(),
+                auth: PriceSourceAuth::None,
+                headers: Vec::new().into(),
+                batch: None,
+                history: None,
+            },
+            updates: Updates::Daily,
+        }
+    }
+
+    #[test]
+    fn a_name_another_custom_source_has_trimmed_and_ignoring_case_is_refused() {
+        let mut ports = InMemoryPorts::sample(test_support::now());
+        add("Broker").run(&mut ports.price_sources).unwrap();
+        let before = ports.clone();
+
+        assert_eq!(
+            add("  bROKER ").run(&mut ports.price_sources),
+            Err(crate::Error::SourceNameTaken)
+        );
+        assert_eq!(ports, before);
+    }
+
+    #[test]
+    fn a_built_ins_default_name_or_a_links_fixed_key_is_refused() {
+        let mut ports = InMemoryPorts::sample(test_support::now());
+        for name in [
+            "CoinGecko",
+            "yahoo finance",
+            "Frankfurter",
+            "yahoo-finance",
+            "Manual",
+        ] {
+            assert_eq!(
+                add(name).run(&mut ports.price_sources),
+                Err(crate::Error::SourceNameBuiltIn),
+                "{name}"
+            );
+        }
+        assert!(ports.price_sources.price_source_records().is_empty());
+    }
+
+    #[test]
+    fn a_name_is_stored_trimmed() {
+        let mut ports = InMemoryPorts::sample(test_support::now());
+        let added = add("  Broker ").run(&mut ports.price_sources).unwrap();
+        assert_eq!(added.name, "Broker");
     }
 }

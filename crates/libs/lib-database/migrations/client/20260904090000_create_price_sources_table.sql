@@ -2,8 +2,8 @@
 -- source a person added, with its address, request, price path, fixed request headers and the
 -- name its API key travels under, or a person's own name and update interval for a built-in. A built-in's
 -- definition and Manual entry are code in lib-units, so a built-in has a row only once it is
--- renamed or retimed, and Manual entry never has one. That is why units.price_source_id has no
--- foreign key here.
+-- renamed or retimed, and Manual entry never has one. units.price_source names a source by its
+-- fixed key or a Custom source's name, never by this id, so it has no foreign key here.
 --
 -- No column holds an API key: a key is in price_source_keys, encrypted (#1391), never here. Only
 -- key_placement and key_name, which say where a key goes in the request, are stored. A Custom source declares no Unit Kinds (lib-units offers it for

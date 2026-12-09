@@ -247,14 +247,14 @@ pub fn fetching_shell_on(
         lib_core::UnitKind::Currency,
         lib_units::Precision::of_kind(lib_core::UnitKind::Currency),
         lib_units::PriceLink {
-            source_id: lib_units::FRANKFURTER,
+            source: "frankfurter".into(),
             symbol: "EUR".into(),
             quote: lib_core::UnitId::SEED_AUD,
         },
     ));
     let now = clock.now();
     for unit in &mut fakes.units.units.units {
-        if unit.link.source_id != lib_units::MANUAL_ENTRY {
+        if !unit.link.is_manual() {
             unit.record_price("1.6".parse().expect("a decimal"), today, now);
         }
     }

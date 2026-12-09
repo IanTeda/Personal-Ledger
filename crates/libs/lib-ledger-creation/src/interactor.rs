@@ -135,7 +135,7 @@ fn checked(draft: AddUnit) -> Result<UnitRow> {
     if name.is_empty() {
         return Err(Error::NameNeeded);
     }
-    if !price_source_exists(&[], draft.link.source_id) {
+    if !price_source_exists(&[], &draft.link.source) {
         return Err(lib_units::Error::PriceSourceGone.into());
     }
     if draft.link.quote != draft.id {
@@ -180,8 +180,6 @@ fn file_name(path: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
-    use lib_core::PriceSourceId;
-    use lib_units::COINGECKO;
 
     use super::*;
     use crate::fake::InMemoryLedgerCreation;
@@ -313,7 +311,7 @@ mod tests {
             AddUnit {
                 kind: UnitKind::Crypto,
                 link: PriceLink {
-                    source_id: COINGECKO,
+                    source: "coingecko".into(),
                     symbol: "bitcoin".into(),
                     quote: id,
                 },
@@ -364,7 +362,7 @@ mod tests {
         let id = base.id;
         let (refusal, _) = refused(AddUnit {
             link: PriceLink {
-                source_id: PriceSourceId::new(),
+                source: "Broker".into(),
                 symbol: "x".into(),
                 quote: id,
             },

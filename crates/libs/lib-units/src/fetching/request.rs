@@ -356,7 +356,7 @@ mod tests {
                 UnitKind::Currency,
                 Precision::of_kind(UnitKind::Currency),
                 PriceLink {
-                    source_id: FRANKFURTER,
+                    source: "frankfurter".into(),
                     symbol: "EUR".into(),
                     quote: UnitId::SEED_AUD,
                 },

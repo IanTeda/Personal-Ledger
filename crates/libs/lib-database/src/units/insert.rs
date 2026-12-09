@@ -17,14 +17,14 @@ impl crate::Units {
     pub async fn insert(&self, pool: &sqlx::Pool<sqlx::Sqlite>) -> crate::Result<Self> {
         let insert_result = sqlx::query!(
             r#"
-                INSERT INTO units (id, code, name, unit_kind, price_source_id, price_symbol, quote_unit_id, is_active, created_on, updated_on)
+                INSERT INTO units (id, code, name, unit_kind, price_source, price_symbol, quote_unit_id, is_active, created_on, updated_on)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             "#,
             self.id,
             self.code,
             self.name,
             self.unit_kind,
-            self.price_source_id,
+            self.price_source,
             self.price_symbol,
             self.quote_unit_id,
             self.is_active,
@@ -98,7 +98,7 @@ mod tests {
             .with_code("BTC")
             .with_name("Bitcoin")
             .with_unit_kind(lib_core::UnitKind::Crypto)
-            .with_price_source_id("coingecko")
+            .with_price_source("coingecko")
             .with_price_symbol("bitcoin")
             .with_quote_unit_id(base.id)
             .with_created_on(crate::test_support::fixed_now())
@@ -109,7 +109,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(btc.price_source_id, "coingecko");
+        assert_eq!(btc.price_source, "coingecko");
         assert_eq!(btc.price_symbol, "bitcoin");
         assert_eq!(btc.quote_unit_id, base.id);
     }
@@ -133,7 +133,7 @@ mod tests {
         let unit = crate::Units::mock();
 
         let result = sqlx::query(
-            "INSERT INTO units (id, code, name, unit_kind, price_source_id, price_symbol, quote_unit_id) \
+            "INSERT INTO units (id, code, name, unit_kind, price_source, price_symbol, quote_unit_id) \
              VALUES (?, 'ZZZ', 'Zed', 'gizmo', 'manual', '', ?)",
         )
         .bind(unit.id)

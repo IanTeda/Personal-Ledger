@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "\n                INSERT INTO units (id, code, name, unit_kind, price_source, price_symbol, quote_unit_id, is_active, created_on, updated_on)\n                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 10
+    },
+    "nullable": []
+  },
+  "hash": "c92a51f4fa96e82f5763dd4493bd06006d96864de4a66816913aabdcfddc641d"
+}

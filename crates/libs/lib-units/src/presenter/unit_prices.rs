@@ -26,7 +26,7 @@ use super::units_pane::{Fact, amount};
 use crate::fetching::{FinePrice, FineState, SharedFetching, window as fine_window};
 use crate::keymap::{EARLIER, GRAIN, LATER, SET_PRICE};
 use crate::protocols::{SharedPorts, UnitsDialog, UnitsRouter};
-use crate::{Grain, MANUAL_ENTRY, UnitRow, WeeklyPrice, msg};
+use crate::{Grain, UnitRow, WeeklyPrice, msg};
 
 /// The weeks a window holds: a year of them, ending with the window's last week.
 const WINDOW_WEEKS: i32 = 52;
@@ -438,7 +438,7 @@ impl UnitPricesPresenter {
         let ports = self.ports.borrow();
         let catalogue = ports.source_catalogue();
         catalogue
-            .source(unit.link.source_id)
+            .linked(&unit.link)
             .map_or_else(|| vec![Grain::Week], |source| source.grains())
     }
 
@@ -473,7 +473,7 @@ impl UnitPricesPresenter {
         let unit = self.unit_row()?;
         let ports = self.ports.borrow();
         let catalogue = ports.source_catalogue();
-        let source = catalogue.source(unit.link.source_id)?;
+        let source = catalogue.linked(&unit.link)?;
         let reach = source.reach(self.grain)?;
         let (first, _) = fine_window(self.grain, self.today(), self.fine_back.saturating_add(1));
         (first
@@ -536,7 +536,7 @@ impl UnitPricesPresenter {
             let ports = self.ports.borrow();
             let catalogue = ports.source_catalogue();
             catalogue
-                .source(unit.link.source_id)
+                .linked(&unit.link)
                 .map_or_else(String::new, |source| source.name.to_string())
         };
         let window_empty = || match self.grain {
@@ -686,7 +686,7 @@ pub(super) fn quoted(quote: Option<&UnitRow>) -> AmountStyle {
 }
 
 pub(super) fn manual(unit: &UnitRow) -> bool {
-    unit.link.source_id == MANUAL_ENTRY
+    unit.link.is_manual()
 }
 
 /// The Weekly Price of the week before `price`'s, if `unit` has one.
@@ -1064,7 +1064,7 @@ mod tests {
                 UnitKind::Currency,
                 Precision::of_kind(UnitKind::Currency),
                 PriceLink {
-                    source_id: source,
+                    source: crate::entity::LinkKeyOf::link_key(source),
                     symbol: code.into(),
                     quote: UnitId::SEED_AUD,
                 },

@@ -16,7 +16,7 @@ use lib_viper::view::{DialogFrame, Hint, TextFieldView};
 use super::{UnitsOutcome, cycle};
 use crate::interactor::SetPrice;
 use crate::protocols::SharedPorts;
-use crate::{Error, MANUAL_ENTRY, Precision, WeeklyPrice, msg};
+use crate::{Error, Precision, WeeklyPrice, msg};
 
 /// The form's fields, in `Tab` order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,7 +83,7 @@ impl SetPricePresenter {
         let (code, quote) = {
             let ports = ports.borrow();
             let unit = ports.units().unit(id)?;
-            if unit.link.source_id != MANUAL_ENTRY {
+            if !unit.link.is_manual() {
                 return None;
             }
             let quote = ports
@@ -515,7 +515,7 @@ mod tests {
     fn a_unit_moved_to_a_fetching_source_under_the_dialog_is_refused_as_text() {
         let (ports, shared) = sample();
         let mut dialog = vas(shared);
-        ports.borrow_mut().units.units[2].link.source_id = crate::YAHOO_FINANCE;
+        ports.borrow_mut().units.units[2].link.source = "yahoo-finance".into();
 
         send(
             &mut dialog,

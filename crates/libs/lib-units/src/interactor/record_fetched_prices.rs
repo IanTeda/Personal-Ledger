@@ -55,7 +55,7 @@ mod tests {
     use crate::fake::{FakeTransport, InMemoryPorts, InMemoryUnits};
     use crate::fetching::{Landing, PriceFetching, PriceResponse, RequestId};
     use crate::interactor::FetchNow;
-    use crate::{FRANKFURTER, Precision, PriceLink, UnitKind, UnitRow, WeeklyPrice};
+    use crate::{Precision, PriceLink, UnitKind, UnitRow, WeeklyPrice};
 
     const BODY: &str = r#"{"date":"2026-10-21","base":"EUR","quote":"AUD","rate":1.6512}"#;
 
@@ -87,7 +87,7 @@ mod tests {
             UnitKind::Currency,
             Precision::of_kind(UnitKind::Currency),
             PriceLink {
-                source_id: FRANKFURTER,
+                source: "frankfurter".into(),
                 symbol: "EUR".into(),
                 quote: UnitId::SEED_AUD,
             },

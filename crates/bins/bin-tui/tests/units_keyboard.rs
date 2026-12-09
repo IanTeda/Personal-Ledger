@@ -506,9 +506,9 @@ fn abc_on_a_broker_and_bhp_on_yahoo(fakes: &mut lib_database::FakeStores) {
         },
         updates: lib_units::Updates::Hourly,
     };
-    for (code, source_id, symbol) in [
-        ("ABC", broker.id, "ABC"),
-        ("BHP", lib_units::YAHOO_FINANCE, "BHP.AX"),
+    for (code, source, symbol) in [
+        ("ABC", broker.name.as_str(), "ABC"),
+        ("BHP", "yahoo-finance", "BHP.AX"),
     ] {
         fakes.units.units.units.push(lib_units::UnitRow::new(
             code.into(),
@@ -516,7 +516,7 @@ fn abc_on_a_broker_and_bhp_on_yahoo(fakes: &mut lib_database::FakeStores) {
             lib_core::UnitKind::Equity,
             lib_units::Precision::of_kind(lib_core::UnitKind::Equity),
             lib_units::PriceLink {
-                source_id,
+                source: source.to_string(),
                 symbol: symbol.into(),
                 quote: lib_core::UnitId::SEED_AUD,
             },
@@ -967,7 +967,7 @@ fn aed_held_since_2019(fakes: &mut lib_database::FakeStores) {
         lib_core::UnitKind::Currency,
         lib_units::Precision::of_kind(lib_core::UnitKind::Currency),
         lib_units::PriceLink {
-            source_id: lib_units::FRANKFURTER,
+            source: "frankfurter".into(),
             symbol: "AED".into(),
             quote: lib_core::UnitId::SEED_AUD,
         },
@@ -1130,7 +1130,7 @@ fn custom_units(fakes: &mut lib_database::FakeStores) {
             },
             lib_units::Updates::Daily,
         )
-        .id
+        .name
     };
     let points = source(
         "Pairs",
@@ -1156,14 +1156,14 @@ fn custom_units(fakes: &mut lib_database::FakeStores) {
     );
     let plain = source("Plain", None);
     let created = common::TODAY.add_days(-3 * 7);
-    for (code, source_id) in [("AAA", points), ("AAB", keyed), ("AAC", plain)] {
+    for (code, source) in [("AAA", points), ("AAB", keyed), ("AAC", plain)] {
         let mut unit = lib_units::UnitRow::new(
             code.into(),
             code.into(),
             lib_core::UnitKind::Custom,
             lib_units::Precision::of_kind(lib_core::UnitKind::Custom),
             lib_units::PriceLink {
-                source_id,
+                source: source.to_string(),
                 symbol: code.into(),
                 quote: lib_core::UnitId::SEED_AUD,
             },
@@ -1317,4 +1317,88 @@ fn units_fetch_all_from_the_palette_fetches_every_source_and_lands_each_price() 
     assert!(frame.contains("Fetched BTC at 92,568.00 AUD"), "{frame}");
     assert!(frame.contains("Fetched EUR at 1.65 AUD"), "{frame}");
     assert!(!frame.contains("Fetching\u{2026}"), "{frame}");
+}
+
+/// Links BTC to "Broker", a Custom source this device lacks, so it reads Not on this device.
+fn btc_on_a_broker_this_device_lacks(fakes: &mut lib_database::FakeStores) {
+    for unit in &mut fakes.units.units.units {
+        if unit.id == lib_core::UnitId::SEED_BTC {
+            unit.link.source = "Broker".into();
+        }
+    }
+}
+
+/// The Units View, fetching through `transport`, with BTC (its source not on this device)
+/// selected.
+fn on_btc_not_on_this_device(
+    transport: lib_units::fake::FakeTransport,
+    responses: std::sync::mpsc::Receiver<lib_units::PriceResponse>,
+) -> bin_tui::shell::Shell {
+    let mut shell =
+        common::fetching_shell_with(transport, responses, btc_on_a_broker_this_device_lacks);
+    run_command(&mut shell, "settings units");
+    press(&mut shell, "o j");
+    shell
+}
+
+#[test]
+fn a_unit_not_on_this_device_reads_so_in_the_table_and_summary_and_is_never_fetched() {
+    let (transport, responses) = lib_units::fake::FakeTransport::channel();
+    let mut shell = on_btc_not_on_this_device(transport.clone(), responses);
+
+    let frame = large(&mut shell);
+    assert!(frame.contains("Broker · not on this device"), "{frame}");
+    assert!(
+        frame.contains("p add price source"),
+        "p offers it:\n{frame}"
+    );
+
+    press(&mut shell, "f");
+    assert!(
+        !transport.urls().iter().any(|url| url.contains("bitcoin")),
+        "{:?}",
+        transport.urls()
+    );
+}
+
+#[test]
+fn p_adds_the_missing_source_under_its_name_and_the_unit_reads_it_and_fetches() {
+    let (transport, responses) = lib_units::fake::FakeTransport::channel();
+    let mut shell = on_btc_not_on_this_device(transport.clone(), responses);
+
+    press(&mut shell, "p");
+    let open = large(&mut shell);
+    assert!(open.contains("Add price source"), "{open}");
+    assert!(open.contains("Broker"), "the name is filled in:\n{open}");
+    // From Updates, Name being read-only, to Address, Request and Price path.
+    press(&mut shell, "Tab");
+    type_text(&mut shell, "https://broker.example");
+    press(&mut shell, "Tab");
+    type_text(&mut shell, "/q/{symbol}");
+    press(&mut shell, "Tab");
+    type_text(&mut shell, "/last");
+    press(&mut shell, "Enter");
+
+    let frame = large(&mut shell);
+    assert!(!frame.contains("not on this device"), "{frame}");
+    assert!(
+        transport
+            .urls()
+            .contains(&"https://broker.example/q/bitcoin".to_string()),
+        "the Unit reads its source and fetches: {:?}",
+        transport.urls()
+    );
+}
+
+#[test]
+fn cancel_on_add_price_source_leaves_the_unit_not_on_this_device() {
+    let (transport, responses) = lib_units::fake::FakeTransport::channel();
+    let mut shell = on_btc_not_on_this_device(transport, responses);
+
+    press(&mut shell, "p");
+    assert!(large(&mut shell).contains("Add price source"));
+    press(&mut shell, "Esc");
+
+    let frame = large(&mut shell);
+    assert!(frame.contains("Broker · not on this device"), "{frame}");
 }

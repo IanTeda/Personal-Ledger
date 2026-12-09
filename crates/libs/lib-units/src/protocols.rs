@@ -12,7 +12,10 @@ use lib_core::{AccountType, Date, Money, PriceSourceId, UnitId};
 use lib_toast::Notify;
 use secrecy::SecretString;
 
-use crate::{PriceSource, PriceSourceRecord, Result, UnitRow, price_source, price_sources};
+use crate::{
+    PriceLink, PriceSource, PriceSourceRecord, Result, UnitRow, linked_source, price_source,
+    price_sources,
+};
 
 /// The Units on the Ledger.
 pub trait UnitRepository {
@@ -196,6 +199,17 @@ impl SourceCatalogue {
         price_source(&self.records, &self.manual, id)
     }
 
+    /// The source `link` names, or `None` when this device lacks it: the Unit reads Not on this
+    /// device.
+    pub fn linked(&self, link: &PriceLink) -> Option<PriceSource<'_>> {
+        linked_source(&self.records, &self.manual, &link.source)
+    }
+
+    /// The stored records, for a rule that reads them beside the sources.
+    pub fn records(&self) -> &[PriceSourceRecord] {
+        &self.records
+    }
+
     /// Manual entry's name in the Locale.
     pub fn manual_name(&self) -> &str {
         &self.manual
@@ -238,8 +252,8 @@ pub enum UnitsOutcome {
         /// failures clear.
         key_stored: Option<PriceSourceId>,
     },
-    /// `moved` Units fell back to Manual entry.
-    SourceDeleted { name: String, moved: usize },
+    /// `stranded` Units' links name the deleted source, so they read Not on this device.
+    SourceDeleted { name: String, stranded: usize },
 }
 
 /// A Units Dialog, as the page asks the Router to open it and as its view model names the one
@@ -253,6 +267,9 @@ pub enum UnitsDialog {
     SetBaseUnit(Option<UnitId>),
     SetPrice(UnitId),
     AddPriceSource,
+    /// Add price source… for the Unit whose link names a source this device lacks: the Add Dialog
+    /// with that name filled in and read-only.
+    AddPriceSourceFor(UnitId),
     EditPriceSource(PriceSourceId),
     DeletePriceSource(PriceSourceId),
 }

@@ -4,7 +4,7 @@
 //! stock, precious metal, or other tradeable instrument a Client's Accounts and
 //! Transactions are denominated in (FR.1, `docs/product-requirements.md`). No cross-Unit
 //! conversion exists in V1 (see `GLOSSARY.md`'s Unit glossary entry) — `unit_kind` is a
-//! descriptive grouping only. Each Unit links to a Price Source (`price_source_id`,
+//! descriptive grouping only. Each Unit links to a Price Source (`price_source`,
 //! `price_symbol`, `quote_unit_id`) and keeps its newest price with no history (ADR-0043).
 
 /// Database row model representing one persisted Unit.
@@ -26,7 +26,7 @@ pub struct Units {
 
     /// Id of the Price Source that prices this Unit. Not a foreign key yet: Price Sources
     /// persist in a later ticket.
-    pub price_source_id: String,
+    pub price_source: String,
 
     /// What the Price Source calls this Unit, filling a request's `{symbol}`. Empty for
     /// Manual entry.

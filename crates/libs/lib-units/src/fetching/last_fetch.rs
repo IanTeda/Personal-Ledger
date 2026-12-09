@@ -102,7 +102,7 @@ impl LastFetches {
     ) -> Option<&LastFetch> {
         let record = self.units.get(&unit.id)?;
         (unit.is_active
-            && source.id == unit.link.source_id
+            && unit.link.names(source)
             && record.link == unit.link
             && record.settings.matches(source))
         .then_some(&record.last)
@@ -115,7 +115,7 @@ impl LastFetches {
     }
 
     /// Clears `source`'s Key missing and Key rejected failures, and its Units'.
-    pub(super) fn key_stored(&mut self, source: PriceSourceId) {
+    pub(super) fn key_stored(&mut self, source: &PriceSource<'_>) {
         let keyed = |last: &LastFetch| {
             matches!(
                 last.failure(),
@@ -124,13 +124,13 @@ impl LastFetches {
         };
         if self
             .sources
-            .get(&source)
+            .get(&source.id)
             .is_some_and(|record| keyed(&record.last))
         {
-            self.sources.remove(&source);
+            self.sources.remove(&source.id);
         }
         self.units
-            .retain(|_, record| record.link.source_id != source || !keyed(&record.last));
+            .retain(|_, record| !record.link.names(source) || !keyed(&record.last));
     }
 
     /// Whether `source` failed a round, or is backed off quietly, and is still backing off at

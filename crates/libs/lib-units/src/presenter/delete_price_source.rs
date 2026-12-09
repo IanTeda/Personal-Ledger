@@ -1,5 +1,5 @@
 //! The Delete price source Dialog (16z·del): the source's name typed back, and what happens to the
-//! Units it prices, which fall back to Manual entry.
+//! Units it prices, which keep their links and read Not on this device.
 
 use lib_core::PriceSourceId;
 use lib_viper::TypedBack;
@@ -26,7 +26,8 @@ pub struct DeletePriceSourceViewModel {
     pub frame: DialogFrame,
     /// `This price source values 1 unit.`
     pub warning: String,
-    /// `1 unit falls back to Manual entry and keeps its last price: btc.`; `None` while no Unit uses it.
+    /// `1 unit will read Not on this device and keeps its last price: btc.`; `None` while no Unit
+    /// uses it.
     pub fallback: Option<String>,
     pub confirm: TextFieldView,
     pub refusal: Option<String>,
@@ -164,7 +165,7 @@ impl DeletePriceSourcePresenter {
             Ok(deleted) => {
                 router.close(Some(UnitsOutcome::SourceDeleted {
                     name: deleted.source.name,
-                    moved: deleted.moved,
+                    stranded: deleted.stranded,
                 }));
                 None
             }
@@ -185,7 +186,7 @@ mod tests {
     use super::*;
     use crate::fake::{RecordingRouter, RouterCall};
     use crate::interactor::AddPriceSource;
-    use crate::{COINGECKO, MANUAL_ENTRY, Updates};
+    use crate::{COINGECKO, Updates};
     use lib_viper::text_field::TextEdit;
 
     fn send(
@@ -208,15 +209,16 @@ mod tests {
     }
 
     #[test]
-    fn deleting_a_custom_source_moves_its_units_to_manual_entry_and_closes_with_the_count() {
+    fn deleting_a_custom_source_leaves_its_units_links_and_closes_with_the_count() {
         let (ports, shared) = sample();
         let source = AddPriceSource {
             name: "Broker".into(),
             endpoint: crate::built_in(COINGECKO).unwrap().endpoint.clone(),
             updates: Updates::Daily,
         }
-        .run(&mut ports.borrow_mut().price_sources);
-        ports.borrow_mut().units.units[1].link.source_id = source.id;
+        .run(&mut ports.borrow_mut().price_sources)
+        .unwrap();
+        ports.borrow_mut().units.units[1].link.source = source.name.clone();
         ports
             .borrow_mut()
             .keys
@@ -229,7 +231,9 @@ mod tests {
         assert_eq!(view.warning, "This price source values 1 unit.");
         assert_eq!(
             view.fallback.as_deref(),
-            Some("1 unit falls back to Manual entry and keeps its last price: BTC.")
+            Some(
+                "1 unit in the open ledger will read Not on this device and keeps its last price: BTC."
+            )
         );
 
         assert_eq!(
@@ -243,10 +247,14 @@ mod tests {
             calls,
             [RouterCall::CloseDialog(Some(UnitsOutcome::SourceDeleted {
                 name: "Broker".into(),
-                moved: 1,
+                stranded: 1,
             }))]
         );
-        assert_eq!(ports.borrow().units.units[1].link.source_id, MANUAL_ENTRY);
+        assert_eq!(
+            ports.borrow().units.units[1].link.source,
+            "Broker",
+            "its Units keep their links, which read Not on this device"
+        );
         assert!(ports.borrow().keys.keys.is_empty(), "its key goes with it");
     }
 
@@ -267,7 +275,8 @@ mod tests {
             endpoint: crate::built_in(COINGECKO).unwrap().endpoint.clone(),
             updates: Updates::Daily,
         }
-        .run(&mut ports.borrow_mut().price_sources);
+        .run(&mut ports.borrow_mut().price_sources)
+        .unwrap();
         let mut gone =
             DeletePriceSourcePresenter::new(shared, source.id, DialogKeys::default()).unwrap();
         ports.borrow_mut().price_sources.records.clear();
@@ -317,7 +326,8 @@ mod tests {
             endpoint: crate::built_in(COINGECKO).unwrap().endpoint.clone(),
             updates: Updates::Daily,
         }
-        .run(&mut ports.borrow_mut().price_sources);
+        .run(&mut ports.borrow_mut().price_sources)
+        .unwrap();
         let mut dialog =
             DeletePriceSourcePresenter::new(shared, source.id, DialogKeys::default()).unwrap();
         let mut events: Vec<_> = "Fxx"
@@ -338,7 +348,7 @@ mod tests {
             calls,
             [RouterCall::CloseDialog(Some(UnitsOutcome::SourceDeleted {
                 name: "Fx".into(),
-                moved: 0,
+                stranded: 0,
             }))]
         );
     }
@@ -351,7 +361,8 @@ mod tests {
             endpoint: crate::built_in(COINGECKO).unwrap().endpoint.clone(),
             updates: Updates::Daily,
         }
-        .run(&mut ports.borrow_mut().price_sources);
+        .run(&mut ports.borrow_mut().price_sources)
+        .unwrap();
         let mut dialog =
             DeletePriceSourcePresenter::new(shared, source.id, DialogKeys::default()).unwrap();
         let text = |edit| DeletePriceSourceEvent::Input(DialogInput::Text(edit));

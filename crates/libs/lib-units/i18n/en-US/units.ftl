@@ -37,6 +37,7 @@ units-hint-new = new
 units-hint-test-source = test source
 units-hint-test = test
 units-hint-set-price = set price
+units-hint-add-source = add price source
 units-hint-fetch = fetch price
 units-hint-prices = prices
 units-hint-units = units
@@ -90,6 +91,8 @@ units-pane-test = Test
 units-pane-edit-source = Edit source
 units-pane-delete-source = Delete source
 units-pane-add-source = Add price source
+units-pane-add-linked-source = Add price source…
+units-pane-not-on-device-note = This device doesn't have this unit's price source, so it isn't fetched. Add the source to fetch it again; the unit keeps its link either way.
 units-pane-url = URL
 units-pane-last-price = Last price
 units-pane-source-meta = { $origin } · prices { $kinds } · { $key }
@@ -113,7 +116,7 @@ units-pane-symbol = symbol
 units-pane-symbol-value = { $label } { $symbol }
 units-pane-quoted-in = quoted in { $code }
 units-pane-values-note = Each unit sets its own symbol in Edit unit.
-units-pane-values-note-custom = Each unit sets its own symbol in Edit unit. Deleting this source moves these units to Manual entry.
+units-pane-values-note-custom = Each unit sets its own symbol in Edit unit. Deleting this source leaves these units reading Not on this device.
 units-pane-activity = Activity
 units-pane-activity-note = This session's Units outcomes, newest first. Errors still toast.
 
@@ -127,8 +130,8 @@ units-toast-price-set = Set the price of { $code } for the week of { $week }
 units-toast-source-saved = Saved price source { $name }
 units-toast-source-deleted = Deleted price source { $name }{ $moved ->
     [0] {""}
-    [one] {" · "}{ $moved } unit moved to Manual entry
-   *[other] {" · "}{ $moved } units moved to Manual entry
+    [one] {" · "}{ $moved } unit now reads Not on this device
+   *[other] {" · "}{ $moved } units now read Not on this device
 }
 
 ## The Add and Edit unit Dialogs.
@@ -305,7 +308,11 @@ units-refusal-priced-by-source = { $code } is priced by its price source, so it 
 units-refusal-future-week = The week of { $date } hasn't started, so it can't be priced yet.
 units-refusal-manual-entry = Manual entry can't be edited or deleted.
 units-refusal-built-in-endpoint = A built-in price source's address isn't edited here.
+units-source-not-on-device = { $name } · not on this device
 units-refusal-built-in-delete = A built-in price source can't be deleted.
+units-refusal-source-name-taken = Another price source on this device is already named that.
+units-refusal-source-name-built-in = A custom price source can't take a built-in source's name.
+units-refusal-source-name-fixed = A custom price source's name can't change: delete it and add it again to rename it.
 
 ## The Add, Edit and Delete price source Dialogs (16z·custom, 16z·edit, 16z·del).
 
@@ -368,8 +375,8 @@ units-price-source-delete-warning = This price source values { $count ->
    *[other] { $count } units
 }.
 units-price-source-delete-fallback = { $count ->
-    [one] { $count } unit falls back to Manual entry and keeps its last price: { $codes }.
-   *[other] { $count } units fall back to Manual entry and keep their last prices: { $codes }.
+    [one] { $count } unit in the open ledger will read Not on this device and keeps its last price: { $codes }.
+   *[other] { $count } units in the open ledger will read Not on this device and keep their last prices: { $codes }.
 }
 units-price-source-delete-confirm-label = Type { $name } to confirm
 

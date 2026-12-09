@@ -130,7 +130,7 @@ pub(super) fn price_history(input: &HistoryInput<'_>, unit: &UnitRow) -> PriceHi
     let source = input
         .sources
         .iter()
-        .find(|source| source.id == unit.link.source_id)
+        .find(|source| unit.link.names(source))
         .map(|source| source.name.to_string());
     let subtitle = match source {
         Some(source) if !is_base => msg::units_history_subtitle(&unit.code, &source),

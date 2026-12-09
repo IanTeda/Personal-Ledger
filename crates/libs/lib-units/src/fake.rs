@@ -716,7 +716,7 @@ impl LedgerPricesFixture {
         let unit = self.unit(code);
         let ports = self.ports.borrow();
         let catalogue = ports.source_catalogue();
-        let source = catalogue.source(unit.link.source_id)?;
+        let source = catalogue.linked(&unit.link)?;
         self.fetching()
             .borrow()
             .unit_fetch(&unit, &source)
@@ -773,7 +773,7 @@ pub(crate) fn currency(code: &str) -> UnitRow {
         UnitKind::Currency,
         Precision::of_kind(UnitKind::Currency),
         PriceLink {
-            source_id: FRANKFURTER,
+            source: "frankfurter".into(),
             symbol: code.into(),
             quote: UnitId::SEED_AUD,
         },

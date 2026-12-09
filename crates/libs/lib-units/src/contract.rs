@@ -14,9 +14,8 @@ use crate::interactor::{
 };
 use crate::protocols::PortsMut;
 use crate::{
-    COINGECKO, Endpoint, Error, FRANKFURTER, Holding, KeyPlacement, MANUAL_ENTRY, Precision,
-    PriceLink, PriceSourceAuth, PriceSourceRecord, UnitKind, UnitRow, UnitUsage, UnitUse,
-    UnitsPorts, Updates, WeeklyPrice,
+    COINGECKO, Endpoint, Error, Holding, KeyPlacement, Precision, PriceLink, PriceSourceAuth,
+    PriceSourceRecord, UnitKind, UnitRow, UnitUsage, UnitUse, UnitsPorts, Updates, WeeklyPrice,
 };
 
 /// The instant the checks stamp the sample Units with, fixed so no check reads the wall clock.
@@ -285,13 +284,15 @@ pub fn written_rows_reload_the_same<F: PortsFactory>(factory: &mut F) {
     let usage = InMemoryUnitUsage::default();
     let mut ports = factory.create(InMemoryPorts::sample(sample_now()));
 
-    let source = custom_source("Example prices").run(ports.split_mut(&usage).price_sources);
+    let source = custom_source("Example prices")
+        .run(ports.split_mut(&usage).price_sources)
+        .expect("no other source has the name");
     let eur = add_unit(
         ports.split_mut(&usage),
         "EUR",
         UnitKind::Currency,
         PriceLink {
-            source_id: source.id,
+            source: source.name.clone(),
             symbol: "EUR".into(),
             quote: UnitId::SEED_AUD,
         },
@@ -459,17 +460,20 @@ pub fn a_gone_quote_unit_is_refused_and_writes_nothing<F: PortsFactory>(factory:
     assert!(snapshot(&mut ports).units.contains(&eth));
 }
 
-/// Deleting a Custom source moves its Units to Manual entry, and they stay there after a reload.
-pub fn deleting_a_custom_source_moves_its_units_to_manual_entry<F: PortsFactory>(factory: &mut F) {
+/// Deleting a Custom source leaves its Units' links naming it, which read Not on this device, and
+/// they stay so after a reload.
+pub fn deleting_a_custom_source_keeps_its_units_links<F: PortsFactory>(factory: &mut F) {
     let usage = InMemoryUnitUsage::default();
     let mut ports = factory.create(InMemoryPorts::sample(sample_now()));
-    let source = custom_source("Doomed prices").run(ports.split_mut(&usage).price_sources);
+    let source = custom_source("Doomed prices")
+        .run(ports.split_mut(&usage).price_sources)
+        .expect("no other source has the name");
     let gold = add_unit(
         ports.split_mut(&usage),
         "XAU",
         UnitKind::Commodity,
         PriceLink {
-            source_id: source.id,
+            source: source.name.clone(),
             symbol: "gold".into(),
             quote: UnitId::SEED_AUD,
         },
@@ -480,7 +484,7 @@ pub fn deleting_a_custom_source_moves_its_units_to_manual_entry<F: PortsFactory>
     let deleted = DeletePriceSource(source.id)
         .run(split.price_sources, split.units)
         .expect("the source is Custom");
-    assert_eq!(deleted.moved, 1);
+    assert_eq!(deleted.stranded, 1);
     let before = snapshot(&mut ports);
     let mut ports = factory.reload(ports);
 
@@ -492,8 +496,15 @@ pub fn deleting_a_custom_source_moves_its_units_to_manual_entry<F: PortsFactory>
         .iter()
         .find(|unit| unit.id == gold.id)
         .expect("the Unit stays");
-    assert_eq!(gold.link.source_id, MANUAL_ENTRY);
-    assert_eq!(gold.link.symbol, "gold", "a moved Unit keeps its symbol");
+    assert_eq!(
+        gold.link.source, "Doomed prices",
+        "the link is never rewritten"
+    );
+    assert_eq!(gold.link.symbol, "gold");
+    assert!(!crate::price_source_exists(
+        &after.records,
+        &gold.link.source
+    ));
 }
 
 /// Weekly Prices reload the same, a close-only week and a full one alike; an edit in the same quote
@@ -571,7 +582,7 @@ pub fn recording_price_history_fills_only_the_empty_weeks<F: PortsFactory>(facto
     let usage = InMemoryUnitUsage::default();
     let mut ports = factory.create(InMemoryPorts::sample(sample_now()));
     let link = PriceLink {
-        source_id: FRANKFURTER,
+        source: "frankfurter".into(),
         symbol: "EUR".into(),
         quote: UnitId::SEED_AUD,
     };
@@ -712,8 +723,8 @@ mod tests {
     }
 
     #[test]
-    fn in_memory_deleting_a_custom_source_moves_its_units_to_manual_entry() {
-        deleting_a_custom_source_moves_its_units_to_manual_entry(&mut InMemoryFactory::default());
+    fn in_memory_deleting_a_custom_source_keeps_its_units_links() {
+        deleting_a_custom_source_keeps_its_units_links(&mut InMemoryFactory::default());
     }
 
     #[test]

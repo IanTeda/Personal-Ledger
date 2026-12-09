@@ -91,6 +91,10 @@ fn key_row(
 /// The command whose key does what `event` does with `selected` selected, or `None` when no key
 /// reaches it from there.
 fn command(event: &UnitsPageEvent, selected: Option<UnitsRow>) -> Option<&'static str> {
+    // On a Unit not on this device `p` adds the source its link names (the TUI mockup's `p`).
+    if let UnitsPageEvent::AddLinkedSource(unit) = event {
+        return (selected == Some(UnitsRow::Unit(*unit))).then_some(SET_PRICE);
+    }
     let UnitsPageEvent::Action(action, target) = event else {
         return None;
     };

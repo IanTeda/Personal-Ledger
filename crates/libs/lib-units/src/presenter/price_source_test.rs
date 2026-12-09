@@ -222,7 +222,7 @@ impl PriceSourceTest {
         unit: &UnitRow,
     ) -> Option<Notice> {
         let catalogue = ports.source_catalogue();
-        let source = catalogue.source(unit.link.source_id)?;
+        let source = catalogue.linked(&unit.link)?;
         let endpoint = source.endpoint()?;
         let quote = ports.units().unit(unit.link.quote)?;
         if fetching.borrow().source_testing(source.id) {
@@ -700,7 +700,7 @@ mod tests {
                 UnitKind::Currency,
                 Precision::of_kind(UnitKind::Currency),
                 PriceLink {
-                    source_id: FRANKFURTER,
+                    source: "frankfurter".into(),
                     symbol: "EUR".into(),
                     quote: UnitId::SEED_AUD,
                 },
@@ -806,7 +806,7 @@ mod tests {
                     },
                     updates: Updates::Hourly,
                 }));
-            unit.link.source_id = id;
+            unit.link.source = "Rates".into();
 
             assert_eq!(
                 t(&on, &unit),

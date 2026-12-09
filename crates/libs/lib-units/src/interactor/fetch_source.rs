@@ -59,7 +59,7 @@ impl FetchSource {
         let units = ports.units().units();
         let mut asked = Vec::new();
         for unit in units_by_code(&units) {
-            if !unit.is_active || unit.id == base || unit.link.source_id != self.id {
+            if !unit.is_active || unit.id == base || !unit.link.names(&source) {
                 continue;
             }
             match Wanted::of(unit, &units) {
@@ -93,14 +93,14 @@ mod tests {
         PriceSourceRecord, UnitKind, UnitRow, Updates,
     };
 
-    fn unit(code: &str, source_id: PriceSourceId) -> UnitRow {
+    fn unit(code: &str, source: PriceSourceId) -> UnitRow {
         UnitRow::new(
             code.into(),
             code.into(),
             UnitKind::Currency,
             Precision::of_kind(UnitKind::Currency),
             PriceLink {
-                source_id,
+                source: crate::entity::LinkKeyOf::link_key(source),
                 symbol: code.into(),
                 quote: UnitId::SEED_AUD,
             },

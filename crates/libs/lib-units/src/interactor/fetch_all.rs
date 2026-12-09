@@ -44,14 +44,14 @@ mod tests {
     use crate::presenter::test_support;
     use crate::{COINGECKO, Error, FRANKFURTER, Precision, PriceLink, UnitKind, UnitRow};
 
-    fn unit(code: &str, source_id: PriceSourceId, symbol: &str) -> UnitRow {
+    fn unit(code: &str, source: PriceSourceId, symbol: &str) -> UnitRow {
         UnitRow::new(
             code.into(),
             code.into(),
             UnitKind::Currency,
             Precision::of_kind(UnitKind::Currency),
             PriceLink {
-                source_id,
+                source: crate::entity::LinkKeyOf::link_key(source),
                 symbol: symbol.into(),
                 quote: UnitId::SEED_AUD,
             },

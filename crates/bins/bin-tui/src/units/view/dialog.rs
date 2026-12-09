@@ -110,6 +110,9 @@ impl Dialog {
             Which::AddPriceSource => Self::PriceSourceForm(Box::new(testing(
                 PriceSourceFormPresenter::add(ports, keys),
             ))),
+            Which::AddPriceSourceFor(unit) => Self::PriceSourceForm(Box::new(testing(
+                PriceSourceFormPresenter::add_for(ports, unit, keys)?,
+            ))),
             Which::EditPriceSource(id) => Self::PriceSourceForm(Box::new(testing(
                 PriceSourceFormPresenter::edit(ports, id, keys)?,
             ))),

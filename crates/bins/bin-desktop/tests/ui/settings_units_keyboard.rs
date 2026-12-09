@@ -576,8 +576,8 @@ fn a_saved_key_shows_only_as_the_placeholder_and_remove_key_clears_it_on_save(
         Some("Key saved · leave blank to keep it")
     );
     assert_eq!(ui.dialog_value("remove_key").as_deref(), Some("Remove key"));
-    // Past the key box and its eye.
-    ui.press("tab tab tab tab tab tab tab tab tab tab");
+    // From Updates, Name being read-only, past the key box and its eye.
+    ui.press("tab tab tab tab tab tab tab tab tab");
     assert_eq!(ui.dialog_value("field").as_deref(), Some("RemoveKey"));
     ui.press("enter");
     assert_eq!(
@@ -608,7 +608,7 @@ fn blank_keeps_a_saved_key_and_typed_text_replaces_it_masked(app: &mut TestAppCo
         "blank keeps it"
     );
 
-    ui.press("e tab tab tab tab tab tab tab tab");
+    ui.press("e tab tab tab tab tab tab tab");
     assert_eq!(ui.dialog_value("field").as_deref(), Some("ApiKey"));
     type_word(&mut ui, "n3w");
     assert_eq!(
@@ -1634,7 +1634,7 @@ fn eur_unpriced(fakes: &mut FakeStores) {
         lib_core::UnitKind::Currency,
         lib_units::Precision::of_kind(lib_core::UnitKind::Currency),
         lib_units::PriceLink {
-            source_id: lib_units::FRANKFURTER,
+            source: "frankfurter".into(),
             symbol: "EUR".into(),
             quote: UnitId::SEED_AUD,
         },
@@ -1712,20 +1712,15 @@ fn broker() -> lib_units::CustomSource {
 fn one_unit_on_each_fetching_source(fakes: &mut FakeStores) {
     let broker = broker();
     let opened = lib_core::Clock::fixed(common::today()).now();
-    for (code, kind, source_id, symbol) in [
+    for (code, kind, source, symbol) in [
+        ("ETH", lib_core::UnitKind::Crypto, "coingecko", "ethereum"),
+        ("BHP", lib_core::UnitKind::Equity, "yahoo-finance", "BHP.AX"),
         (
-            "ETH",
-            lib_core::UnitKind::Crypto,
-            lib_units::COINGECKO,
-            "ethereum",
-        ),
-        (
-            "BHP",
+            "ABC",
             lib_core::UnitKind::Equity,
-            lib_units::YAHOO_FINANCE,
-            "BHP.AX",
+            broker.name.as_str(),
+            "ABC",
         ),
-        ("ABC", lib_core::UnitKind::Equity, broker.id, "ABC"),
     ] {
         fakes.units.units.units.push(lib_units::UnitRow::new(
             code.into(),
@@ -1733,7 +1728,7 @@ fn one_unit_on_each_fetching_source(fakes: &mut FakeStores) {
             kind,
             lib_units::Precision::of_kind(kind),
             lib_units::PriceLink {
-                source_id,
+                source: source.to_string(),
                 symbol: symbol.into(),
                 quote: UnitId::SEED_AUD,
             },
@@ -2722,7 +2717,7 @@ fn custom_units(fakes: &mut FakeStores) {
             },
             lib_units::Updates::Daily,
         )
-        .id
+        .name
     };
     let points = source(
         "Pairs",
@@ -2747,14 +2742,14 @@ fn custom_units(fakes: &mut FakeStores) {
         }),
     );
     let plain = source("Plain", None);
-    for (code, source_id) in [("AAA", points), ("AAB", keyed), ("AAC", plain)] {
+    for (code, source) in [("AAA", points), ("AAB", keyed), ("AAC", plain)] {
         let mut unit = lib_units::UnitRow::new(
             code.into(),
             code.into(),
             lib_core::UnitKind::Custom,
             lib_units::Precision::of_kind(lib_core::UnitKind::Custom),
             lib_units::PriceLink {
-                source_id,
+                source: source.to_string(),
                 symbol: code.into(),
                 quote: UnitId::SEED_AUD,
             },
@@ -3085,4 +3080,114 @@ fn a_paste_into_a_custom_sources_address_draws_with_the_caret_after_it(app: &mut
         Some("https://example.com")
     );
     assert!(ui.is_drawn("price-source-address-text"));
+}
+
+/// Links BTC to "Broker", a Custom source this device lacks, so it reads Not on this device.
+#[expect(clippy::expect_used, reason = "the sample seeds btc")]
+fn btc_on_a_broker_this_device_lacks(fakes: &mut FakeStores) {
+    let btc = fakes
+        .units
+        .units
+        .units
+        .iter_mut()
+        .find(|unit| unit.id == UnitId::SEED_BTC)
+        .expect("btc is seeded");
+    btc.link.source = "Broker".into();
+}
+
+#[expect(clippy::expect_used, reason = "the sample seeds btc")]
+fn btc_line(ui: &mut Harness<'_>) -> lib_units::presenter::UnitLine {
+    ui.settings::<SettingsUnitsSnapshot>()
+        .units
+        .into_iter()
+        .find(|unit| unit.code == "BTC")
+        .expect("BTC is listed")
+}
+
+/// The Units page at X-Large on a Ledger whose BTC names a source this device lacks, fetching
+/// through `transport`, with BTC selected.
+fn on_btc_not_on_this_device<'a>(
+    app: &'a mut TestAppContext,
+    transport: (
+        lib_units::fake::FakeTransport,
+        std::sync::mpsc::Receiver<lib_units::PriceResponse>,
+    ),
+) -> Harness<'a> {
+    let mut ui = Harness::fetching(app, transport, btc_on_a_broker_this_device_lacks);
+    ui.resize_to(WindowSize::XLarge);
+    to_units(&mut ui);
+    ui.press("j");
+    assert_eq!(selected(&mut ui), "BTC");
+    ui
+}
+
+#[gpui::test]
+fn a_unit_not_on_this_device_reads_so_in_the_table_and_pane_and_p_offers_its_source(
+    app: &mut TestAppContext,
+) {
+    let (transport, responses) = lib_units::fake::FakeTransport::channel();
+    let mut ui = on_btc_not_on_this_device(app, (transport.clone(), responses));
+
+    let btc = btc_line(&mut ui);
+    assert_eq!(btc.price_source, "Broker · not on this device");
+    assert!(btc.not_on_device);
+    assert!(!btc.out_of_date);
+    let facts = source_facts(&mut ui);
+    assert_eq!(
+        facts[0],
+        ("Source".into(), "Broker · not on this device".into())
+    );
+    assert!(ui.is_drawn("units-pane-add-linked-source"));
+    let shortcuts = ui.status_as_shortcuts();
+    assert!(shortcuts.contains(&("add price source".into(), "p".into())));
+    assert!(!shortcuts.contains(&("fetch price".into(), "f".into())));
+    ui.press("f");
+    assert!(
+        transport.urls().is_empty(),
+        "a Unit not on this device is never fetched"
+    );
+}
+
+#[gpui::test]
+fn p_adds_the_missing_source_under_its_name_and_the_unit_reads_it_and_fetches(
+    app: &mut TestAppContext,
+) {
+    let (transport, responses) = lib_units::fake::FakeTransport::channel();
+    let mut ui = on_btc_not_on_this_device(app, (transport.clone(), responses));
+
+    ui.press("p");
+    assert_eq!(ui.dialog(), Some("AddPriceSource"));
+    assert_eq!(ui.dialog_value("name").as_deref(), Some("Broker"));
+    assert_eq!(ui.settings_frame().page, "Units", "no page switch");
+    ui.press("tab");
+    type_word(&mut ui, "https://broker.example");
+    ui.press("tab");
+    type_word(&mut ui, "/q/{symbol}");
+    ui.press("tab");
+    type_word(&mut ui, "/last");
+    ui.press("enter");
+
+    assert_eq!(ui.dialog(), None);
+    let btc = btc_line(&mut ui);
+    assert_eq!(btc.price_source, "Broker");
+    assert!(!btc.not_on_device);
+    assert_eq!(
+        transport.urls(),
+        ["https://broker.example/q/bitcoin"],
+        "the Unit fetches from its source at once"
+    );
+}
+
+#[gpui::test]
+fn cancel_on_add_price_source_leaves_the_unit_not_on_this_device(app: &mut TestAppContext) {
+    let (transport, responses) = lib_units::fake::FakeTransport::channel();
+    let mut ui = on_btc_not_on_this_device(app, (transport.clone(), responses));
+
+    ui.press("p");
+    assert_eq!(ui.dialog(), Some("AddPriceSource"));
+    ui.press("escape");
+
+    assert_eq!(ui.dialog(), None);
+    assert!(btc_line(&mut ui).not_on_device);
+    assert!(transport.urls().is_empty());
 }

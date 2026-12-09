@@ -57,7 +57,10 @@ impl EditPriceSource {
                     _ => None,
                 })
                 .ok_or(Error::PriceSourceGone)?;
-            source.name = self.name;
+            // Its Units' links name it, so a rename would strand them: Delete and Add instead.
+            if !crate::entity::same_name(&source.name, &self.name) {
+                return Err(Error::SourceNameFixed);
+            }
             source.updates = self.updates;
             if let Some(endpoint) = self.endpoint {
                 source.endpoint = endpoint;
@@ -101,14 +104,15 @@ mod tests {
     }
 
     #[test]
-    fn editing_a_custom_source_rewrites_its_name_updates_and_endpoint() {
+    fn editing_a_custom_source_rewrites_its_updates_and_endpoint() {
         let mut ports = InMemoryPorts::sample(test_support::now());
         let added = AddPriceSource {
-            name: "Broker".into(),
+            name: "My broker".into(),
             endpoint: endpoint("https://broker.example"),
             updates: Updates::Daily,
         }
-        .run(&mut ports.price_sources);
+        .run(&mut ports.price_sources)
+        .unwrap();
 
         edit(added.id, Some(endpoint("https://new.example")))
             .run(&mut ports.price_sources)
@@ -128,11 +132,12 @@ mod tests {
     fn editing_a_custom_source_without_an_endpoint_keeps_its_endpoint() {
         let mut ports = InMemoryPorts::sample(test_support::now());
         let added = AddPriceSource {
-            name: "Broker".into(),
+            name: "My broker".into(),
             endpoint: endpoint("https://broker.example"),
             updates: Updates::Daily,
         }
-        .run(&mut ports.price_sources);
+        .run(&mut ports.price_sources)
+        .unwrap();
 
         edit(added.id, None).run(&mut ports.price_sources).unwrap();
 
@@ -178,5 +183,35 @@ mod tests {
             assert_eq!(request.run(&mut ports.price_sources), Err(refusal));
         }
         assert_eq!(ports, before);
+    }
+
+    #[test]
+    fn a_custom_sources_name_is_fixed_once_added_but_its_case_and_spaces_may_differ() {
+        let mut ports = InMemoryPorts::sample(test_support::now());
+        let added = AddPriceSource {
+            name: "Broker".into(),
+            endpoint: endpoint("https://broker.example"),
+            updates: Updates::Daily,
+        }
+        .run(&mut ports.price_sources)
+        .unwrap();
+        let before = ports.clone();
+
+        assert_eq!(
+            edit(added.id, None).run(&mut ports.price_sources),
+            Err(Error::SourceNameFixed)
+        );
+        assert_eq!(ports, before);
+        let same = EditPriceSource {
+            name: " broker".into(),
+            ..edit(added.id, None)
+        };
+        let PriceSourceRecord::Custom(kept) = same.run(&mut ports.price_sources).unwrap() else {
+            panic!("a Custom source stays Custom");
+        };
+        assert_eq!(
+            (kept.name.as_str(), kept.updates),
+            ("Broker", Updates::Hourly)
+        );
     }
 }

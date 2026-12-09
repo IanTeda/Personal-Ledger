@@ -217,6 +217,10 @@ pub enum PriceSourceFormEvent {
 pub struct PriceSourceFormViewModel {
     pub frame: DialogFrame,
     pub name: TextFieldView,
+    /// Whether Name is read-only: a Custom source's name is fixed once added (renaming is Delete
+    /// and Add), and Add price source… for a Unit not on this device fills in the name its link
+    /// names.
+    pub name_read_only: bool,
     pub name_help: String,
     pub updates: SelectView<Updates>,
     /// A Custom source's endpoint fields; `None` for a built-in.
@@ -438,6 +442,9 @@ pub struct PriceSourceFormPresenter {
     symbol: TextField,
     /// An edited Custom source as stored.
     opened: Option<Opened>,
+    /// Add price source… for a Unit not on this device: the name its link names, filled in and
+    /// read-only, so the source added is the one the link names.
+    name_given: bool,
 }
 
 impl PriceSourceFormPresenter {
@@ -473,7 +480,27 @@ impl PriceSourceFormPresenter {
             test: None,
             symbol: TextField::single_line(""),
             opened: None,
+            name_given: false,
         }
+    }
+
+    /// The Add price source form for Unit `unit`, whose link names a source this device lacks:
+    /// the name filled in and read-only, so once added the Unit reads it. `None` when the Unit is
+    /// gone or its source is on this device after all.
+    pub fn add_for(ports: SharedPorts, unit: UnitId, keys: DialogKeys) -> Option<Self> {
+        let name = {
+            let ports = ports.borrow();
+            let unit = ports.units().unit(unit)?;
+            if ports.source_catalogue().linked(&unit.link).is_some() {
+                return None;
+            }
+            unit.link.source
+        };
+        let mut form = Self::add(ports, keys);
+        form.name.set_text(name);
+        form.name_given = true;
+        form.focused = PriceSourceField::Updates;
+        Some(form)
     }
 
     /// The form testing through `fetching`, the Client's for its open Ledger, timed by `clock`;
@@ -501,6 +528,7 @@ impl PriceSourceFormPresenter {
             SourceOrigin::Custom(custom) => {
                 let endpoint = &custom.endpoint;
                 form.mode = Mode::EditCustom(id);
+                form.focused = PriceSourceField::Updates;
                 form.address.set_text(endpoint.address.to_string());
                 form.request.set_text(endpoint.request.to_string());
                 form.price_path.set_text(endpoint.price_path.to_string());
@@ -630,6 +658,7 @@ impl Presenter for PriceSourceFormPresenter {
             },
             hints: self.hints(),
             name: text(TextSlot::Name),
+            name_read_only: self.name_fixed(),
             name_help: msg::units_price_source_name_help(),
             updates: SelectView {
                 label: msg::units_price_source_field_updates(),
@@ -681,7 +710,7 @@ impl DialogPresenter for PriceSourceFormPresenter {
         }
         let slot = TextSlot::of(self.focused)?;
         let shown = match slot {
-            TextSlot::Name => true,
+            TextSlot::Name => !self.name_fixed(),
             TextSlot::Symbol => self.test.is_some() && self.is_custom(),
             TextSlot::KeyParam => self.is_custom() && self.auth == AuthChoice::ApiKey,
             TextSlot::Address
@@ -958,6 +987,9 @@ impl PriceSourceFormPresenter {
     /// Whether `field` takes focus: drawn, for the key and Remove key writable here, and for Test
     /// able to run.
     fn focusable(&self, field: PriceSourceField) -> bool {
+        if field == PriceSourceField::Name && self.name_fixed() {
+            return false;
+        }
         if field == PriceSourceField::Test && !matches!(self.readiness(), Readiness::Ready(_)) {
             return false;
         }
@@ -1044,8 +1076,14 @@ impl PriceSourceFormPresenter {
         }
     }
 
+    /// Whether Name takes no typing: a Custom source's, once added, and one Add price source…
+    /// filled in.
+    fn name_fixed(&self) -> bool {
+        self.name_given || matches!(self.mode, Mode::EditCustom(_))
+    }
+
     fn text_mut(&mut self, field: PriceSourceField) -> Option<&mut TextField> {
-        if !self.shows(field) {
+        if !self.shows(field) || (field == PriceSourceField::Name && self.name_fixed()) {
             return None;
         }
         Some(match field {
@@ -1433,8 +1471,10 @@ impl PriceSourceFormPresenter {
                         updates: self.updates,
                     }
                     .run(price_sources);
-                    self.mode = Mode::EditCustom(added.id);
-                    Ok(added.id)
+                    added.map(|added| {
+                        self.mode = Mode::EditCustom(added.id);
+                        added.id
+                    })
                 }
                 Mode::EditCustom(id) | Mode::EditBuiltIn(id) => EditPriceSource {
                     id,
@@ -1462,6 +1502,9 @@ impl PriceSourceFormPresenter {
             Err(Error::PriceSourceGone) => Some(msg::units_refusal_price_source_gone()),
             Err(Error::KeysLocked) => Some(msg::units_refusal_keys_locked()),
             Err(Error::KeyNotSaved) => Some(msg::units_refusal_key_not_saved()),
+            Err(Error::SourceNameTaken) => Some(msg::units_refusal_source_name_taken()),
+            Err(Error::SourceNameBuiltIn) => Some(msg::units_refusal_source_name_built_in()),
+            Err(Error::SourceNameFixed) => Some(msg::units_refusal_source_name_fixed()),
             Err(
                 error @ (Error::UnitGone
                 | Error::QuoteGone
@@ -1618,6 +1661,77 @@ mod tests {
         let saved = custom_records(&ports.borrow());
         assert_eq!(saved[0].name, "Alpha Vantage");
         assert_eq!(saved[0].endpoint.auth, PriceSourceAuth::None);
+    }
+
+    #[test]
+    fn a_name_another_source_has_or_a_built_ins_is_refused_as_text_and_nothing_is_added() {
+        let (ports, shared) = sample();
+        let mut first = PriceSourceFormPresenter::add(shared.clone(), DialogKeys::default());
+        let mut events = filled();
+        events.push(PriceSourceFormEvent::Confirm);
+        send(&mut first, events);
+
+        for (name, refusal) in [
+            (
+                "alpha vantage",
+                "Another price source on this device is already named that.",
+            ),
+            (
+                "CoinGecko",
+                "A custom price source can't take a built-in source's name.",
+            ),
+        ] {
+            let mut form = PriceSourceFormPresenter::add(shared.clone(), DialogKeys::default());
+            let mut events = filled();
+            events.extend(typed(PriceSourceField::Name, name));
+            events.push(PriceSourceFormEvent::Confirm);
+            assert_eq!(send(&mut form, events), [], "{name}");
+            assert_eq!(form.view_model().refusal.as_deref(), Some(refusal));
+        }
+        assert_eq!(custom_records(&ports.borrow()).len(), 1);
+    }
+
+    #[test]
+    fn add_for_a_unit_not_on_this_device_fills_its_links_name_read_only() {
+        let (ports, shared) = sample();
+        ports.borrow_mut().units.units[1].link.source = "Alpha Vantage".into();
+        assert!(
+            PriceSourceFormPresenter::add_for(
+                shared.clone(),
+                UnitId::SEED_AUD,
+                DialogKeys::default()
+            )
+            .is_none(),
+            "aud's Manual entry is on every device"
+        );
+        let btc = ports.borrow().units.units[1].id;
+        let mut form =
+            PriceSourceFormPresenter::add_for(shared, btc, DialogKeys::default()).unwrap();
+        let view = form.view_model();
+        assert_eq!(view.name.text, "Alpha Vantage");
+        assert!(view.name_read_only);
+        assert!(!view.fields.contains(&PriceSourceField::Name));
+
+        let mut events = typed(PriceSourceField::Name, "Other");
+        events.extend(
+            FILLED[1..]
+                .iter()
+                .flat_map(|(field, text)| typed(*field, text)),
+        );
+        events.push(PriceSourceFormEvent::Confirm);
+        let calls = send(&mut form, events);
+
+        assert_eq!(
+            calls,
+            [RouterCall::CloseDialog(Some(UnitsOutcome::SourceSaved {
+                name: "Alpha Vantage".into(),
+                key_stored: None,
+            }))]
+        );
+        let ports = ports.borrow();
+        let catalogue = crate::protocols::UnitsPorts::source_catalogue(&*ports);
+        let linked = catalogue.linked(&ports.units.units[1].link);
+        assert_eq!(linked.map(|source| source.name), Some("Alpha Vantage"));
     }
 
     #[test]
@@ -1865,7 +1979,7 @@ mod tests {
     #[test]
     fn editing_a_built_in_saves_only_its_name_and_updates_and_shows_its_endpoint_read_only() {
         let (ports, shared) = sample();
-        ports.borrow_mut().units.units[1].link.source_id = COINGECKO;
+        ports.borrow_mut().units.units[1].link.source = "coingecko".into();
         let mut form =
             PriceSourceFormPresenter::edit(shared, COINGECKO, DialogKeys::default()).unwrap();
         let view = form.view_model();
@@ -1935,6 +2049,10 @@ mod tests {
         assert_eq!(key.field.placeholder, "Key saved · leave blank to keep it");
         assert_eq!(key.remove.as_deref(), Some("Remove key"));
         assert!(view.frame.can_confirm);
+        assert!(
+            view.name_read_only,
+            "a Custom source's name is fixed once added"
+        );
 
         let calls = send(
             &mut edit,
@@ -1947,7 +2065,7 @@ mod tests {
         assert_eq!(
             calls,
             [RouterCall::CloseDialog(Some(UnitsOutcome::SourceSaved {
-                name: "AV".into(),
+                name: "Alpha Vantage".into(),
                 key_stored: None,
             }))]
         );
@@ -2750,7 +2868,7 @@ mod tests {
                 ports.price_sources.records.is_empty()
                     && ports.keys.keys.is_empty()
                     && ports.units.units.iter().all(|unit| {
-                        catalogue.source(unit.link.source_id).is_none_or(|source| {
+                        catalogue.linked(&unit.link).is_none_or(|source| {
                             fetching.unit_fetch(unit, &source).is_none()
                                 && fetching.source_fetch(&source).is_none()
                         })

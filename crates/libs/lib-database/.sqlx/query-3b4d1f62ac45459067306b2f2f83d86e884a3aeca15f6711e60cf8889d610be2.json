@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "\n                SELECT\n                    id             AS \"id!: domain::RowID\",\n                    code,\n                    name,\n                    unit_kind      AS \"unit_kind!: domain::UnitKind\",\n                    price_source_id,\n                    price_symbol,\n                    quote_unit_id  AS \"quote_unit_id!: domain::RowID\",\n                    is_active,\n                    created_on     AS \"created_on!: lib_core::Timestamp\",\n                    updated_on     AS \"updated_on!: lib_core::Timestamp\"\n                FROM units\n                WHERE code = ?\n            ",
+  "query": "\n                SELECT\n                    id             AS \"id!: domain::RowID\",\n                    code,\n                    name,\n                    unit_kind      AS \"unit_kind!: domain::UnitKind\",\n                    price_source,\n                    price_symbol,\n                    quote_unit_id  AS \"quote_unit_id!: domain::RowID\",\n                    is_active,\n                    created_on     AS \"created_on!: lib_core::Timestamp\",\n                    updated_on     AS \"updated_on!: lib_core::Timestamp\"\n                FROM units\n                WHERE id = ?\n            ",
   "describe": {
     "columns": [
       {
@@ -24,7 +24,7 @@
         "type_info": "Text"
       },
       {
-        "name": "price_source_id",
+        "name": "price_source",
         "ordinal": 4,
         "type_info": "Text"
       },
@@ -70,5 +70,5 @@
       false
     ]
   },
-  "hash": "610831ba4929efc7c2d0d5d2b8a7de2831ee95c10efdb3411ca7aa3c7982629b"
+  "hash": "3b4d1f62ac45459067306b2f2f83d86e884a3aeca15f6711e60cf8889d610be2"
 }

@@ -8942,7 +8942,7 @@ mod tests {
                 lib_core::UnitKind::Currency,
                 lib_units::Precision::of_kind(lib_core::UnitKind::Currency),
                 lib_units::PriceLink {
-                    source_id: lib_units::FRANKFURTER,
+                    source: "frankfurter".into(),
                     symbol: code.into(),
                     quote: lib_core::UnitId::SEED_AUD,
                 },

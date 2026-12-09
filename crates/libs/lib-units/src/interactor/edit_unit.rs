@@ -39,7 +39,10 @@ impl EditUnit {
         price_sources: &dyn PriceSourceRepository,
     ) -> Result<UnitRow> {
         let mut unit = units.unit(self.id).ok_or(Error::UnitGone)?;
-        if !price_source_exists(&price_sources.price_source_records(), self.link.source_id) {
+        // A link this device lacks the source of is kept as it is, never refused or rewritten.
+        if self.link.source != unit.link.source
+            && !price_source_exists(&price_sources.price_source_records(), &self.link.source)
+        {
             return Err(Error::PriceSourceGone);
         }
         if units.unit(self.link.quote).is_none() {
@@ -53,7 +56,6 @@ impl EditUnit {
 
 #[cfg(test)]
 mod tests {
-    use lib_core::PriceSourceId;
 
     use super::*;
     use crate::fake::InMemoryPorts;
@@ -136,7 +138,7 @@ mod tests {
         let mut ports = InMemoryPorts::sample(test_support::now());
         let before = ports.clone();
         let gone = PriceLink {
-            source_id: PriceSourceId::new(),
+            source: "Gone broker".into(),
             symbol: "x".into(),
             quote: UnitId::SEED_AUD,
         };

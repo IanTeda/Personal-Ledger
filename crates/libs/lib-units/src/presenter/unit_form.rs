@@ -111,6 +111,11 @@ pub struct UnitFormViewModel {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct SourceOption {
     id: PriceSourceId,
+    /// What a link names it by ([`crate::PriceSource::link_key`]).
+    key: String,
+    /// A source the edited Unit's link names that this device lacks: kept, marked, as the
+    /// current choice, so saving never rewrites the link.
+    missing: bool,
     label: String,
     kinds: Vec<UnitKind>,
 }
@@ -167,8 +172,26 @@ impl UnitFormPresenter {
         form.name.set_text(unit.name);
         form.kind.choose_value(&unit.kind);
         form.precision.set_text(unit.precision.to_string());
+        let linked = {
+            let ports = form.ports.borrow();
+            let catalogue = ports.source_catalogue();
+            catalogue.linked(&unit.link).map(|source| source.id)
+        };
+        // A link to a source this device lacks keeps its name, marked, as the current choice, an
+        // option of its own offered for every Kind (`GLOSSARY.md`'s not on this device).
+        let chosen = linked.unwrap_or_else(|| {
+            let id = PriceSourceId::new();
+            form.sources.push(SourceOption {
+                id,
+                label: msg::units_source_not_on_device(&unit.link.source),
+                key: unit.link.source.clone(),
+                missing: true,
+                kinds: UnitKind::all().to_vec(),
+            });
+            id
+        });
         // Built anew rather than chosen, so a stored source that can't price the Kind shows.
-        form.source = Select::new(form.source_options(unit.kind), Some(unit.link.source_id));
+        form.source = Select::new(form.source_options(unit.kind), Some(chosen));
         form.symbol.set_text(unit.link.symbol);
         form.usage = Some(form.ports.borrow().usage().unit_usage(id));
         Some(form)
@@ -186,6 +209,8 @@ impl UnitFormPresenter {
                 .iter()
                 .map(|source| SourceOption {
                     id: source.id,
+                    key: source.link_key().to_string(),
+                    missing: false,
                     label: if source.id == MANUAL_ENTRY {
                         manual.to_string()
                     } else {
@@ -330,7 +355,9 @@ impl Presenter for UnitFormPresenter {
                 self.quote
                     .view(msg::units_field_quote(), self.focused == UnitField::Quote)
             }),
-            test_price: fetching.then(msg::units_test_price),
+            // A source not on this device has nothing to test with.
+            test_price: (fetching && !self.chosen_source().is_some_and(|source| source.missing))
+                .then(msg::units_test_price),
             list: self
                 .focused_select()
                 .map(AnySelect::list)
@@ -607,6 +634,13 @@ impl UnitFormPresenter {
         self.source.chosen() == Some(&MANUAL_ENTRY)
     }
 
+    /// The chosen source, as the Source select offers it.
+    fn chosen_source(&self) -> Option<&SourceOption> {
+        self.sources
+            .iter()
+            .find(|source| Some(&source.id) == self.source.chosen())
+    }
+
     /// Whether `field` is on screen: Manual entry hides Symbol and Quoted in.
     fn shows(&self, field: UnitField) -> bool {
         !(self.is_manual() && matches!(field, UnitField::Symbol | UnitField::Quote))
@@ -629,7 +663,10 @@ impl UnitFormPresenter {
             PriceLink::manual(quote)
         } else {
             PriceLink {
-                source_id: self.source.chosen().copied().unwrap_or(MANUAL_ENTRY),
+                source: self.chosen_source().map_or_else(
+                    || crate::MANUAL_ENTRY_KEY.to_string(),
+                    |source| source.key.clone(),
+                ),
                 symbol: self.symbol.text().trim().to_string(),
                 quote,
             }
@@ -894,7 +931,7 @@ mod tests {
         assert_eq!(
             added.link,
             PriceLink {
-                source_id: COINGECKO,
+                source: "coingecko".into(),
                 symbol: "ethereum".into(),
                 quote: UnitId::SEED_AUD,
             }
@@ -1001,9 +1038,45 @@ mod tests {
         );
         let edited = ports.borrow().units.units[1].clone();
         assert_eq!(
-            (edited.code.as_str(), edited.link.source_id),
-            ("XBT", COINGECKO)
+            (edited.code.as_str(), edited.link.source.as_str()),
+            ("XBT", "coingecko")
         );
+    }
+
+    #[test]
+    fn editing_a_unit_not_on_this_device_keeps_its_source_marked_as_the_choice_and_its_link() {
+        let (ports, shared) = sample();
+        ports.borrow_mut().units.units[1].link.source = "Broker".into();
+        let mut form = UnitFormPresenter::edit(
+            shared,
+            form_clock(),
+            UnitId::SEED_BTC,
+            DialogKeys::default(),
+        )
+        .expect("BTC is seeded");
+        let view = form.view_model();
+        let chosen = view
+            .source
+            .options
+            .iter()
+            .find(|choice| Some(choice.value) == view.source.chosen)
+            .expect("the missing source is the current choice");
+        assert_eq!(chosen.label, "Broker · not on this device");
+        assert!(view.symbol.is_some(), "its symbol and quote stay");
+        assert_eq!(view.test_price, None, "nothing to test with");
+
+        send(
+            &mut form,
+            [
+                typed_into(UnitField::Name, "Bitcoin core"),
+                vec![UnitFormEvent::Confirm],
+            ]
+            .concat(),
+        );
+
+        let edited = ports.borrow().units.units[1].clone();
+        assert_eq!(edited.name, "Bitcoin core");
+        assert_eq!(edited.link.source, "Broker", "never rewritten");
     }
 
     #[test]
@@ -1028,7 +1101,8 @@ mod tests {
             endpoint: crate::built_in(YAHOO_FINANCE).unwrap().endpoint.clone(),
             updates: crate::Updates::Daily,
         }
-        .run(&mut ports.borrow_mut().price_sources);
+        .run(&mut ports.borrow_mut().price_sources)
+        .unwrap();
         let mut add = UnitFormPresenter::add(shared, form_clock(), DialogKeys::default());
         send(
             &mut add,

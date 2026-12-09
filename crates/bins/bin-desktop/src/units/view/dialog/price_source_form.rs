@@ -40,7 +40,7 @@ use crate::form::text_box::editable;
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
 use crate::{
     dialog,
-    form::fields::{editable_text_field, field_label, segmented_labelled},
+    form::fields::{editable_text_field, field_label, segmented_labelled, text_field},
     theme::color,
 };
 
@@ -266,12 +266,28 @@ fn render_custom(
                 div()
                     .flex_1()
                     .min_w(px(0.0))
-                    .child(text(
-                        "price-source-name",
-                        &view.name,
-                        PriceSourceField::Name,
-                        false,
-                    ))
+                    .child(if view.name_read_only {
+                        // Fixed once added, or filled in for a Unit not on this device: drawn as
+                        // a field that takes no press or typing.
+                        let noop: dialog::OnClick = std::rc::Rc::new(|_window, _cx| {});
+                        text_field(
+                            "price-source-name",
+                            view.name.label.clone(),
+                            &view.name.text,
+                            "",
+                            false,
+                            noop,
+                            cx,
+                        )
+                        .into_any_element()
+                    } else {
+                        text(
+                            "price-source-name",
+                            &view.name,
+                            PriceSourceField::Name,
+                            false,
+                        )
+                    })
                     .child(help(view.name_help.clone(), cx)),
             )
             .child(segmented(

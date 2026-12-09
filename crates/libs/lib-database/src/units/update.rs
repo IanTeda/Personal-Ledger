@@ -21,14 +21,14 @@ impl crate::Units {
         let result = sqlx::query!(
             r#"
                 UPDATE units
-                SET code = ?, name = ?, unit_kind = ?, price_source_id = ?, price_symbol = ?,
+                SET code = ?, name = ?, unit_kind = ?, price_source = ?, price_symbol = ?,
                     quote_unit_id = ?, is_active = ?
                 WHERE id = ?
             "#,
             self.code,
             self.name,
             self.unit_kind,
-            self.price_source_id,
+            self.price_source,
             self.price_symbol,
             self.quote_unit_id,
             self.is_active,

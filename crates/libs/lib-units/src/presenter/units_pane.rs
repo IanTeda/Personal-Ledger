@@ -292,7 +292,10 @@ fn unit_group(input: &PaneInput<'_>, unit: &UnitRow) -> UnitGroup {
             Fact::plain(msg::units_field_precision(), unit.precision.to_string()),
         ],
         buttons: buttons(
-            Row::Unit(unit),
+            Row::Unit(
+                unit,
+                input.sources.iter().any(|source| unit.link.names(source)),
+            ),
             UnitsRow::Unit(unit.id),
             input.fetching.is_some(),
         ),
@@ -309,15 +312,13 @@ fn linked_source(input: &PaneInput<'_>, unit: &UnitRow) -> SourceGroup {
         unit.last_price()
             .map_or_else(msg::units_none, |price| amount(&price.close, quote)),
     );
-    let source = (unit.link.source_id != MANUAL_ENTRY)
-        .then(|| {
-            input
-                .sources
-                .iter()
-                .find(|source| source.id == unit.link.source_id)
-        })
+    let source = (!unit.link.is_manual())
+        .then(|| input.sources.iter().find(|source| unit.link.names(source)))
         .flatten();
     let Some(source) = source else {
+        if !unit.link.is_manual() {
+            return not_on_device(input, unit, heading, last_price);
+        }
         return SourceGroup {
             heading,
             title: None,
@@ -389,6 +390,41 @@ fn linked_source(input: &PaneInput<'_>, unit: &UnitRow) -> SourceGroup {
             UnitsRow::Source(source.id),
             input.fetching.is_some(),
         ),
+    }
+}
+
+/// A selected Unit's PRICE SOURCE while its link names a source this device lacks: the name so
+/// marked, its last price and age, and Add price source… to add it under that name.
+fn not_on_device(
+    input: &PaneInput<'_>,
+    unit: &UnitRow,
+    heading: String,
+    last_price: Fact,
+) -> SourceGroup {
+    SourceGroup {
+        heading,
+        title: None,
+        meta: None,
+        facts: vec![
+            Fact::plain(
+                msg::units_column_source(),
+                msg::units_source_not_on_device(&unit.link.source),
+            ),
+            last_price,
+            Fact::plain(
+                msg::units_column_last_updated(),
+                unit.last_price().map_or_else(msg::units_none, |price| {
+                    ago(input.now.since(price.written_at))
+                }),
+            ),
+        ],
+        note: Some(msg::units_pane_not_on_device_note()),
+        attribution: None,
+        buttons: vec![PaneButton {
+            slug: "add-linked-source",
+            label: msg::units_pane_add_linked_source(),
+            event: UnitsPageEvent::AddLinkedSource(unit.id),
+        }],
     }
 }
 
@@ -477,8 +513,7 @@ fn source_group(input: &PaneInput<'_>, source: &PriceSource<'_>) -> SourceGroup 
     ));
     facts.push(Fact::plain(
         msg::units_column_last_updated(),
-        last_fetched(input.units, source.id)
-            .map_or_else(not_fetched, |at| ago(input.now.since(at))),
+        last_fetched(input.units, source).map_or_else(not_fetched, |at| ago(input.now.since(at))),
     ));
     if let Some(last) = input
         .fetching
@@ -521,7 +556,7 @@ fn values_group(input: &PaneInput<'_>, source: &PriceSource<'_>) -> ValuesGroup 
     let rows: Vec<ValueLine> = input
         .units
         .iter()
-        .filter(|unit| unit.link.source_id == source.id)
+        .filter(|unit| unit.link.names(source))
         .map(|unit| {
             let quote = unit_of(input.units, unit.link.quote);
             let symbol = (!unit.link.symbol.is_empty())

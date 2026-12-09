@@ -56,7 +56,7 @@ mod tests {
 
     use super::*;
     use crate::fake::InMemoryUnits;
-    use crate::{FRANKFURTER, Precision, UnitRow};
+    use crate::{Precision, UnitRow};
 
     fn day(d: u8) -> Date {
         Date::ymd(2026, 10, d)
@@ -85,7 +85,7 @@ mod tests {
             UnitKind::Currency,
             Precision::of_kind(UnitKind::Currency),
             PriceLink {
-                source_id: FRANKFURTER,
+                source: "frankfurter".into(),
                 symbol: "EUR".into(),
                 quote: UnitId::SEED_AUD,
             },

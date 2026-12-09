@@ -103,8 +103,8 @@ impl UnitsOutcome {
             },
             Self::PriceSet { code, week } => msg::units_toast_price_set(code, &week_text(*week)),
             Self::SourceSaved { name, .. } => msg::units_toast_source_saved(name),
-            Self::SourceDeleted { name, moved } => {
-                msg::units_toast_source_deleted(name, count(*moved))
+            Self::SourceDeleted { name, stranded } => {
+                msg::units_toast_source_deleted(name, count(*stranded))
             }
         })
     }
@@ -124,7 +124,12 @@ impl UnitsOutcome {
                 UnitChange::BaseSet => msg::units_changed_base_set(code),
             },
             Self::PriceSet { code, week } => msg::units_changed_price_set(code, &week_text(*week)),
-            Self::SourceSaved { name, .. } if dialog == Some(UnitsDialog::AddPriceSource) => {
+            Self::SourceSaved { name, .. }
+                if matches!(
+                    dialog,
+                    Some(UnitsDialog::AddPriceSource | UnitsDialog::AddPriceSourceFor(_))
+                ) =>
+            {
                 msg::units_changed_source_added(name)
             }
             Self::SourceSaved { name, .. } => msg::units_changed_source_edited(name),
@@ -154,23 +159,29 @@ fn week_text(week: Date) -> String {
     lib_locale::format::format_date(week, None)
 }
 
-/// The codes of the Units source `id` prices, in the Ledger's order.
+/// The codes of the Units source `id` names, in the Ledger's order.
 fn linked_codes(ports: &dyn UnitsPorts, id: PriceSourceId) -> Vec<String> {
+    let catalogue = ports.source_catalogue();
+    let Some(source) = catalogue.source(id) else {
+        return Vec::new();
+    };
     ports
         .units()
         .units()
         .into_iter()
-        .filter(|unit| unit.link.source_id == id)
+        .filter(|unit| unit.link.names(&source))
         .map(|unit| unit.code)
         .collect()
 }
 
 /// The first Unit, by code, source `id` prices: the one a test of the source asks for.
 fn first_linked(ports: &dyn UnitsPorts, id: PriceSourceId) -> Option<crate::UnitRow> {
+    let catalogue = ports.source_catalogue();
+    let source = catalogue.source(id)?;
     let units = ports.units().units();
     crate::units_by_code(&units)
         .into_iter()
-        .find(|unit| unit.link.source_id == id)
+        .find(|unit| unit.link.names(&source))
         .cloned()
 }
 

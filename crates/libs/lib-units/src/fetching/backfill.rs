@@ -228,7 +228,7 @@ impl Backfill {
     ) -> Option<(FetchFailure, Timestamp)> {
         let failure = self.history_failures.get(&unit.id)?;
         (unit.is_active
-            && source.id == unit.link.source_id
+            && unit.link.names(source)
             && failure.link == unit.link
             && failure.settings.matches(source))
         .then_some((failure.reason, failure.retry_at))

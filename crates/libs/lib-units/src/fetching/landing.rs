@@ -349,7 +349,7 @@ mod tests {
         let unit = ledger.unit(code);
         let ports = ledger.ports().borrow();
         let catalogue = ports.source_catalogue();
-        let source = catalogue.source(unit.link.source_id)?;
+        let source = catalogue.linked(&unit.link)?;
         ledger.fetching().borrow().history_failure(&unit, &source)
     }
 
@@ -611,7 +611,7 @@ mod tests {
 
         let id = PriceSourceId::new();
         let mut eur = currency("EUR");
-        eur.link.source_id = id;
+        eur.link.source = "Rates".into();
         let ledger = sample_with(vec![eur]);
         ledger
             .ports()
@@ -676,7 +676,7 @@ mod tests {
         let mut ledger = sample_with(vec![currency("EUR"), currency("USD")]);
         // Frankfurter's round alone, so the sample's btc never comes due beside it.
         for unit in &mut ledger.ports().borrow_mut().units.units {
-            unit.is_active &= unit.link.source_id != COINGECKO;
+            unit.is_active &= unit.link.source != "coingecko";
         }
         let sources = ledger.ports().borrow().price_sources.clone();
         ledger.check();

@@ -47,9 +47,7 @@ impl FetchNow {
             return Err(Error::NotFetched);
         }
         let catalogue = ports.source_catalogue();
-        let source = catalogue
-            .source(unit.link.source_id)
-            .ok_or(Error::PriceSourceGone)?;
+        let source = catalogue.linked(&unit.link).ok_or(Error::PriceSourceGone)?;
         if source.endpoint().is_none() {
             return Err(Error::NotFetched);
         }
@@ -80,7 +78,7 @@ mod tests {
     use super::*;
     use crate::fake::{FakeTransport, InMemoryPorts};
     use crate::presenter::test_support;
-    use crate::{FRANKFURTER, Precision, PriceLink, UnitKind, UnitRow};
+    use crate::{Precision, PriceLink, UnitKind, UnitRow};
 
     fn eur(ports: &mut InMemoryPorts) -> UnitId {
         let unit = UnitRow::new(
@@ -89,7 +87,7 @@ mod tests {
             UnitKind::Currency,
             Precision::of_kind(UnitKind::Currency),
             PriceLink {
-                source_id: FRANKFURTER,
+                source: "frankfurter".into(),
                 symbol: "EUR".into(),
                 quote: UnitId::SEED_AUD,
             },

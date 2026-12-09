@@ -1,6 +1,6 @@
 -- Migration: create price_source_keys table -- each Price Source's API key, encrypted (ADR-0043's
 -- amendment "API keys sync, encrypted with the API key secret"). One row per source, built-ins
--- included, keyed by the source's id with no foreign key, as units.price_source_id has none: a
+-- included, keyed by the source's id with no foreign key, as units.price_source has none: a
 -- built-in has a price_sources row only once a person overrides it.
 --
 -- The key is XChaCha20-Poly1305 ciphertext under a key derived with Argon2id from the device's API

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "\n                UPDATE units\n                SET code = ?, name = ?, unit_kind = ?, price_source = ?, price_symbol = ?,\n                    quote_unit_id = ?, is_active = ?\n                WHERE id = ?\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "6217e648798b87213f4be01336d8cab91492a9c01656b093ca522fdbcadc746b"
+}

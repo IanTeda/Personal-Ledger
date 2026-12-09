@@ -15,6 +15,8 @@ use crate::{HistoryEndpoint, PriceLink};
 #[derive(Debug, Clone)]
 pub(super) struct FineCall {
     pub key: FineKey,
+    /// The source the link named when the call was made, which its round is keyed by.
+    pub source: PriceSourceId,
     pub last: Date,
     pub link: PriceLink,
     pub settings: SourceSettings,
@@ -27,7 +29,7 @@ pub(super) struct FineCall {
 
 impl FineCall {
     pub(super) fn source(&self) -> PriceSourceId {
-        self.link.source_id
+        self.source
     }
 }
 

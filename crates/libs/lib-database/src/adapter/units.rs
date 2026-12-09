@@ -7,7 +7,8 @@
 //! after each Interactor call, so one call is one transaction whatever domains it writes.
 //!
 //! A built-in Price Source has a row only once a person overrides it, and Manual entry never has
-//! one (ADR-0043), so `units.price_source_id` is not a foreign key.
+//! one (ADR-0043), and `units.price_source` names a source by its fixed key or a Custom source's
+//! name, never by a row's id, so it is not a foreign key.
 
 use std::collections::HashMap;
 
@@ -301,7 +302,7 @@ async fn upsert_unit(conn: &mut SqliteConnection, unit: &UnitRow) -> Result<()> 
         .created_on
         .map(|day| Timestamp::at(day, TimeOfDay::MIDNIGHT));
     sqlx::query!(
-        "INSERT INTO units (id, code, name, unit_kind, precision, price_source_id, price_symbol,
+        "INSERT INTO units (id, code, name, unit_kind, precision, price_source, price_symbol,
                             quote_unit_id, is_active, created_on)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,
                  COALESCE(?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')))
@@ -310,7 +311,7 @@ async fn upsert_unit(conn: &mut SqliteConnection, unit: &UnitRow) -> Result<()> 
              name = excluded.name,
              unit_kind = excluded.unit_kind,
              precision = excluded.precision,
-             price_source_id = excluded.price_source_id,
+             price_source = excluded.price_source,
              price_symbol = excluded.price_symbol,
              quote_unit_id = excluded.quote_unit_id,
              is_active = excluded.is_active",
@@ -319,7 +320,7 @@ async fn upsert_unit(conn: &mut SqliteConnection, unit: &UnitRow) -> Result<()> 
         unit.name,
         unit.kind,
         precision,
-        unit.link.source_id,
+        unit.link.source,
         unit.link.symbol,
         unit.link.quote,
         unit.is_active,
@@ -554,7 +555,7 @@ pub(crate) async fn read(conn: &mut SqliteConnection) -> Result<Rows> {
                name,
                unit_kind             AS "unit_kind!: UnitKind",
                precision             AS "precision!: u8",
-               price_source_id       AS "price_source_id!: PriceSourceId",
+               price_source,
                price_symbol,
                quote_unit_id         AS "quote_unit_id!: UnitId",
                is_active,
@@ -576,7 +577,7 @@ pub(crate) async fn read(conn: &mut SqliteConnection) -> Result<Rows> {
             kind: row.unit_kind,
             precision,
             link: PriceLink {
-                source_id: row.price_source_id,
+                source: row.price_source,
                 symbol: row.price_symbol,
                 quote: row.quote_unit_id,
             },
@@ -890,13 +891,11 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "migrations/client")]
-    async fn deleting_a_custom_source_moves_its_units_to_manual_entry(
+    async fn deleting_a_custom_source_keeps_its_units_links(
         _: SqlitePoolOptions,
         options: SqliteConnectOptions,
     ) {
-        contract::deleting_a_custom_source_moves_its_units_to_manual_entry(
-            &mut AdapterFactory::new(options),
-        );
+        contract::deleting_a_custom_source_keeps_its_units_links(&mut AdapterFactory::new(options));
     }
 
     #[sqlx::test(migrations = "migrations/client")]

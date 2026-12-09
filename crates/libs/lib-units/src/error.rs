@@ -71,6 +71,18 @@ pub enum Error {
     /// No API key secret could be made and kept in the configuration, so the key wasn't stored.
     #[error("no api key secret could be kept for the key")]
     KeyNotSaved,
+    /// A Custom Price Source's name is its identity on every device, so no two share one, trimmed
+    /// and ignoring case.
+    #[error("another custom price source has that name")]
+    SourceNameTaken,
+    /// A Custom Price Source never takes a built-in's default name or a link's fixed key, which
+    /// would name two sources at once.
+    #[error("a custom price source can't take a built-in's name")]
+    SourceNameBuiltIn,
+    /// A Custom Price Source's name is fixed once added, since its Units' links name it: renaming
+    /// is Delete and Add.
+    #[error("a custom price source's name can't change")]
+    SourceNameFixed,
     /// A week that hasn't started has no price yet.
     #[error("a future week can't be priced")]
     FutureWeek,

@@ -7,15 +7,18 @@ mod price_source;
 use bigdecimal::BigDecimal;
 use std::time::Duration;
 
-use lib_core::{Date, Money, PriceSourceId, TimeOfDay, Timestamp, UnitId, UnitKind};
+use lib_core::{Date, Money, TimeOfDay, Timestamp, UnitId, UnitKind};
 pub use precision::{Precision, PrecisionStep};
+#[cfg(test)]
+pub(crate) use price_source::LinkKeyOf;
+pub(crate) use price_source::same_name;
 pub use price_source::{
     BUILT_IN_SOURCES, BatchRequest, BuiltInOverride, BuiltInSource, COINGECKO, CustomSource,
     Endpoint, FRANKFURTER, HistoryEndpoint, HistoryRef, KeyHelp, KeyPlacement, MANUAL_ENTRY,
-    PriceSource, PriceSourceAuth, PriceSourceRecord, RequestHeader, SeriesShape, SourceOrigin,
-    Updates, YAHOO_FINANCE, add_custom_source, built_in, edit_custom_source, last_fetched,
-    move_units_to_manual, override_built_in, price_source, price_source_exists, price_sources,
-    remove_custom_source, sources_for_kind,
+    MANUAL_ENTRY_KEY, PriceSource, PriceSourceAuth, PriceSourceRecord, RequestHeader, SeriesShape,
+    SourceOrigin, Updates, YAHOO_FINANCE, add_custom_source, built_in, custom_name_refusal,
+    edit_custom_source, last_fetched, linked_source, override_built_in, price_source,
+    price_source_exists, price_sources, remove_custom_source, sources_for_kind,
 };
 
 /// One Unit. Owned `String` fields, since the Add unit dialog stores what a person typed. `kind` is
@@ -118,12 +121,6 @@ impl UnitRow {
         self.link = link;
     }
 
-    /// Moves the Unit to Manual entry, keeping its symbol and Weekly Prices, for when its Price
-    /// Source is deleted.
-    pub fn move_to_manual(&mut self) {
-        self.link.source_id = MANUAL_ENTRY;
-    }
-
     /// The newest Weekly Price, whose close is the Unit's last price, or `None` before its first.
     pub fn last_price(&self) -> Option<&WeeklyPrice> {
         self.prices.iter().max_by_key(|price| price.week)
@@ -188,7 +185,11 @@ impl UnitRow {
 /// source prices many Units (ADR-0043).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PriceLink {
-    pub source_id: PriceSourceId,
+    /// The source it names: Manual entry's or a built-in's fixed key, or a Custom source's name.
+    /// Never rewritten because this device lacks that source, which the Unit then reads as Not on
+    /// this device (ADR-0043's amendment "a Custom source is named, and a Unit keeps a link to a
+    /// source this device lacks").
+    pub source: String,
     /// What the source calls the Unit, filling a request's `{symbol}` (e.g. `bitcoin`).
     pub symbol: String,
     /// The Unit the price is quoted in, filling `{quote}`; the base Unit unless a person picks
@@ -200,10 +201,29 @@ impl PriceLink {
     /// A link to Manual entry, quoted in `quote`.
     pub fn manual(quote: UnitId) -> Self {
         Self {
-            source_id: MANUAL_ENTRY,
+            source: MANUAL_ENTRY_KEY.to_string(),
             symbol: String::new(),
             quote,
         }
+    }
+
+    /// A link to `source`, as the Source select names it.
+    pub fn to(source: &PriceSource<'_>, symbol: String, quote: UnitId) -> Self {
+        Self {
+            source: source.link_key().to_string(),
+            symbol,
+            quote,
+        }
+    }
+
+    /// Whether it names Manual entry.
+    pub fn is_manual(&self) -> bool {
+        self.source == MANUAL_ENTRY_KEY
+    }
+
+    /// Whether it names `source`.
+    pub fn names(&self, source: &PriceSource<'_>) -> bool {
+        source.is_named_by(&self.source)
     }
 }
 
@@ -317,7 +337,7 @@ pub fn sample_units(now: Timestamp) -> Vec<UnitRow> {
             kind: UnitKind::Crypto,
             precision: Precision::of_kind(UnitKind::Crypto),
             link: PriceLink {
-                source_id: COINGECKO,
+                source: "coingecko".into(),
                 symbol: "bitcoin".to_string(),
                 quote: UnitId::SEED_AUD,
             },
@@ -407,7 +427,7 @@ mod tests {
                 UnitKind::Currency,
                 Precision::of_kind(UnitKind::Currency),
                 PriceLink {
-                    source_id: FRANKFURTER,
+                    source: "frankfurter".into(),
                     symbol: "EUR".into(),
                     quote: UnitId::SEED_AUD,
                 },
@@ -633,7 +653,7 @@ mod tests {
         assert_eq!(
             btc.link,
             PriceLink {
-                source_id: COINGECKO,
+                source: "coingecko".into(),
                 symbol: "bitcoin".into(),
                 quote: UnitId::SEED_AUD
             }
@@ -697,7 +717,7 @@ mod tests {
     fn a_dialog_added_unit_has_its_link_and_no_price() {
         let mut units = seed();
         let link = PriceLink {
-            source_id: COINGECKO,
+            source: "coingecko".into(),
             symbol: "ethereum".into(),
             quote: UnitId::SEED_AUD,
         };
@@ -720,7 +740,7 @@ mod tests {
         let mut units = seed();
         let prices = units[1].prices.clone();
         let link = PriceLink {
-            source_id: MANUAL_ENTRY,
+            source: "manual".into(),
             symbol: String::new(),
             quote: UnitId::SEED_AUD,
         };

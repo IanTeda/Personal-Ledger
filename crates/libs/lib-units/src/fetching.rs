@@ -348,7 +348,7 @@ impl PriceFetching {
 
     /// A key was stored or replaced for `source`: its Key missing and Key rejected failures, and
     /// its Units', clear, so the next check tries it again.
-    pub fn key_stored(&mut self, source: PriceSourceId) {
+    pub fn key_stored(&mut self, source: &PriceSource<'_>) {
         self.last.key_stored(source);
     }
 
@@ -375,7 +375,7 @@ impl PriceFetching {
             return;
         }
         let catalogue = ports.source_catalogue();
-        let Some(source) = catalogue.source(row.link.source_id) else {
+        let Some(source) = catalogue.linked(&row.link) else {
             return;
         };
         let (Some(endpoint), Some(history)) = (source.endpoint(), source.fine_history(grain))
@@ -400,6 +400,7 @@ impl PriceFetching {
         );
         let call = FineCall {
             key,
+            source: source.id,
             last,
             link: row.link.clone(),
             settings: SourceSettings::of(&source),

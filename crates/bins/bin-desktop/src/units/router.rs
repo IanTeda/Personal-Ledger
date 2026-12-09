@@ -60,6 +60,12 @@ impl UnitsRouter for PageRouter<'_, '_, UnitsPagePresenter> {
                 let form = PriceSourceFormPresenter::add(ports, keys);
                 self.open(testing(form, setup));
             }
+            Which::AddPriceSourceFor(unit) => {
+                let Some(form) = PriceSourceFormPresenter::add_for(ports, unit, keys) else {
+                    return false;
+                };
+                self.open(testing(form, setup));
+            }
             Which::EditPriceSource(id) => {
                 let Some(form) = PriceSourceFormPresenter::edit(ports, id, keys) else {
                     return false;

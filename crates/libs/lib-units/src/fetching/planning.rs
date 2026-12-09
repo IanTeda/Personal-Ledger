@@ -89,6 +89,9 @@ impl PriceFetching {
                     | Error::AlreadyFetching
                     | Error::KeysLocked
                     | Error::KeyNotSaved
+                    | Error::SourceNameTaken
+                    | Error::SourceNameBuiltIn
+                    | Error::SourceNameFixed
                     | Error::FutureWeek),
                 ) => {
                     debug_assert!(false, "A due round was refused with {error:?}");
@@ -115,7 +118,7 @@ impl PriceFetching {
         let units = ports.units().units();
         let mut rounds: Vec<(PriceSourceId, Vec<Wanted>)> = Vec::new();
         for unit in units_by_code(&units) {
-            let Some(source) = catalogue.source(unit.link.source_id) else {
+            let Some(source) = catalogue.linked(&unit.link) else {
                 continue;
             };
             if !self.due(unit, &source, base, today, now) {
@@ -211,7 +214,7 @@ impl PriceFetching {
             if !unit.is_active || unit.id == base || self.backfill.wanted(unit.id) {
                 continue;
             }
-            let Some(source) = catalogue.source(unit.link.source_id) else {
+            let Some(source) = catalogue.linked(&unit.link) else {
                 continue;
             };
             let Some(endpoint) = source.endpoint() else {
@@ -314,9 +317,9 @@ mod tests {
         Timestamp::at(Date::ymd(2026, 10, 21), TimeOfDay::hms(9, 0, 0))
     }
 
-    fn on(source: PriceSourceId, code: &str, symbol: &str) -> UnitRow {
+    fn on(source: impl crate::entity::LinkKeyOf, code: &str, symbol: &str) -> UnitRow {
         let mut unit = currency(code);
-        unit.link.source_id = source;
+        unit.link.source = source.link_key();
         unit.link.symbol = symbol.into();
         unit
     }
@@ -343,13 +346,15 @@ mod tests {
     }
 
     /// Adds a Custom source with `history`, returning its id.
+    /// A Custom source named `name`, returning the name a link names it by.
     fn custom_source(
         ledger: &LedgerPricesFixture,
+        name: &'static str,
         history: Option<crate::HistoryEndpoint>,
-    ) -> PriceSourceId {
+    ) -> &'static str {
         crate::add_custom_source(
             &mut ledger.ports().borrow_mut().price_sources.records,
-            "Rates".into(),
+            name.into(),
             crate::Endpoint {
                 address: "https://rates.example".to_string().into(),
                 request: "/{symbol}".to_string().into(),
@@ -360,8 +365,8 @@ mod tests {
                 history: history.map(crate::HistoryRef::from),
             },
             Updates::Daily,
-        )
-        .id
+        );
+        name
     }
 
     #[test]
@@ -410,6 +415,7 @@ mod tests {
         let mut ledger = ledger(Vec::new());
         let points = custom_source(
             &ledger,
+            "Points",
             Some(crate::HistoryEndpoint {
                 request: "/points/{symbol}?from={from_unix}&to={to_unix}"
                     .to_string()
@@ -422,6 +428,7 @@ mod tests {
         );
         let keyed = custom_source(
             &ledger,
+            "Keyed",
             Some(crate::HistoryEndpoint {
                 request: "/keyed/{symbol}?from={from}&to={to}".to_string().into(),
                 series_path: "/rates".to_string().into(),
@@ -480,7 +487,7 @@ mod tests {
     #[test]
     fn a_custom_source_with_no_history_request_never_backfills() {
         let ledger = ledger(Vec::new());
-        let plain = custom_source(&ledger, None);
+        let plain = custom_source(&ledger, "Plain", None);
         ledger
             .ports()
             .borrow_mut()
@@ -575,6 +582,21 @@ mod tests {
     }
 
     #[test]
+    fn a_unit_not_on_this_device_never_backfills_on_open() {
+        let ledger = ledger(vec![on("Gone broker", "EUR", "EUR")]);
+        ledger.opened("EUR", Date::ymd(2026, 9, 28));
+
+        assert_eq!(backfill(&ledger), 0);
+        assert_eq!(ledger.urls(), Vec::<String>::new());
+        assert!(
+            !ledger
+                .fetching()
+                .borrow()
+                .history_fetching(ledger.unit("EUR").id)
+        );
+    }
+
+    #[test]
     fn manual_entry_deactivated_base_and_manual_only_units_never_backfill_on_open() {
         let mut gone = currency("GBP");
         gone.is_active = false;
@@ -662,14 +684,15 @@ mod tests {
             Date::ymd(2026, 10, 21)
         }
 
-        fn unit(code: &str, kind: UnitKind, source_id: PriceSourceId, symbol: &str) -> UnitRow {
+        fn unit(code: &str, kind: UnitKind, source: PriceSourceId, symbol: &str) -> UnitRow {
+            use crate::entity::LinkKeyOf as _;
             UnitRow::new(
                 code.into(),
                 code.into(),
                 kind,
                 Precision::of_kind(kind),
                 PriceLink {
-                    source_id,
+                    source: source.link_key(),
                     symbol: symbol.into(),
                     quote: UnitId::SEED_AUD,
                 },
@@ -699,6 +722,16 @@ mod tests {
             fn run(&mut self) -> Vec<PriceSourceId> {
                 self.fetching.check(&self.ports, today(), now())
             }
+        }
+
+        #[test]
+        fn a_unit_not_on_this_device_is_never_planned_into_a_round() {
+            let mut eur = unit("EUR", UnitKind::Currency, FRANKFURTER, "EUR");
+            eur.link.source = "Gone broker".into();
+            let mut check = on(vec![eur]);
+
+            assert_eq!(check.run(), Vec::<PriceSourceId>::new());
+            assert_eq!(check.transport.urls(), Vec::<String>::new());
         }
 
         #[test]
@@ -843,7 +876,7 @@ mod tests {
                 .iter_mut()
                 .find(|unit| unit.id == UnitId::SEED_AUD)
                 .expect("aud");
-            base.link.source_id = FRANKFURTER;
+            base.link.source = "frankfurter".into();
             base.link.symbol = "AUD".into();
 
             assert!(check.run().is_empty());
