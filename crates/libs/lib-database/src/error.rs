@@ -158,8 +158,8 @@ pub enum Error {
 
     /// Configuration error
     ///
-    /// The configuration file couldn't be written: the API key secret a Client generated as a
-    /// Ledger saved its first API key (ADR-0043).
+    /// The configuration file couldn't be written: any `lib_config::Error` from writing the
+    /// device's file, Price Sources and their keys among it.
     #[error("Configuration error: {0}")]
     Config(#[from] lib_config::Error),
 

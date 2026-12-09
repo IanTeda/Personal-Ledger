@@ -258,6 +258,8 @@ Each module owns its repository ports, replacing the single store-wide repositor
 
 Ports are synchronous, and `sqlx` is async ([ADR-0046](../adr/0046-per-domain-adapters-hold-rows-in-memory-behind-one-shared-writer.md)). Each `lib-database` adapter holds its domain's rows in memory, loaded when the Client starts, and serves reads from there. A write changes memory at once and goes to one writer thread shared by every domain, which runs it in one database transaction. A failed write is reported on a channel the bin listens on, so it can reload, redraw and show an error Toast. `lib-database`'s `adapter/units.rs` and `writer.rs` are the worked example.
 
+A port over a file other processes can change keeps write-time guards. The Interactor decides each rule against its read; the adapter, and the store beneath it, refuse only a write the file can't take as it stands, re-reading it at the write, so a stale read can't save a write the file has since refused. `ConfAssistantsFile` and `ConfPriceSourcesFile` are the two cases.
+
 ### Writes and commits
 
 - **The bin ends each input.** A port write is one row (`upsert_unit`, `set_base_unit`), so a port can't tell where an Interactor call ends. Every adapter adds its writes to one pending batch on the writer, and the Desktop's `input.rs` `send` calls `commit()` exactly once after each Presenter `handle`, whether or not it wrote (an empty commit is a no-op), which sends the batch to the writer as one transaction ([#757](https://github.com/IanTeda/Personal-Ledger/issues/757), [#823](https://github.com/IanTeda/Personal-Ledger/issues/823)).

@@ -314,7 +314,7 @@ pub struct ApiKeyView {
     /// Its text is the typed key masked, one `•` per character; with nothing typed over a saved
     /// key, its placeholder says *Key saved · leave blank to keep it*.
     pub field: TextFieldView,
-    /// Off on a Ledger whose keys another device's API key secret saved: it takes no typing.
+    /// Off when a file above the user's sets the source (an Override): it takes no typing.
     pub enabled: bool,
     /// The eye welded to the box, while the key is writable here.
     pub eye: KeyEyeView,

@@ -30,8 +30,8 @@
 //! A built-in's identity is its fixed key, the header's slug (`coingecko`, `yahoo-finance`,
 //! `frankfurter`; Manual entry never has a section); a Custom source's is its `name`, trimmed and
 //! case-folded. A built-in's section holds `name`, `updates` and an optional `api_key`; a Custom
-//! source's adds its endpoint. The keys and their pairings are `price_sources`' columns and CHECKs,
-//! read here as refusals. A section is read strictly, as an Assistant's is: a key it doesn't know,
+//! source's adds its endpoint. The keys and their pairings are read here as refusals. A section is
+//! read strictly, as an Assistant's is: a key it doesn't know,
 //! a key given twice, a stray line or a missing key refuses the file's Price Sources, naming the
 //! line. `headers` is one value, its headers (`Name: value`) separated by a literal `\n`.
 
