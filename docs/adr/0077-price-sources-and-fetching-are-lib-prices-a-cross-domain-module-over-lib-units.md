@@ -28,3 +28,12 @@
 - Price Sources have no feature crate of their own; nothing but the two Clients and the adapter depends on `lib-prices`.
 - `lib-units`' Presenters (`units_page`, `units_pane`, `unit_prices`, `ledger_prices`) stop naming `PriceFetching` and read `UnitPricing` instead.
 - CLAUDE.md's workspace layout, `viper_dependencies.rs` and `deny.toml` change with the build.
+
+## Amendment (2026-12-10): what lib-units sees of pricing
+
+Decided in [CORE: what lib-units sees of Price Sources and fetching once lib-prices owns them](https://github.com/IanTeda/Personal-Ledger/issues/1860), after the first build of this split found Units Presenters needing more than `UnitPricing` gave them.
+
+- **The Price Sources table is a `lib-prices` Presenter, not part of the Units page.** Each Client hosts it beside the Units table, holding which table has focus and routing `Tab` between them, and each table's pane comes from its own Presenter: the Desktop until Units hands its sources to the Price Sources page, the TUI until its redesign. The Price Sources page reuses it. A source row's state, Fetch now on a source, Test a source, Add, Edit and Delete and saving a key never cross into `lib-units`.
+- **The Units page hands its Unit-side pricing actions to `lib-prices` through `UnitsRouter`**, as Bills hands Pay to `lib-bill-payments`: fetch this Unit, fetch every Unit, test this Unit's link, and add the source a Unit not on this device names. Each Client answers them over `lib-prices`.
+- **`UnitPricing` is one port, not a read port**: the sources on this device as `PricingSource`, a value type `lib-units` declares (the link key, name, Unit Kinds, Updates, grains, reach and attribution; `Updates`, `Grain` and `UnitKind` stay in `lib-units`); a Unit's fetch and backfill state, display-ready, their failure text rendered by `lib-prices`; Daily and Hourly Prices read and asked for; and whether it fetches at all. Every Units Presenter takes it, never optional: `lib-prices` answers it over a Ledger's `LedgerPrices`, and over the device's sources alone when the Client has no price feed, where it never fetches. `AddUnit` and `EditUnit` check a link's source against it; `lib-units` keeps only `PriceSourceGone`, and every Price Source error moves to `lib-prices`.
+- **`LedgerPrices`, the price-response input, moves to `lib-prices` whole.** The Presenters that stop naming `PriceFetching` and read `UnitPricing` are `units_page`, `units_pane`, `unit_prices` and `unit_form`; the Consequences line naming `ledger_prices` among them is superseded.
