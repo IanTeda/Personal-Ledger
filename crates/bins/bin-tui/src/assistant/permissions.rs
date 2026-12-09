@@ -57,14 +57,8 @@ struct Router<'a> {
 }
 
 impl Notify for Router<'_> {
-    /// The TUI's status line has no message slot, so a status reads as an Info Toast, as the AI
-    /// assistants Router's does; it keeps no History, so a change's label is dropped.
     fn notify(&mut self, notice: Notice) {
-        self.toasts.push(match notice {
-            Notice::Toast(kind, text) => (kind, text),
-            Notice::Status(text) => (ToastKind::Info, text),
-            Notice::Changed(_) => return,
-        });
+        self.toasts.extend(super::toast_of(notice));
     }
 }
 
@@ -78,6 +72,21 @@ impl PermissionsRouter for Router<'_> {
 impl DialogRouter<PermissionsOutcome> for Router<'_> {
     fn close(&mut self, outcome: Option<PermissionsOutcome>) {
         self.closed = Some(outcome);
+    }
+}
+
+/// A Router over `ports`, `dialog_keymap`'s keys and the host's Toasts, built for each call.
+fn router<'a>(
+    ports: &'a PermissionsPorts,
+    dialog_keymap: &Keymap<DialogCommand>,
+    toasts: &'a mut Vec<(ToastKind, String)>,
+) -> Router<'a> {
+    Router {
+        ports,
+        keys: DialogKeys::of(dialog_keymap),
+        toasts,
+        opened: None,
+        closed: None,
     }
 }
 
@@ -111,13 +120,7 @@ impl PermissionsHost {
         if !self.presenter.takes(&event) {
             return;
         }
-        let mut router = Router {
-            ports: &self.ports,
-            keys: DialogKeys::of(&self.dialog_keymap),
-            toasts: &mut self.toasts,
-            opened: None,
-            closed: None,
-        };
+        let mut router = router(&self.ports, &self.dialog_keymap, &mut self.toasts);
         self.presenter.handle(event, &mut router);
         if let Some(opened) = router.opened.take() {
             self.dialog = Some(opened);
@@ -169,17 +172,10 @@ impl PermissionsHost {
                 return;
             }
         };
-        let mut router = Router {
-            ports: &self.ports,
-            keys: DialogKeys::of(&self.dialog_keymap),
-            toasts: &mut self.toasts,
-            opened: None,
-            closed: None,
-        };
+        let mut router = router(&self.ports, &self.dialog_keymap, &mut self.toasts);
         dialog.handle(event, &mut router);
         match router.closed.take() {
             Some(outcome) => {
-                self.commit.commit();
                 self.send(PermissionsPageEvent::DialogClosed(outcome));
             }
             None => self.dialog = Some(dialog),

@@ -446,7 +446,7 @@ impl Shell {
         let permissions = ledger.ports.assistant_permissions();
         let wrote = lib_assistant::RecordUses { used, today }.run(&mut *permissions.borrow_mut());
         if wrote {
-            ledger.units.commit();
+            ledger.ports.commit().commit();
         }
     }
 
@@ -472,7 +472,7 @@ impl Shell {
                 &ledger.path,
                 &mut notices,
             );
-            ledger.units.commit();
+            ledger.ports.commit().commit();
             answer
         });
         self.land_notices(notices);
@@ -500,7 +500,7 @@ impl Shell {
                 .assistants
                 .borrow()
                 .permissions_ports(ledger.ports.assistant_permissions(), Some(ledger.name()));
-            PermissionsHost::new(ports, Rc::clone(&ledger.units.commit), &self.keybindings)
+            PermissionsHost::new(ports, ledger.ports.commit(), &self.keybindings)
         });
         *self.permissions.borrow_mut() = host;
     }
@@ -3584,6 +3584,11 @@ mod tests {
     /// A Shell on the Sample Ledger as `test.pldb`, whose Claude Code reads every served domain,
     /// on a device that knows only `names`.
     fn permissions_shell(names: &[&str]) -> Shell {
+        permissions_shell_counted(names).0
+    }
+
+    /// `permissions_shell` and the count of the Ledger's commits.
+    fn permissions_shell_counted(names: &[&str]) -> (Shell, Rc<Cell<usize>>) {
         use lib_assistant::fake::{FakeServer, FixedMint, InMemoryAssistantsFile, RecordingSwitch};
         crate::locale::init_for_tests();
         let file = Rc::new(InMemoryAssistantsFile::default());
@@ -3602,10 +3607,11 @@ mod tests {
             .with_writes(lib_mcp::write_channel().1, assistant_tools())
             .with_switch(Rc::new(RecordingSwitch::default()))
             .with_enabled(false);
-        let (stores, _) = Stores::fake(lib_database::FakeStores::sample(SAMPLE_DAY));
-        Shell::new(test_clock())
+        let (stores, commits) = Stores::fake(lib_database::FakeStores::sample(SAMPLE_DAY));
+        let shell = Shell::new(test_clock())
             .with_assistants(hosting, assistant_tools())
-            .with_open_ledger("test.pldb", stores)
+            .with_open_ledger("test.pldb", stores);
+        (shell, commits)
     }
 
     /// Settings › Permissions open with the page focused.
@@ -3696,6 +3702,18 @@ mod tests {
             "{:?}",
             toasts(&shell)
         );
+    }
+
+    #[test]
+    fn removing_a_permission_is_one_commit() {
+        let (mut shell, commits) = permissions_shell_counted(&["Claude Code"]);
+        on_permissions(&mut shell);
+        press(&mut shell, &[KeyCode::Char('x')]);
+        let before = commits.get();
+
+        press(&mut shell, &[KeyCode::Enter]);
+
+        assert_eq!(commits.get(), before + 1);
     }
 
     #[test]

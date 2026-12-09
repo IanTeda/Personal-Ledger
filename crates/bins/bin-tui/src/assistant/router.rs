@@ -51,15 +51,7 @@ impl DialogRouter<AssistantsOutcome> for Router<'_> {
 }
 
 impl Notify for Router<'_> {
-    /// The TUI's status line has no message slot, so a status reads as an Info Toast, as the Units
-    /// Router's does. The Shell's own `Notice::Status` sites report an Assistant's write outside
-    /// any page, to the status line.
     fn notify(&mut self, notice: Notice) {
-        self.toasts.push(match notice {
-            Notice::Toast(kind, text) => (kind, text),
-            Notice::Status(text) => (ToastKind::Info, text),
-            // The TUI keeps no History.
-            Notice::Changed(_) => return,
-        });
+        self.toasts.extend(super::toast_of(notice));
     }
 }

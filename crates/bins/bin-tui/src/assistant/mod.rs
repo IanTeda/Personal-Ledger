@@ -30,12 +30,22 @@ use lib_core::configuration::KeyBindingConfig;
 use lib_list_cursor::Step;
 use lib_mcp::AssistantHosting;
 use lib_shell::{DialogCommand, WindowSize};
-use lib_toast::ToastKind;
+use lib_toast::{Notice, ToastKind};
 use lib_viper::keymap::Keymap;
 use lib_viper::presenter::{PagePresenter as _, Presenter as _};
 use ratatui::{Frame, layout::Rect};
 
 pub use clipboard::{NoClipboard, ShellClipboard};
+
+/// The Toast a Notice reads as in the TUI, whose status line has no message slot: a status is an
+/// Info Toast, and a change's label goes nowhere since the TUI keeps no History.
+fn toast_of(notice: Notice) -> Option<(ToastKind, String)> {
+    Some(match notice {
+        Notice::Toast(kind, text) => (kind, text),
+        Notice::Status(text) => (ToastKind::Info, text),
+        Notice::Changed(_) => return None,
+    })
+}
 
 use crate::colours::Colours;
 use crate::keys::chord;
