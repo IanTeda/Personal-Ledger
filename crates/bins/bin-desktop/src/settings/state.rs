@@ -279,14 +279,16 @@ impl SettingsView {
         clippy::expect_used,
         reason = "SettingsPages::get and P::PAGE can't disagree, page_returns_the_page_for_every_settings_page checks each page, and only a caller on the Open Ledger asks for a This Ledger page"
     )]
-    pub fn page<P: SettingsPageView>(&self) -> Entity<ModulePage<P>> {
-        self.pages
+    pub fn page<P: SettingsPageView>(&self, cx: &App) -> Entity<ModulePage<P>> {
+        let view = self
+            .pages
             .get(P::PAGE)
             .expect("a This Ledger page is asked for only with a Ledger open")
-            .view()
-            .downcast::<ModulePage<P>>()
-            // The `AnyView` handed back isn't `Debug`, so `expect` needs it dropped.
-            .map_err(drop)
+            .view();
+        // A composite page (Units' two tables) hosts its `P` inside it.
+        std::iter::once(view)
+            .chain(self.pages.hosted(P::PAGE, cx))
+            .find_map(|view| view.downcast::<ModulePage<P>>().ok())
             .expect("`SettingsPages::get` hands back `P::PAGE`'s page, which hosts a `P`")
     }
 
@@ -850,35 +852,35 @@ mod tests {
 
     /// `page::<P>()`'s Entity, and `P::PAGE`, for the Presenter whose page draws `page`. The match
     /// is exhaustive, so a new page fails to compile here until it is covered.
-    fn typed(view: &SettingsView, page: SettingsPage) -> (EntityId, SettingsPage) {
-        fn found<P: SettingsPageView>(view: &SettingsView) -> (EntityId, SettingsPage) {
-            (view.page::<P>().entity_id(), P::PAGE)
+    fn typed(view: &SettingsView, page: SettingsPage, cx: &App) -> (EntityId, SettingsPage) {
+        fn found<P: SettingsPageView>(view: &SettingsView, cx: &App) -> (EntityId, SettingsPage) {
+            (view.page::<P>(cx).entity_id(), P::PAGE)
         }
         match page {
             SettingsPage::History => {
                 unreachable!("{page:?} is not built, so the test asks for no Entity of it")
             }
             SettingsPage::AiAssistants => {
-                found::<lib_assistant::presenter::AssistantsPagePresenter>(view)
+                found::<lib_assistant::presenter::AssistantsPagePresenter>(view, cx)
             }
-            SettingsPage::General => found::<GeneralPresenter>(view),
-            SettingsPage::Ledger => found::<LedgerPresenter>(view),
-            SettingsPage::Display => found::<DisplayPresenter>(view),
-            SettingsPage::Units => found::<UnitsPagePresenter>(view),
-            SettingsPage::Institutions => found::<InstitutionsPagePresenter>(view),
-            SettingsPage::Accounts => found::<AccountsPagePresenter>(view),
-            SettingsPage::Categories => found::<CategoriesPagePresenter>(view),
-            SettingsPage::Tags => found::<TagsPagePresenter>(view),
-            SettingsPage::Payees => found::<PayeesPagePresenter>(view),
-            SettingsPage::Documents => found::<DocumentTypesPagePresenter>(view),
-            SettingsPage::Inventory => found::<InventoryPagePresenter>(view),
+            SettingsPage::General => found::<GeneralPresenter>(view, cx),
+            SettingsPage::Ledger => found::<LedgerPresenter>(view, cx),
+            SettingsPage::Display => found::<DisplayPresenter>(view, cx),
+            SettingsPage::Units => found::<UnitsPagePresenter>(view, cx),
+            SettingsPage::Institutions => found::<InstitutionsPagePresenter>(view, cx),
+            SettingsPage::Accounts => found::<AccountsPagePresenter>(view, cx),
+            SettingsPage::Categories => found::<CategoriesPagePresenter>(view, cx),
+            SettingsPage::Tags => found::<TagsPagePresenter>(view, cx),
+            SettingsPage::Payees => found::<PayeesPagePresenter>(view, cx),
+            SettingsPage::Documents => found::<DocumentTypesPagePresenter>(view, cx),
+            SettingsPage::Inventory => found::<InventoryPagePresenter>(view, cx),
             SettingsPage::Permissions => {
-                found::<lib_assistant::presenter::PermissionsPagePresenter>(view)
+                found::<lib_assistant::presenter::PermissionsPagePresenter>(view, cx)
             }
-            SettingsPage::SyncServer => found::<SyncServerPresenter>(view),
-            SettingsPage::Backups => found::<BackupsPresenter>(view),
-            SettingsPage::Logs => found::<LogsPresenter>(view),
-            SettingsPage::About => found::<AboutPresenter>(view),
+            SettingsPage::SyncServer => found::<SyncServerPresenter>(view, cx),
+            SettingsPage::Backups => found::<BackupsPresenter>(view, cx),
+            SettingsPage::Logs => found::<LogsPresenter>(view, cx),
+            SettingsPage::About => found::<AboutPresenter>(view, cx),
         }
     }
 
@@ -933,21 +935,28 @@ mod tests {
             view.open_ledger(&announcer, &KeyBindingConfig::default(), setup, cx);
         });
 
-        view.read_with(cx, |view, _| {
+        view.read_with(cx, |view, cx| {
             for page in SettingsPage::ALL {
-                let (entity, named) = typed(view, page);
+                let (entity, named) = typed(view, page, cx);
                 assert_eq!(
                     named, page,
                     "the type drawing {page:?} names it as its page"
                 );
-                assert_eq!(
-                    entity,
-                    view.pages
-                        .get(page)
-                        .expect("every page is built with a Ledger open")
-                        .view()
-                        .entity_id(),
-                    "page::<T>() for {page:?} is the page Settings shows"
+                let shown = view
+                    .pages
+                    .get(page)
+                    .expect("every page is built with a Ledger open")
+                    .view()
+                    .entity_id();
+                let hosted: Vec<_> = view
+                    .pages
+                    .hosted(page, cx)
+                    .iter()
+                    .map(AnyView::entity_id)
+                    .collect();
+                assert!(
+                    entity == shown || hosted.contains(&entity),
+                    "page::<T>() for {page:?} is the page Settings shows, or one it hosts"
                 );
             }
         });

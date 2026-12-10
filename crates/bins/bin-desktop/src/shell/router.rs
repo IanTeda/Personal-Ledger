@@ -70,12 +70,13 @@ pub use snapshots::{
     BillRowSnapshot, BillsSnapshot, BudgetRowSnapshot, BudgetsSnapshot, ChipSnapshot,
     DashboardBillSnapshot, DisplayDatesSnapshot, DocumentsSnapshot, HelpGroup, ImportRowSnapshot,
     ImportSnapshot, PageKeysSnapshot, PageSnapshot, PaletteDrawnSnapshot, PaletteSnapshot,
-    SettingsAccountsSnapshot, SettingsAssistantsSnapshot, SettingsBackupsSnapshot,
-    SettingsCategoriesSnapshot, SettingsDisplaySnapshot, SettingsDocumentTypesSnapshot,
-    SettingsGeneralSnapshot, SettingsInstitutionsSnapshot, SettingsInventorySnapshot,
-    SettingsLedgerSnapshot, SettingsLogsSnapshot, SettingsPayeesSnapshot,
-    SettingsPermissionsSnapshot, SettingsSnapshot, SettingsTagsSnapshot, SettingsUnitsSnapshot,
-    StatusSnapshot, ToastSnapshot, ToastsSnapshot, TransactionsSnapshot, UnitPricesSnapshot,
+    PriceSourcesFocused, SettingsAccountsSnapshot, SettingsAssistantsSnapshot,
+    SettingsBackupsSnapshot, SettingsCategoriesSnapshot, SettingsDisplaySnapshot,
+    SettingsDocumentTypesSnapshot, SettingsGeneralSnapshot, SettingsInstitutionsSnapshot,
+    SettingsInventorySnapshot, SettingsLedgerSnapshot, SettingsLogsSnapshot,
+    SettingsPayeesSnapshot, SettingsPermissionsSnapshot, SettingsPriceSourcesSnapshot,
+    SettingsSnapshot, SettingsTagsSnapshot, SettingsUnitsSnapshot, StatusSnapshot, ToastSnapshot,
+    ToastsSnapshot, TransactionsSnapshot, UnitPricesSnapshot,
 };
 pub use write_failures::WRITE_FAILURE_POLL;
 

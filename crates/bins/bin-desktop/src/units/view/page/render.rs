@@ -1,10 +1,15 @@
-//! Draws the Units page (`docs/ux/desktop-mockups/16-settings/README.md`'s 16g) from its view
-//! model: a UNITS title with a square **+** over ◆ (the base unit) · CODE · NAME · TYPE · PRICE
-//! SOURCE, the `◆ base unit` legend, then PRICE SOURCES with its own **+** over NAME · SOURCE ·
-//! LAST UPDATED, then PRICE HISTORY below X-Large, where the docked pane holds it (`history.rs`).
+//! Draws the Units page's two tables (`docs/ux/desktop-mockups/16-settings/README.md`'s 16g), each
+//! from its own Presenter's view model: a UNITS title with a square **+** over ◆ (the base unit) ·
+//! CODE · NAME · TYPE · PRICE SOURCE and the `◆ base unit` legend ([`page`]), then PRICE SOURCES
+//! with its own **+** over NAME · SOURCE · LAST UPDATED ([`sources`]). [`UnitsView`] stacks them,
+//! with PRICE HISTORY below X-Large, where the docked pane holds it (`history.rs`).
 //!
 //! Rows carry no buttons: a click selects, a double-click edits and a right-click opens the row's
-//! menu at the pointer. Every click is an event to the Presenter, sent through [`PageClicks`].
+//! menu at the pointer. Every click is an event to its table's Presenter, sent through
+//! [`PageClicks`]. The selection is inverted while its table has focus, and only tinted while the
+//! other table has it (#1869).
+//!
+//! [`UnitsView`]: super::UnitsView
 
 use gpui::{
     AnyElement, App, BoxShadow, ClickEvent, MouseButton, MouseDownEvent, Pixels, Point,
@@ -12,12 +17,13 @@ use gpui::{
 };
 use lib_toast::ToastKind;
 use lib_units::presenter::{
-    MenuEntry, NOT_FETCHED_GLYPH, RowMenu, SourceColumns, SourceKind, SourceLine, UnitColumns,
-    UnitLine, UnitsPageEvent, UnitsPageViewModel, UnitsRow,
+    MenuAction, MenuEntry, NOT_FETCHED_GLYPH, PriceSourcesTableEvent, PriceSourcesTableViewModel,
+    SourceColumns, SourceKind, SourceLine, UnitColumns, UnitLine, UnitsPageEvent,
+    UnitsPageViewModel, UnitsRow,
 };
 
-use crate::shell::view::window_size::WindowSize;
-use crate::units::UnitsPage;
+use crate::shell::view::page_clicks::PresenterPage;
+use crate::units::{PriceSourcesPage, UnitsPage};
 use crate::{settings::SettingsPage, shell::view::page_clicks::PageClicks, theme::color};
 
 /// The context menu's width (`width:190px`).
@@ -38,25 +44,20 @@ const LAST_WIDTH: Pixels = px(130.0);
 const PRICE_SOURCE_NAME_WIDTH: Pixels = px(130.0);
 const PRICE_SOURCE_LAST_UPDATED_WIDTH: Pixels = px(130.0);
 
-/// The tables, and the row menu where the pointer opened it.
+/// The Units table under its title and over its legend, and the row menu where the pointer
+/// opened it; the selection inverted while the table has `focused`.
 pub(super) fn page(
     view: &UnitsPageViewModel,
     clicks: &PageClicks<UnitsPage>,
     menu_at: Point<Pixels>,
-    window_size: WindowSize,
+    focused: bool,
     cx: &App,
 ) -> AnyElement {
     let UnitsPageViewModel {
         unit_columns,
         units,
-        price_sources_heading,
-        source_columns,
-        price_sources,
-        sources_refused,
         base_legend,
         menu,
-        docked,
-        history,
         ..
     } = view;
     div()
@@ -68,36 +69,65 @@ pub(super) fn page(
             clicks.send(UnitsPageEvent::NewUnit),
             cx,
         ))
-        .child(units_table(unit_columns, units, clicks, cx))
+        .child(units_table(unit_columns, units, clicks, focused, cx))
         .child(legend(base_legend.clone(), cx))
-        .child(
-            div()
-                .mt(px(32.0))
-                .flex()
-                .flex_col()
-                .child(table_title(
-                    lib_locale::format::upper(price_sources_heading),
-                    "settings-add-price-source",
-                    clicks.send(UnitsPageEvent::NewPriceSource),
-                    cx,
-                ))
-                .child(sources_table(source_columns, price_sources, clicks, cx))
-                // A configuration file whose sources weren't read, with its path and fix.
-                .children(
-                    sources_refused
-                        .iter()
-                        .enumerate()
-                        .map(|(index, line)| refused_file(line, index, cx)),
-                ),
-        )
-        // X-Large draws PRICE HISTORY in the docked pane instead.
+        .children(menu.clone().map(|menu| {
+            row_menu(
+                menu.entries,
+                menu_at,
+                clicks,
+                UnitsPageEvent::Menu,
+                UnitsPageEvent::CloseMenu,
+                cx,
+            )
+        }))
+        .into_any_element()
+}
+
+/// The Price Sources table under its title, any configuration file whose sources weren't read, and
+/// the row menu where the pointer opened it; the selection inverted while the table has `focused`.
+pub(super) fn sources(
+    view: &PriceSourcesTableViewModel,
+    clicks: &PageClicks<PriceSourcesPage>,
+    menu_at: Point<Pixels>,
+    focused: bool,
+    cx: &App,
+) -> AnyElement {
+    let PriceSourcesTableViewModel {
+        heading,
+        columns,
+        sources,
+        sources_refused,
+        menu,
+        ..
+    } = view;
+    div()
+        .flex()
+        .flex_col()
+        .child(table_title(
+            lib_locale::format::upper(heading),
+            "settings-add-price-source",
+            clicks.send(PriceSourcesTableEvent::New),
+            cx,
+        ))
+        .child(sources_table(columns, sources, clicks, focused, cx))
+        // A configuration file whose sources weren't read, with its path and fix.
         .children(
-            history
-                .as_ref()
-                .filter(|_| !docked)
-                .map(|history| super::history::section(history, window_size, cx)),
+            sources_refused
+                .iter()
+                .enumerate()
+                .map(|(index, line)| refused_file(line, index, cx)),
         )
-        .children(menu.clone().map(|menu| row_menu(menu, menu_at, clicks, cx)))
+        .children(menu.clone().map(|menu| {
+            row_menu(
+                menu.entries,
+                menu_at,
+                clicks,
+                PriceSourcesTableEvent::Menu,
+                PriceSourcesTableEvent::CloseMenu,
+                cx,
+            )
+        }))
         .into_any_element()
 }
 
@@ -199,20 +229,53 @@ fn table_frame(selector: &'static str, cx: &App) -> gpui::Div {
         .border_color(color::border(cx))
 }
 
+/// A row's three clicks: a double-click activates it, a single click selects it and a
+/// right-click opens its menu.
+struct RowClicks<E> {
+    activate: E,
+    select: E,
+    open_menu: E,
+}
+
+/// How a selected row is drawn: inverted while its table has focus, tinted while the other has.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Selection {
+    None,
+    Focused,
+    Unfocused,
+}
+
+impl Selection {
+    fn of(selected: bool, focused: bool) -> Self {
+        match (selected, focused) {
+            (false, _) => Self::None,
+            (true, true) => Self::Focused,
+            (true, false) => Self::Unfocused,
+        }
+    }
+
+    fn inverted(self) -> bool {
+        self == Self::Focused
+    }
+}
+
 /// A row's frame: `padding:12px 16px`, a hairline under every row but the last, the selection
-/// treatment when `inverted`, and its clicks: a double-click activates `row`, a single click
-/// selects it and a right-click opens its menu.
-fn row_frame(
+/// treatment, and its `row` clicks.
+fn row_frame<P, E>(
     id: SharedString,
     last: bool,
-    inverted: bool,
-    row: UnitsRow,
-    clicks: &PageClicks<UnitsPage>,
+    selection: Selection,
+    row: RowClicks<E>,
+    clicks: &PageClicks<P>,
     cx: &App,
-) -> gpui::Stateful<gpui::Div> {
-    let activate = clicks.row(UnitsPageEvent::Activate(row));
-    let select = clicks.row(UnitsPageEvent::Select(row));
-    let open_menu = clicks.menu(UnitsPageEvent::OpenMenu(row));
+) -> gpui::Stateful<gpui::Div>
+where
+    P: PresenterPage<E>,
+    E: Clone + 'static,
+{
+    let activate = clicks.row(row.activate);
+    let select = clicks.row(row.select);
+    let open_menu = clicks.menu(row.open_menu);
     div()
         .debug_selector({
             let id = id.clone();
@@ -227,9 +290,12 @@ fn row_frame(
         .when(!last, |this| {
             this.border_b(px(1.0)).border_color(color::hairline(cx))
         })
-        .when(inverted, |this| {
+        .when(selection.inverted(), |this| {
             this.bg(color::foreground(cx))
                 .text_color(color::selection_text(cx))
+        })
+        .when(selection == Selection::Unfocused, |this| {
+            this.bg(color::hover(cx))
         })
         .on_click(move |event: &ClickEvent, window, cx| {
             if event.click_count() >= 2 {
@@ -251,6 +317,7 @@ fn units_table(
     columns: &UnitColumns,
     units: &[UnitLine],
     clicks: &PageClicks<UnitsPage>,
+    focused: bool,
     cx: &App,
 ) -> impl IntoElement {
     let last = units.len().saturating_sub(1);
@@ -268,7 +335,7 @@ fn units_table(
             units
                 .iter()
                 .enumerate()
-                .map(|(index, unit)| unit_row(unit, index, index == last, clicks, cx)),
+                .map(|(index, unit)| unit_row(unit, index, index == last, clicks, focused, cx)),
         )
 }
 
@@ -277,9 +344,11 @@ fn unit_row(
     index: usize,
     last: bool,
     clicks: &PageClicks<UnitsPage>,
+    focused: bool,
     cx: &App,
 ) -> impl IntoElement {
-    let inverted = unit.selected;
+    let selection = Selection::of(unit.selected, focused);
+    let inverted = selection.inverted();
     let muted = if inverted {
         color::selection_muted(cx)
     } else {
@@ -290,8 +359,12 @@ fn unit_row(
     row_frame(
         SharedString::from(format!("unit-row-{index}")),
         last,
-        inverted,
-        row,
+        selection,
+        RowClicks {
+            activate: UnitsPageEvent::Activate(row),
+            select: UnitsPageEvent::Select(row),
+            open_menu: UnitsPageEvent::OpenMenu(row),
+        },
         clicks,
         cx,
     )
@@ -384,7 +457,8 @@ fn unit_row(
 fn sources_table(
     columns: &SourceColumns,
     sources: &[SourceLine],
-    clicks: &PageClicks<UnitsPage>,
+    clicks: &PageClicks<PriceSourcesPage>,
+    focused: bool,
     cx: &App,
 ) -> impl IntoElement {
     let last = sources.len().saturating_sub(1);
@@ -402,10 +476,9 @@ fn sources_table(
                 )),
         )
         .children(
-            sources
-                .iter()
-                .enumerate()
-                .map(|(index, source)| source_row(source, index, index == last, clicks, cx)),
+            sources.iter().enumerate().map(|(index, source)| {
+                source_row(source, index, index == last, clicks, focused, cx)
+            }),
         )
 }
 
@@ -416,10 +489,12 @@ fn source_row(
     source: &SourceLine,
     index: usize,
     last: bool,
-    clicks: &PageClicks<UnitsPage>,
+    clicks: &PageClicks<PriceSourcesPage>,
+    focused: bool,
     cx: &App,
 ) -> impl IntoElement {
-    let inverted = source.selected;
+    let selection = Selection::of(source.selected, focused);
+    let inverted = selection.inverted();
     let muted = if inverted {
         color::selection_muted(cx)
     } else {
@@ -450,12 +525,15 @@ fn source_row(
             })
             .child(source.last_updated.clone())
     };
-    let row = UnitsRow::Source(source.id);
     row_frame(
         SharedString::from(format!("price-source-row-{index}")),
         last,
-        inverted,
-        row,
+        selection,
+        RowClicks {
+            activate: PriceSourcesTableEvent::Activate(source.id),
+            select: PriceSourcesTableEvent::Select(source.id),
+            open_menu: PriceSourcesTableEvent::OpenMenu(source.id),
+        },
         clicks,
         cx,
     )
@@ -490,20 +568,26 @@ fn source_row(
 
 /// The row's context menu at the pointer: `190px`, `border:2px solid`, the dialog shadow, the
 /// destructive entry last in red below a 1px rule. A press anywhere outside it closes it.
-fn row_menu(
-    menu: RowMenu,
+fn row_menu<P, E>(
+    entries: Vec<MenuEntry>,
     at: Point<Pixels>,
-    clicks: &PageClicks<UnitsPage>,
+    clicks: &PageClicks<P>,
+    entry: fn(MenuAction) -> E,
+    close: E,
     cx: &App,
-) -> AnyElement {
+) -> AnyElement
+where
+    P: PresenterPage<E>,
+    E: Clone + 'static,
+{
     let hover = color::hover(cx);
-    let items = menu.entries.into_iter().map(
+    let items = entries.into_iter().map(
         |MenuEntry {
              action,
              label,
              destructive,
          }| {
-            let on_click = clicks.send(UnitsPageEvent::Menu(action));
+            let on_click = clicks.send(entry(action));
             let id = SharedString::from(format!("settings-units-menu-{}", action.slug()));
             let item = div()
                 .debug_selector({
@@ -535,7 +619,7 @@ fn row_menu(
             }
         },
     );
-    let dismiss = clicks.send(UnitsPageEvent::CloseMenu);
+    let dismiss = clicks.send(close);
     gpui::deferred(
         gpui::anchored().position(at).snap_to_window().child(
             div()

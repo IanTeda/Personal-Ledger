@@ -1,8 +1,10 @@
-//! The Units Settings page: the Units table above the Price Sources table, one row selected
-//! across both, the row menu, and where a confirmed Dialog's outcome lands (a Toast, or ACTIVITY
-//! while the detail pane is docked).
+//! The Units Settings page's Units table: its selection, the row menu, and where a confirmed
+//! Dialog's outcome lands (a Toast, or ACTIVITY while the detail pane is docked). The Price
+//! Sources table beside it is its own Presenter (`price_sources_table.rs`), and a Unit's pricing
+//! actions (fetch, test, add or open its source) leave the page through [`UnitsRouter`], which
+//! each Client answers (ADR-0077's amendment "what lib-units sees of pricing").
 
-use lib_core::{Clock, PriceSourceId, Timestamp, UnitId};
+use lib_core::{Clock, Timestamp, UnitId};
 use lib_list_cursor::{Step, resolve, step_id};
 use lib_locale::Label as _;
 use lib_locale::format::{ago, format_time_minutes};
@@ -13,48 +15,34 @@ use lib_viper::keymap::{
 use lib_viper::presenter::{PagePresenter, Presenter};
 use lib_viper::view::{Hint, count};
 
-use super::fetch_text::{failure_name, retry_text, round_failed_toast, wait_begun_toast};
+use super::fetch_text::{failure_name, retry_text};
 use super::price_history::{HistoryInput, PriceHistory, price_history};
-use super::price_source_test::PriceSourceTest;
+use super::price_sources_table::SourceKind;
 use super::unit_prices::{UnitPricesEvent, UnitPricesPresenter, UnitPricesViewModel};
-use super::units_pane::{DetailPane, PaneInput, amount, detail_pane};
+use super::units_pane::{DetailPane, PaneInput, amount, unit_pane};
 use super::{UnitChange, UnitsOutcome, joined};
-use crate::fetching::{FetchFailure, PriceFetching, SharedFetching};
-use crate::interactor::{FetchAll, FetchNow, FetchSource, ReactivateUnit};
+use crate::fetching::{PriceFetching, SharedFetching};
+use crate::interactor::ReactivateUnit;
 use crate::keymap::{FETCH_NOW, NEXT_TABLE, OPEN, SET_PRICE, TEST_SOURCE, unit_prices_keymap};
-use crate::protocols::{
-    RefusedSourceFile, SharedPorts, SharedPriceSources, SourceFileRefusal, UnitsDialog, UnitsRouter,
-};
-use crate::{Error, PriceSource, SourceOrigin, UnitRow, last_fetched, msg, units_by_code};
+use crate::protocols::{SharedPorts, SharedPriceSources, UnitsDialog, UnitsRouter};
+use crate::{PriceSource, UnitRow, msg, units_by_code};
 
-/// A row of either table. One is selected at a time, the Units drawn above the Price Sources.
+/// A row of the Units table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UnitsRow {
     Unit(UnitId),
-    Source(PriceSourceId),
 }
 
-/// What a listed Price Source is, which decides the actions its row offers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SourceKind {
-    /// Neither edited nor deleted: it is the fallback every Unit can sit on.
-    ManualEntry,
-    /// Renamed and retimed, never deleted.
-    BuiltIn,
-    Custom,
-}
-
-impl SourceKind {
-    pub(super) fn of(source: &PriceSource<'_>) -> Self {
-        match source.origin {
-            SourceOrigin::ManualEntry => Self::ManualEntry,
-            SourceOrigin::BuiltIn(_) => Self::BuiltIn,
-            SourceOrigin::Custom(_) => Self::Custom,
+impl UnitsRow {
+    fn unit(self) -> UnitId {
+        match self {
+            Self::Unit(id) => id,
         }
     }
 }
 
-/// An action a row offers, in its menu and through its keys.
+/// An action a row offers, in its menu and through its keys: a Unit's on the Units table, a Price
+/// Source's on the Price Sources table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuAction {
     /// Opens the Unit prices view.
@@ -71,41 +59,43 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    /// A row's actions in menu order, the destructive one last. Every Unit offers its prices
-    /// first. A Unit on Manual entry offers Set price, since nothing else prices it; a deactivated
-    /// Unit offers Reactivate, since it is hidden from the pickers until then. The Manual entry
-    /// row offers nothing and a built-in no Delete. With `fetching`, an active Unit and a Price
-    /// Source that fetches offer Fetch price now, ahead of Delete (or Test, on a source).
-    pub(super) fn for_row(row: Row<'_>, fetching: bool) -> Vec<Self> {
-        match row {
-            Row::Unit(unit, linked) => {
-                let manual = unit.link.is_manual();
-                let mut actions = vec![Self::Prices, Self::EditUnit];
-                if manual {
-                    actions.push(Self::SetPrice);
-                }
-                if !unit.is_active {
-                    actions.push(Self::ReactivateUnit);
-                } else if fetching && !manual && linked {
-                    actions.push(Self::FetchNow);
-                }
-                actions.push(Self::DeleteUnit);
-                actions
-            }
-            Row::Source(_, SourceKind::Custom) => {
-                let mut actions = Vec::new();
-                actions.extend(fetching.then_some(Self::FetchNow));
-                actions.extend([Self::TestSource, Self::EditSource, Self::DeleteSource]);
-                actions
-            }
-            Row::Source(_, SourceKind::BuiltIn) => {
-                let mut actions = Vec::new();
+    /// A Unit's actions in menu order, the destructive one last, `linked` while this device has
+    /// the source its link names. Every Unit offers its prices first. A Unit on Manual entry
+    /// offers Set price, since nothing else prices it; a deactivated Unit offers Reactivate, since
+    /// it is hidden from the pickers until then. With `fetching`, an active Unit whose source this
+    /// device has offers Fetch price now, ahead of Delete.
+    pub(super) fn for_unit(unit: &UnitRow, linked: bool, fetching: bool) -> Vec<Self> {
+        let manual = unit.link.is_manual();
+        let mut actions = vec![Self::Prices, Self::EditUnit];
+        if manual {
+            actions.push(Self::SetPrice);
+        }
+        if !unit.is_active {
+            actions.push(Self::ReactivateUnit);
+        } else if fetching && !manual && linked {
+            actions.push(Self::FetchNow);
+        }
+        actions.push(Self::DeleteUnit);
+        actions
+    }
+
+    /// A Price Source's actions in menu order: with `fetching`, Fetch price now on a source that
+    /// fetches, then Test and Edit, and Delete on a Custom source only. Manual entry offers none:
+    /// it is the fallback every Unit can sit on.
+    pub(super) fn for_source(kind: SourceKind, fetching: bool) -> Vec<Self> {
+        let mut actions = Vec::new();
+        match kind {
+            SourceKind::ManualEntry => {}
+            SourceKind::BuiltIn => {
                 actions.extend(fetching.then_some(Self::FetchNow));
                 actions.extend([Self::TestSource, Self::EditSource]);
-                actions
             }
-            Row::Source(_, SourceKind::ManualEntry) => Vec::new(),
+            SourceKind::Custom => {
+                actions.extend(fetching.then_some(Self::FetchNow));
+                actions.extend([Self::TestSource, Self::EditSource, Self::DeleteSource]);
+            }
         }
+        actions
     }
 
     fn label(self) -> String {
@@ -152,7 +142,7 @@ impl MenuAction {
         }
     }
 
-    fn entry(self) -> MenuEntry {
+    pub(super) fn entry(self) -> MenuEntry {
         MenuEntry {
             action: self,
             label: self.label(),
@@ -161,39 +151,34 @@ impl MenuAction {
     }
 }
 
-/// A row as the rules about its actions see it.
-#[derive(Debug, Clone, Copy)]
-pub(super) enum Row<'a> {
-    /// A Unit, and whether this device has the source its link names.
-    Unit(&'a UnitRow, bool),
-    Source(PriceSourceId, SourceKind),
-}
-
 /// What the page is told.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UnitsPageEvent {
-    /// `j`/`k`, `g g`, `G`, `Ctrl-d`/`Ctrl-u`: both tables walked as one list.
+    /// `j`/`k`, `g g`, `G`, `Ctrl-d`/`Ctrl-u`: the Units table, stopping at its edges.
     Move(Step),
-    /// `Tab`: the other table's last-selected row, or its first.
+    /// `Tab`: the Price Sources table, which is the Client's to focus, so the page declines it.
     NextTable,
     /// A click on a row.
     Select(UnitsRow),
     /// A double-click on a row: selects it and opens its Edit Dialog.
     Activate(UnitsRow),
-    /// The **+** beside either table, whatever is selected.
+    /// The **+** beside the Units table, whatever is selected.
     NewUnit,
+    /// The detail pane's Add price source on a Unit on Manual entry.
     NewPriceSource,
-    /// The detail pane's Add price source… on a Unit whose link names a source this device lacks:
-    /// the Add Dialog with that name filled in, over the page.
+    /// The detail pane's Add price source… on a Unit whose link names a source this device lacks,
+    /// handed to the Client through [`UnitsRouter::add_linked_source`].
     AddLinkedSource(UnitId),
     /// A detail pane button: `action` on `row`, as its menu entry runs it.
     Action(MenuAction, UnitsRow),
-    /// New, Edit, Delete, Reactivate and Test act on the selected row's table; Edit, Delete and
-    /// Reactivate on the Unit the palette named instead, when it named one, which they select.
+    /// New, Edit, Delete and Reactivate act on the selected Unit; Edit, Delete and Reactivate on
+    /// the Unit the palette named instead, when it named one, which they select.
     New,
     Edit(Option<UnitId>),
     Delete(Option<UnitId>),
     Reactivate(Option<UnitId>),
+    /// `t`: a test of the selected Unit's link (none on Manual entry), through
+    /// [`UnitsRouter::test_link`].
     Test,
     /// `B`: the Set base unit Dialog, with the Unit the palette named chosen, else the base Unit.
     SetBase(Option<UnitId>),
@@ -201,13 +186,16 @@ pub enum UnitsPageEvent {
     /// Manual entry; on a Unit not on this device, Add price source… for its link's name.
     SetPrice(Option<UnitId>),
     /// `f`: fetch the selected Unit's price now (or the palette's named one, selected), when its
-    /// source fetches and it is active, or on a Price Source row every Unit that source values.
+    /// source fetches and it is active, through [`UnitsRouter::fetch_unit`].
     FetchNow(Option<UnitId>),
-    /// The palette's `units fetch-all`: every fetching source's Units, one round per source.
+    /// The palette's `units fetch-all`, through [`UnitsRouter::fetch_all`].
     FetchAll,
-    /// `enter`: the selected Unit's prices view, or the selected Price Source's Edit Dialog.
+    /// `o` or the pane's Open source: the selected Unit's source (the named one's, selected),
+    /// when this device has it, through [`UnitsRouter::open_source`].
+    OpenSource(Option<UnitId>),
+    /// `enter`: the selected Unit's prices view.
     Open,
-    /// A right-click on a row. A row with no actions opens no menu.
+    /// A right-click on a row.
     OpenMenu(UnitsRow),
     CloseMenu,
     /// An entry of the open menu.
@@ -220,6 +208,22 @@ pub enum UnitsPageEvent {
     Prices(UnitPricesEvent),
 }
 
+impl UnitsPageEvent {
+    /// The Unit the palette named, when the event names one.
+    pub fn named(&self) -> Option<UnitId> {
+        match self {
+            Self::Edit(named)
+            | Self::Delete(named)
+            | Self::Reactivate(named)
+            | Self::SetBase(named)
+            | Self::SetPrice(named)
+            | Self::FetchNow(named)
+            | Self::OpenSource(named) => *named,
+            _ => None,
+        }
+    }
+}
+
 /// The page as drawn. Not `Eq`: the prices view's chart is drawn from plain numbers.
 #[derive(Debug, Clone, PartialEq)]
 pub struct UnitsPageViewModel {
@@ -227,29 +231,22 @@ pub struct UnitsPageViewModel {
     pub scope: String,
     pub unit_columns: UnitColumns,
     pub units: Vec<UnitLine>,
-    pub price_sources_heading: String,
-    pub source_columns: SourceColumns,
-    pub price_sources: Vec<SourceLine>,
-    /// One line per configuration file whose Price Sources weren't read, naming it and its fix,
-    /// drawn under the Price Sources table; its sources are missing until it is fixed.
-    pub sources_refused: Vec<String>,
     /// The legend under the Units table for the ◆ that marks the base Unit.
     pub base_legend: String,
-    /// The status-line legend for the selected row's table, as `(chord, action)`.
+    /// The status-line legend, as `(chord, action)`.
     pub hints: Vec<Hint>,
     /// What the selected row offers, for the detail pane's buttons.
     pub selected_actions: Vec<MenuEntry>,
     pub menu: Option<RowMenu>,
     pub docked: bool,
-    /// This session's outcomes, newest first, while docked.
+    /// This session's Unit outcomes, newest first, while docked.
     pub activity: Vec<ActivityLine>,
     /// The detail pane, while docked.
     pub pane: Option<DetailPane>,
     pub open_dialog: Option<UnitsDialog>,
     /// The Unit prices view, while it shows in place of the tables and the detail pane.
     pub prices: Option<UnitPricesViewModel>,
-    /// PRICE HISTORY: the selected Unit's, or while a Price Source row is selected the last Unit
-    /// selected; `None` with no Units.
+    /// PRICE HISTORY: the selected Unit's; `None` with no Units.
     pub history: Option<PriceHistory>,
 }
 
@@ -261,13 +258,6 @@ pub struct UnitColumns {
     pub price_source: String,
     pub last: String,
     pub flags: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SourceColumns {
-    pub name: String,
-    pub source: String,
-    pub last_updated: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -305,26 +295,6 @@ pub struct UnitLine {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SourceLine {
-    pub id: PriceSourceId,
-    pub kind: SourceKind,
-    pub name: String,
-    /// The address it fetches from, or — for Manual entry.
-    pub address: String,
-    /// How long ago it last fetched, `Not fetched yet`, or — for Manual entry; while its last
-    /// round failed, the round's reason (`Offline`).
-    pub last_updated: String,
-    /// Whether its last round failed, which draws LAST UPDATED in the warning colour.
-    pub failed: bool,
-    /// Whether it fetches but has not yet, which draws a muted ✗ before LAST UPDATED.
-    pub not_fetched: bool,
-    /// `set by /etc/personal-ledger/personal-ledger.conf` for an Override, a source a file above
-    /// the user's sets, whose Edit and Delete are refused.
-    pub overridden: Option<String>,
-    pub selected: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MenuEntry {
     pub action: MenuAction,
     pub label: String,
@@ -345,6 +315,29 @@ pub struct ActivityLine {
     pub text: String,
 }
 
+/// An outcome landed on a table: into its ACTIVITY, newest first, while its detail pane is docked
+/// and so already in view beside the row, else as a Toast (DESKTOP-125).
+pub(super) fn land<N: lib_toast::Notify + ?Sized>(
+    activity: &mut Vec<ActivityLine>,
+    docked: bool,
+    clock: &Clock,
+    outcome: &UnitsOutcome,
+    notify: &mut N,
+) {
+    if docked {
+        let time = format_time_minutes(clock.local_time(clock.now()).time());
+        activity.insert(
+            0,
+            ActivityLine {
+                time,
+                text: outcome.activity(),
+            },
+        );
+    } else if let Some(text) = outcome.toast() {
+        notify.notify(Notice::Toast(ToastKind::Success, text));
+    }
+}
+
 pub struct UnitsPagePresenter {
     ports: SharedPorts,
     /// The device's Price Sources, held beside the Ledger's ports.
@@ -353,9 +346,6 @@ pub struct UnitsPagePresenter {
     keymap: Keymap<UnitsPageEvent>,
     /// It may name a row that is gone, so it is read through [`Self::selection`].
     selected: Option<UnitsRow>,
-    /// Each table's last-selected row, which `Tab` returns to. Either may be gone.
-    last_unit: Option<UnitId>,
-    last_source: Option<PriceSourceId>,
     menu: Option<UnitsRow>,
     docked: bool,
     activity: Vec<ActivityLine>,
@@ -389,8 +379,6 @@ impl UnitsPagePresenter {
             clock,
             keymap,
             selected: None,
-            last_unit: None,
-            last_source: None,
             menu: None,
             docked: false,
             activity: Vec::new(),
@@ -401,21 +389,12 @@ impl UnitsPagePresenter {
         }
     }
 
-    /// The page fetching prices through `fetching`, the Client's for its open Ledger; `None` for a
-    /// Client with no price feed.
+    /// The page reading prices fetched through `fetching`, the Client's for its open Ledger;
+    /// `None` for a Client with no price feed, which offers `f` nowhere.
     #[must_use]
     pub fn with_fetching(mut self, fetching: Option<SharedFetching>) -> Self {
         self.fetching = fetching;
         self
-    }
-
-    /// Whether `f` fetches `unit`: there is fetching, the Unit is active and its source fetches.
-    fn fetches(&self, unit: &UnitRow, sources: &[PriceSource<'_>]) -> bool {
-        self.fetching.is_some()
-            && unit.is_active
-            && sources
-                .iter()
-                .any(|source| unit.link.names(source) && source.endpoint().is_some())
     }
 
     /// The page's keys, the prices view's, and the page's while the prices view shows, from
@@ -480,11 +459,12 @@ impl Presenter for UnitsPagePresenter {
     }
 
     /// The prices view's events while it shows, `SetDocked` only for a change, and every other
-    /// event of the page.
+    /// event of the page but `Tab`, which the Client takes to the other table.
     fn takes(&self, event: &UnitsPageEvent) -> bool {
         match event {
             UnitsPageEvent::Prices(_) => self.prices.is_some(),
             UnitsPageEvent::SetDocked(docked) => *docked != self.docked,
+            UnitsPageEvent::NextTable => false,
             _ => true,
         }
     }
@@ -498,84 +478,63 @@ impl UnitsPagePresenter {
             UnitsPageEvent::Move(step) => {
                 let rows = self.rows();
                 if let Some(row) = step_id(&rows, self.selection_in(&rows), step) {
-                    self.select(row);
+                    self.selected = Some(row);
                 }
             }
-            UnitsPageEvent::NextTable => self.next_table(),
-            UnitsPageEvent::Select(row) => self.select(row),
+            UnitsPageEvent::NextTable | UnitsPageEvent::CloseMenu => {}
+            UnitsPageEvent::Select(row) => self.selected = Some(row),
             UnitsPageEvent::Activate(row) => {
-                self.select(row);
-                self.edit(router);
+                self.selected = Some(row);
+                self.run_on_selection(MenuAction::EditUnit, router);
             }
-            UnitsPageEvent::New => {
-                let dialog = match self.selection() {
-                    Some(UnitsRow::Source(_)) => UnitsDialog::AddPriceSource,
-                    _ => UnitsDialog::AddUnit,
-                };
-                self.open(dialog, router);
+            UnitsPageEvent::New | UnitsPageEvent::NewUnit => {
+                self.open(UnitsDialog::AddUnit, router);
             }
-            UnitsPageEvent::NewUnit => self.open(UnitsDialog::AddUnit, router),
             UnitsPageEvent::NewPriceSource => self.open(UnitsDialog::AddPriceSource, router),
             UnitsPageEvent::AddLinkedSource(id) => self.add_linked_source(id, router),
             UnitsPageEvent::Action(action, row) => self.run(action, row, router),
-            UnitsPageEvent::Edit(Some(id)) => self.run_on_unit(id, MenuAction::EditUnit, router),
-            UnitsPageEvent::Edit(None) => self.edit(router),
-            UnitsPageEvent::Delete(Some(id)) => {
-                self.run_on_unit(id, MenuAction::DeleteUnit, router);
-            }
-            UnitsPageEvent::Delete(None) => {
-                let action = match self.selection() {
-                    Some(UnitsRow::Unit(_)) => MenuAction::DeleteUnit,
-                    _ => MenuAction::DeleteSource,
-                };
-                self.run_on_selection(action, router);
-            }
-            UnitsPageEvent::Reactivate(Some(id)) => {
-                self.run_on_unit(id, MenuAction::ReactivateUnit, router);
-            }
-            UnitsPageEvent::Reactivate(None) => {
-                self.run_on_selection(MenuAction::ReactivateUnit, router);
+            UnitsPageEvent::Edit(named) => self.run_on(named, MenuAction::EditUnit, router),
+            UnitsPageEvent::Delete(named) => self.run_on(named, MenuAction::DeleteUnit, router),
+            UnitsPageEvent::Reactivate(named) => {
+                self.run_on(named, MenuAction::ReactivateUnit, router);
             }
             UnitsPageEvent::Test => self.test(router),
             UnitsPageEvent::SetBase(Some(id)) => {
-                if self.with_row(UnitsRow::Unit(id), |_| ()).is_some() {
-                    self.select(UnitsRow::Unit(id));
+                if self.exists(id) {
+                    self.selected = Some(UnitsRow::Unit(id));
                     self.open(UnitsDialog::SetBaseUnit(Some(id)), router);
                 }
             }
             UnitsPageEvent::SetBase(None) => self.open(UnitsDialog::SetBaseUnit(None), router),
-            UnitsPageEvent::SetPrice(Some(id)) if self.not_on_device(id) => {
-                self.select(UnitsRow::Unit(id));
-                self.add_linked_source(id, router);
-            }
-            UnitsPageEvent::SetPrice(Some(id)) => {
-                self.run_on_unit(id, MenuAction::SetPrice, router);
-            }
-            UnitsPageEvent::SetPrice(None) => match self.selection() {
-                Some(UnitsRow::Unit(id)) if self.not_on_device(id) => {
-                    self.add_linked_source(id, router);
+            UnitsPageEvent::SetPrice(named) => {
+                if let Some(id) = self.target(named) {
+                    if self.not_on_device(id) {
+                        router.add_linked_source(id);
+                    } else {
+                        self.run(MenuAction::SetPrice, UnitsRow::Unit(id), router);
+                    }
                 }
-                _ => self.run_on_selection(MenuAction::SetPrice, router),
-            },
-            UnitsPageEvent::FetchNow(Some(id)) => {
-                self.run_on_unit(id, MenuAction::FetchNow, router);
             }
-            UnitsPageEvent::FetchNow(None) => self.run_on_selection(MenuAction::FetchNow, router),
-            UnitsPageEvent::FetchAll => self.fetch_all(router),
-            UnitsPageEvent::Open => match self.selection() {
-                Some(UnitsRow::Unit(_)) => self.run_on_selection(MenuAction::Prices, router),
-                _ => self.edit(router),
-            },
-            UnitsPageEvent::OpenMenu(row) => {
-                let fetching = self.fetching.is_some();
-                if self.with_row(row, |row| !MenuAction::for_row(row, fetching).is_empty())
-                    == Some(true)
+            UnitsPageEvent::FetchNow(named) => self.run_on(named, MenuAction::FetchNow, router),
+            UnitsPageEvent::FetchAll => {
+                if self.fetching.is_some() {
+                    router.fetch_all();
+                }
+            }
+            UnitsPageEvent::OpenSource(named) => {
+                if let Some(id) = self.target(named)
+                    && self.on_device_source(id)
                 {
-                    self.select(row);
+                    router.open_source(id);
+                }
+            }
+            UnitsPageEvent::Open => self.run_on_selection(MenuAction::Prices, router),
+            UnitsPageEvent::OpenMenu(row) => {
+                if self.actions(row).is_some_and(|actions| !actions.is_empty()) {
+                    self.selected = Some(row);
                     self.menu = Some(row);
                 }
             }
-            UnitsPageEvent::CloseMenu => {}
             UnitsPageEvent::Menu(action) => {
                 if let Some(row) = menu {
                     self.run(action, row, router);
@@ -588,24 +547,14 @@ impl UnitsPagePresenter {
             UnitsPageEvent::DialogClosed(outcome) => {
                 let dialog = self.open_dialog.take();
                 if let Some(outcome) = outcome {
-                    if let UnitsOutcome::SourceSaved {
-                        key_stored: Some(source),
-                        ..
-                    } = &outcome
-                        && let Some(fetching) = &self.fetching
-                    {
-                        let catalogue = self.sources.catalogue();
-                        if let Some(source) = catalogue.source(*source) {
-                            fetching.borrow_mut().key_stored(&source);
-                        }
-                    }
                     router.notify(Notice::Changed(outcome.changed(dialog)));
-                    let saved = matches!(outcome, UnitsOutcome::SourceSaved { .. });
-                    self.land(outcome, router);
-                    // The Unit now reads the source it names, so it fetches at once.
-                    if saved && let Some(UnitsDialog::AddPriceSourceFor(id)) = dialog {
-                        self.fetch_now(id, router);
-                    }
+                    land(
+                        &mut self.activity,
+                        self.docked,
+                        &self.clock,
+                        &outcome,
+                        router,
+                    );
                 }
             }
             // The view's Back is the page's to act on: it closes the view, which leaves the
@@ -626,7 +575,7 @@ impl UnitsPagePresenter {
         let base = ports.base_unit().base_unit();
         let sources = catalogue.sources();
         let by_code = units_by_code(&units);
-        let selection = resolve(Self::rows_of(&by_code, &sources), self.selected);
+        let selection = resolve(Self::rows_of(&by_code), self.selected);
         let now = self.clock.now();
         let fetching = self.fetching.as_ref().map(|fetching| fetching.borrow());
         let fetching = fetching.as_deref();
@@ -642,7 +591,9 @@ impl UnitsPagePresenter {
             !unit.link.is_manual()
                 && unit.is_out_of_date(source_of(unit).map(|source| source.updates), now)
         };
-        let history = self.history_unit(&by_code, selection).map(|unit| {
+        let selected_unit =
+            selection.and_then(|row| by_code.iter().copied().find(|unit| unit.id == row.unit()));
+        let history = selected_unit.map(|unit| {
             price_history(
                 &HistoryInput {
                     units: &units,
@@ -706,51 +657,11 @@ impl UnitsPagePresenter {
                 }
             })
             .collect();
-        let source_lines = sources
-            .iter()
-            .map(|source| {
-                let fetched = last_fetched(&units, source);
-                let fetches = source.endpoint().is_some();
-                let asked = fetching.is_some_and(|fetching| fetching.source_asked_for(source.id));
-                let round_failure = fetching
-                    .and_then(|fetching| fetching.source_fetch(source))
-                    .and_then(|last| last.failure());
-                SourceLine {
-                    id: source.id,
-                    kind: SourceKind::of(source),
-                    name: source.name.to_string(),
-                    address: source
-                        .endpoint()
-                        .map_or_else(msg::units_none, |endpoint| endpoint.address.to_string()),
-                    last_updated: match (fetched, round_failure) {
-                        _ if !fetches => msg::units_none(),
-                        _ if asked => msg::units_fetching(),
-                        (_, Some(reason)) => failure_name(reason),
-                        (Some(at), None) => ago(now.since(at)),
-                        (None, None) => msg::units_not_fetched_yet(),
-                    },
-                    not_fetched: fetches && !asked && fetched.is_none() && round_failure.is_none(),
-                    failed: round_failure.is_some(),
-                    overridden: catalogue
-                        .overridden_by(source.id)
-                        .map(|path| msg::units_source_overridden(&path.display().to_string())),
-                    selected: selection == Some(UnitsRow::Source(source.id)),
-                }
-            })
-            .collect();
-        let selected_row = selection.and_then(|selection| match selection {
-            UnitsRow::Unit(id) => units
-                .iter()
-                .find(|unit| unit.id == id)
-                .map(|unit| Row::Unit(unit, !not_on_device(unit))),
-            UnitsRow::Source(id) => sources
-                .iter()
-                .find(|source| source.id == id)
-                .map(|source| Row::Source(id, SourceKind::of(source))),
-        });
         let fetching_on = fetching.is_some();
-        let entries = |row: Row<'_>| {
-            MenuAction::for_row(row, fetching_on)
+        let actions_of =
+            |unit: &UnitRow| MenuAction::for_unit(unit, !not_on_device(unit), fetching_on);
+        let entries = |unit: &UnitRow| {
+            actions_of(unit)
                 .iter()
                 .map(|action| action.entry())
                 .collect::<Vec<_>>()
@@ -767,37 +678,17 @@ impl UnitsPagePresenter {
                 flags: msg::units_column_flags(),
             },
             units: unit_lines,
-            price_sources_heading: msg::units_price_sources_heading(),
-            source_columns: SourceColumns {
-                name: lib_locale::msg::column_name(),
-                source: msg::units_column_source(),
-                last_updated: msg::units_column_last_updated(),
-            },
-            price_sources: source_lines,
-            sources_refused: catalogue.refused().iter().map(refused_line).collect(),
             base_legend: msg::units_legend_base(),
             hints: self.hints(
-                selected_row,
-                selected_row.is_some_and(|row| {
-                    MenuAction::for_row(row, fetching_on).contains(&MenuAction::FetchNow)
-                }),
-                matches!(selected_row, Some(Row::Unit(_, false))),
+                selected_unit.map(actions_of).unwrap_or_default(),
+                selected_unit.is_some_and(not_on_device),
             ),
-            selected_actions: selected_row.map(entries).unwrap_or_default(),
+            selected_actions: selected_unit.map(entries).unwrap_or_default(),
             menu: self.menu.and_then(|row| {
-                let found = match row {
-                    UnitsRow::Unit(id) => units
-                        .iter()
-                        .find(|unit| unit.id == id)
-                        .map(|unit| Row::Unit(unit, !not_on_device(unit))),
-                    UnitsRow::Source(id) => sources
-                        .iter()
-                        .find(|source| source.id == id)
-                        .map(|source| Row::Source(id, SourceKind::of(source))),
-                }?;
+                let unit = units.iter().find(|unit| unit.id == row.unit())?;
                 Some(RowMenu {
                     row,
-                    entries: entries(found),
+                    entries: entries(unit),
                 })
             }),
             docked: self.docked,
@@ -807,38 +698,25 @@ impl UnitsPagePresenter {
                 Vec::new()
             },
             pane: self.docked.then(|| {
-                detail_pane(&PaneInput {
-                    ports: &*ports,
-                    catalogue: &catalogue,
-                    units: &units,
-                    sources: &sources,
-                    base,
-                    selection,
-                    activity: &self.activity,
-                    now,
-                    history: history.as_ref(),
-                    fetching,
-                })
+                unit_pane(
+                    &PaneInput {
+                        ports: &*ports,
+                        catalogue: &catalogue,
+                        units: &units,
+                        sources: &sources,
+                        base,
+                        activity: &self.activity,
+                        now,
+                        history: history.as_ref(),
+                        fetching,
+                    },
+                    selected_unit,
+                )
             }),
             open_dialog: self.open_dialog,
             prices: self.prices.as_ref().map(UnitPricesPresenter::view_model),
             history,
         }
-    }
-}
-
-/// A configuration file whose Price Sources weren't read, as the page reports it: the file, why,
-/// and for a loose one the commands that restrict it, as AI Assistants reports its files.
-fn refused_line(refused: &RefusedSourceFile) -> String {
-    let path = refused.path.display().to_string();
-    match refused.refusal {
-        SourceFileRefusal::NotRestricted { .. } => {
-            msg::units_sources_refused_not_restricted(&path, &refused.fixes().join("; "))
-        }
-        SourceFileRefusal::Garbled { line } => {
-            msg::units_sources_refused_garbled(&path, &line.to_string())
-        }
-        SourceFileRefusal::Unreadable => msg::units_sources_refused_unreadable(&path),
     }
 }
 
@@ -881,34 +759,15 @@ impl PagePresenter for UnitsPagePresenter {
 
 impl UnitsPagePresenter {
     /// `units` are already in code order (see [`units_by_code`]), so the caller sorts once.
-    fn rows_of(units: &[&UnitRow], sources: &[PriceSource<'_>]) -> Vec<UnitsRow> {
-        units
-            .iter()
-            .map(|unit| UnitsRow::Unit(unit.id))
-            .chain(sources.iter().map(|source| UnitsRow::Source(source.id)))
-            .collect()
+    fn rows_of(units: &[&UnitRow]) -> Vec<UnitsRow> {
+        units.iter().map(|unit| UnitsRow::Unit(unit.id)).collect()
     }
 
-    /// The Unit PRICE HISTORY shows: the selected one, or while a Price Source row is selected the
-    /// last Unit selected, or the first, so the history doesn't jump as the selection leaves the
-    /// Units.
-    fn history_unit<'a>(
-        &self,
-        by_code: &[&'a UnitRow],
-        selection: Option<UnitsRow>,
-    ) -> Option<&'a UnitRow> {
-        let id = match selection {
-            Some(UnitsRow::Unit(id)) => Some(id),
-            _ => resolve(by_code.iter().map(|unit| unit.id), self.last_unit),
-        }?;
-        by_code.iter().copied().find(|unit| unit.id == id)
-    }
-
-    /// Every row of both tables in drawn order: the Units, then the Price Sources.
+    /// Every row of the Units table in drawn order.
     fn rows(&self) -> Vec<UnitsRow> {
         let ports = self.ports.borrow();
         let units = ports.units().units();
-        Self::rows_of(&units_by_code(&units), &self.sources.catalogue().sources())
+        Self::rows_of(&units_by_code(&units))
     }
 
     /// The selected row, or the first while nothing (or a removed row) is selected.
@@ -921,72 +780,35 @@ impl UnitsPagePresenter {
         resolve(rows.iter().copied(), self.selected)
     }
 
-    /// Selects `row`, remembering it as its table's last row for `Tab`.
-    fn select(&mut self, row: UnitsRow) {
-        match row {
-            UnitsRow::Unit(id) => self.last_unit = Some(id),
-            UnitsRow::Source(id) => self.last_source = Some(id),
-        }
-        self.selected = Some(row);
+    /// Whether Unit `id` is still a row.
+    fn exists(&self, id: UnitId) -> bool {
+        self.ports.borrow().units().unit(id).is_some()
     }
 
-    /// Selects the other table's last-selected row, or its first while it has none (or that row
-    /// is gone). An empty Units table leaves the selection where it is.
-    fn next_table(&mut self) {
-        let rows = self.rows();
-        let target = match self.selection_in(&rows) {
-            Some(UnitsRow::Unit(_)) => resolve(
-                rows.iter().filter_map(|row| match row {
-                    UnitsRow::Source(id) => Some(*id),
-                    UnitsRow::Unit(_) => None,
-                }),
-                self.last_source,
-            )
-            .map(UnitsRow::Source),
-            Some(UnitsRow::Source(_)) => resolve(
-                rows.iter().filter_map(|row| match row {
-                    UnitsRow::Unit(id) => Some(*id),
-                    UnitsRow::Source(_) => None,
-                }),
-                self.last_unit,
-            )
-            .map(UnitsRow::Unit),
-            None => None,
-        };
-        if let Some(target) = target {
-            self.select(target);
-        }
-    }
-
-    /// Runs `f` on `row` as the action rules see it, `None` when the row is gone.
-    fn with_row<T>(&self, row: UnitsRow, f: impl FnOnce(Row<'_>) -> T) -> Option<T> {
-        let ports = self.ports.borrow();
-        match row {
-            UnitsRow::Unit(id) => ports.units().unit(id).map(|unit| {
-                let linked = self.sources.catalogue().linked(&unit.link).is_some();
-                f(Row::Unit(&unit, linked))
-            }),
-            UnitsRow::Source(id) => {
-                let catalogue = self.sources.catalogue();
-                let source = catalogue.source(id)?;
-                Some(f(Row::Source(id, SourceKind::of(&source))))
+    /// The Unit an event acts on: the one the palette named, selected, while it is still a row,
+    /// else the selected one.
+    fn target(&mut self, named: Option<UnitId>) -> Option<UnitId> {
+        match named {
+            Some(id) if self.exists(id) => {
+                self.selected = Some(UnitsRow::Unit(id));
+                Some(id)
             }
+            Some(_) => None,
+            None => self.selection().map(UnitsRow::unit),
         }
     }
 
-    fn edit(&mut self, router: &mut dyn UnitsRouter) {
-        let action = match self.selection() {
-            Some(UnitsRow::Unit(_)) => MenuAction::EditUnit,
-            _ => MenuAction::EditSource,
-        };
-        self.run_on_selection(action, router);
+    /// The actions `row` offers, `None` when the row is gone.
+    fn actions(&self, row: UnitsRow) -> Option<Vec<MenuAction>> {
+        let unit = self.ports.borrow().units().unit(row.unit())?;
+        let linked = self.sources.catalogue().linked(&unit.link).is_some();
+        Some(MenuAction::for_unit(&unit, linked, self.fetching.is_some()))
     }
 
-    /// Selects Unit `id`, when it is still a row, and runs `action` on it: the palette's named Unit.
-    fn run_on_unit(&mut self, id: UnitId, action: MenuAction, router: &mut dyn UnitsRouter) {
-        if self.with_row(UnitsRow::Unit(id), |_| ()).is_some() {
-            self.select(UnitsRow::Unit(id));
-            self.run_on_selection(action, router);
+    /// Runs `action` on the Unit the palette named, selected, or on the selected Unit.
+    fn run_on(&mut self, named: Option<UnitId>, action: MenuAction, router: &mut dyn UnitsRouter) {
+        if let Some(id) = self.target(named) {
+            self.run(action, UnitsRow::Unit(id), router);
         }
     }
 
@@ -998,178 +820,37 @@ impl UnitsPagePresenter {
 
     /// Runs `action` on `row` when the row offers it, as its menu entry, key or button does.
     fn run(&mut self, action: MenuAction, row: UnitsRow, router: &mut dyn UnitsRouter) {
-        let fetching = self.fetching.is_some();
-        let offered = self.with_row(row, |found| {
-            MenuAction::for_row(found, fetching).contains(&action)
-        });
-        if offered != Some(true) {
-            return;
-        }
-        match (action, row) {
-            (MenuAction::Prices, UnitsRow::Unit(id)) => self.open_prices(id),
-            (MenuAction::EditUnit, UnitsRow::Unit(id)) => {
-                self.open(UnitsDialog::EditUnit(id), router);
-            }
-            (MenuAction::FetchNow, UnitsRow::Unit(id)) => self.fetch_now(id, router),
-            (MenuAction::FetchNow, UnitsRow::Source(id)) => self.fetch_source(id, router),
-            (MenuAction::SetPrice, UnitsRow::Unit(id)) => {
-                self.open(UnitsDialog::SetPrice(id), router);
-            }
-            (MenuAction::DeleteUnit, UnitsRow::Unit(id)) => {
-                self.open(UnitsDialog::DeleteUnit(id), router);
-            }
-            (MenuAction::ReactivateUnit, UnitsRow::Unit(id)) => self.reactivate(id, router),
-            (MenuAction::TestSource, UnitsRow::Source(id)) => self.test_source(id, router),
-            (MenuAction::EditSource, UnitsRow::Source(id)) => {
-                self.open(UnitsDialog::EditPriceSource(id), router);
-            }
-            (MenuAction::DeleteSource, UnitsRow::Source(id)) => {
-                self.open(UnitsDialog::DeletePriceSource(id), router);
-            }
-            _ => {}
-        }
-    }
-
-    /// `t`: on a Price Source row its own Test, on a Unit row a test of that Unit's link (none on
-    /// Manual entry).
-    fn test(&mut self, router: &mut dyn UnitsRouter) {
-        match self.selection() {
-            Some(UnitsRow::Unit(id)) => {
-                let unit = self.ports.borrow().units().unit(id);
-                if let Some(unit) = unit.filter(|unit| !unit.link.is_manual()) {
-                    self.test_link(&unit, router);
-                }
-            }
-            Some(row @ UnitsRow::Source(_)) => self.run(MenuAction::TestSource, row, router),
-            None => {}
-        }
-    }
-
-    /// Tests source `id` on the first Unit (by code) it values, or with none opens its Edit
-    /// Dialog, whose Test says why it can't.
-    fn test_source(&mut self, id: PriceSourceId, router: &mut dyn UnitsRouter) {
-        if self.fetching.is_none() {
-            return;
-        }
-        let first = super::first_linked(&*self.ports.borrow(), &self.sources.catalogue(), id);
-        match first {
-            Some(unit) => self.test_link(&unit, router),
-            None => self.open(UnitsDialog::EditPriceSource(id), router),
-        }
-    }
-
-    /// Tests `unit`'s link on its source in the background, writing nothing: its response raises
-    /// one Toast. A press while that source's test is out, or with no key where one is needed,
-    /// answers at once instead.
-    fn test_link(&mut self, unit: &UnitRow, router: &mut dyn UnitsRouter) {
-        let Some(fetching) = &self.fetching else {
-            return;
-        };
-        let refusal =
-            PriceSourceTest::in_background(fetching, &self.clock, &*self.ports.borrow(), unit);
-        if let Some(refusal) = refusal {
-            router.notify(refusal);
-        }
-    }
-
-    /// Asks the Unit's source for its price; the response writes it. A Unit fetching isn't
-    /// offered on is left alone. Never undoable, so it raises no `Notice::Changed`. A source
-    /// needing a key this Client doesn't have sends nothing and says so in a Warning Toast.
-    fn fetch_now(&mut self, id: UnitId, router: &mut dyn UnitsRouter) {
-        let Some(fetching) = &self.fetching else {
-            return;
-        };
-        let ports = self.ports.borrow();
-        let offered = ports
-            .units()
-            .unit(id)
-            .is_some_and(|unit| self.fetches(&unit, &self.sources.catalogue().sources()));
-        if !offered {
-            return;
-        }
-        // Any other refusal is logged by the Interactor; the checks above leave none but a race.
-        let now = self.clock.now();
-        let sent = FetchNow { id }.run(&*ports, &mut fetching.borrow_mut(), now);
-        if sent.is_ok() {
-            // Held by its source's `Retry-After`, it says so once, as the wait begins.
-            if let Some(toast) = wait_begun_toast(&mut fetching.borrow_mut(), now) {
-                router.notify(toast);
-            }
-            return;
-        }
-        if !matches!(sent, Err(Error::KeyMissing)) {
-            return;
-        }
-        let catalogue = self.sources.catalogue();
-        if let Some(source) = ports
-            .units()
-            .unit(id)
-            .and_then(|unit| catalogue.linked(&unit.link))
+        if !self
+            .actions(row)
+            .is_some_and(|actions| actions.contains(&action))
         {
-            router.notify(Notice::Toast(
-                ToastKind::Warning,
-                round_failed_toast(FetchFailure::KeyMissing, source.name),
-            ));
+            return;
+        }
+        let id = row.unit();
+        match action {
+            MenuAction::Prices => self.open_prices(id),
+            MenuAction::EditUnit => self.open(UnitsDialog::EditUnit(id), router),
+            MenuAction::FetchNow => router.fetch_unit(id),
+            MenuAction::SetPrice => self.open(UnitsDialog::SetPrice(id), router),
+            MenuAction::DeleteUnit => self.open(UnitsDialog::DeleteUnit(id), router),
+            MenuAction::ReactivateUnit => self.reactivate(id, router),
+            MenuAction::TestSource | MenuAction::EditSource | MenuAction::DeleteSource => {}
         }
     }
 
-    /// Asks one Price Source for every Unit it values, as one round.
-    fn fetch_source(&mut self, id: PriceSourceId, router: &mut dyn UnitsRouter) {
-        let Some(fetching) = &self.fetching else {
+    /// `t`: a test of the selected Unit's link, none on Manual entry or with no fetching.
+    fn test(&mut self, router: &mut dyn UnitsRouter) {
+        let Some(id) = self.selection().map(UnitsRow::unit) else {
             return;
         };
-        let ports = self.ports.borrow();
-        let outcome = FetchSource { id }.run(&*ports, &mut fetching.borrow_mut(), self.clock.now());
-        self.tell_started(&[(id, outcome)], true, router);
-    }
-
-    /// The palette's `units fetch-all`: every fetching source, one round each.
-    fn fetch_all(&mut self, router: &mut dyn UnitsRouter) {
-        let Some(fetching) = &self.fetching else {
-            return;
-        };
-        let ports = self.ports.borrow();
-        let outcomes = FetchAll.run(&*ports, &mut fetching.borrow_mut(), self.clock.now());
-        self.tell_started(&outcomes, false, router);
-    }
-
-    /// Tells what asking each source came to: an Info Toast as its round starts, an Info Toast for
-    /// a source already out and a Warning Toast for a missing key; the rows read *Fetching…* until
-    /// it lands. A source no active Unit uses sends nothing; asked alone it says so.
-    fn tell_started(
-        &self,
-        outcomes: &[(PriceSourceId, Result<usize, Error>)],
-        alone: bool,
-        router: &mut dyn UnitsRouter,
-    ) {
-        let catalogue = self.sources.catalogue();
-        let name = |id| {
-            catalogue
-                .source(id)
-                .map(|source| source.name.to_string())
-                .unwrap_or_default()
-        };
-        for (id, outcome) in outcomes {
-            match outcome {
-                Ok(0) if alone => {
-                    router.notify(Notice::Status(msg::units_status_fetch_no_units(&name(*id))));
-                }
-                Ok(0) => {}
-                Ok(_) => router.notify(Notice::Toast(
-                    ToastKind::Info,
-                    msg::units_toast_fetching(&name(*id)),
-                )),
-                Err(Error::AlreadyFetching) => router.notify(Notice::Toast(
-                    ToastKind::Info,
-                    msg::units_toast_already_fetching(&name(*id)),
-                )),
-                Err(Error::KeyMissing) => router.notify(Notice::Toast(
-                    ToastKind::Warning,
-                    round_failed_toast(FetchFailure::KeyMissing, &name(*id)),
-                )),
-                // Gone or Manual entry: the rules that offer the action leave only a race.
-                Err(_) => {}
-            }
+        let manual = self
+            .ports
+            .borrow()
+            .units()
+            .unit(id)
+            .is_none_or(|unit| unit.link.is_manual());
+        if self.fetching.is_some() && !manual {
+            router.test_link(id);
         }
     }
 
@@ -1181,11 +862,15 @@ impl UnitsPagePresenter {
         };
         if let Ok(unit) = reactivated {
             router.notify(Notice::Changed(msg::units_changed_reactivated(&unit.code)));
-            self.land(
-                UnitsOutcome::Unit {
-                    change: UnitChange::Reactivated,
-                    code: unit.code,
-                },
+            let outcome = UnitsOutcome::Unit {
+                change: UnitChange::Reactivated,
+                code: unit.code,
+            };
+            land(
+                &mut self.activity,
+                self.docked,
+                &self.clock,
+                &outcome,
                 router,
             );
         }
@@ -1200,10 +885,19 @@ impl UnitsPagePresenter {
             .is_some_and(|unit| self.sources.catalogue().linked(&unit.link).is_none())
     }
 
+    /// Whether Unit `id` is off Manual entry, on a source this device has: the one Open source
+    /// shows.
+    fn on_device_source(&self, id: UnitId) -> bool {
+        let ports = self.ports.borrow();
+        ports.units().unit(id).is_some_and(|unit| {
+            !unit.link.is_manual() && self.sources.catalogue().linked(&unit.link).is_some()
+        })
+    }
+
     /// Add price source… for Unit `id`, while its link names a source this device lacks.
     fn add_linked_source(&mut self, id: UnitId, router: &mut dyn UnitsRouter) {
         if self.not_on_device(id) {
-            self.open(UnitsDialog::AddPriceSourceFor(id), router);
+            router.add_linked_source(id);
         }
     }
 
@@ -1213,64 +907,32 @@ impl UnitsPagePresenter {
         }
     }
 
-    /// The docked detail pane is already in view beside the row, so an outcome goes to ACTIVITY,
-    /// newest first, instead of raising a Toast (DESKTOP-125).
-    fn land(&mut self, outcome: UnitsOutcome, router: &mut dyn UnitsRouter) {
-        if self.docked {
-            let time = format_time_minutes(self.clock.local_time(self.clock.now()).time());
-            self.activity.insert(
-                0,
-                ActivityLine {
-                    time,
-                    text: outcome.activity(),
-                },
-            );
-        } else if let Some(text) = outcome.toast() {
-            router.notify(Notice::Toast(ToastKind::Success, text));
-        }
-    }
-
-    /// The legend for `row`'s table, with Set price while `row` offers it and Fetch price while
-    /// `fetch` (`f` fetches a Unit's price, or a Price Source's Units').
-    fn hints(&self, row: Option<Row<'_>>, fetch: bool, add_source: bool) -> Vec<Hint> {
+    /// The legend, with Set price while the selected Unit offers it, Add price source on a Unit
+    /// not on this device, and Fetch price while it offers that.
+    fn hints(&self, actions: Vec<MenuAction>, add_source: bool) -> Vec<Hint> {
         let chord = |command| self.keymap.hint_chord(command);
         let moves = self.keymap.hint_chords(&[MOVE_DOWN, MOVE_UP]);
-        let on_source = matches!(row, Some(Row::Source(..)));
-        let set_price =
-            row.is_some_and(|row| MenuAction::for_row(row, true).contains(&MenuAction::SetPrice));
-        let (row, test, other) = if on_source {
-            (
-                msg::units_hint_price_source(),
-                msg::units_hint_test(),
-                msg::units_hint_units(),
-            )
-        } else {
-            (
-                msg::units_hint_unit(),
-                msg::units_hint_test_source(),
-                msg::units_hint_price_sources(),
-            )
-        };
         let mut hints = vec![
-            Hint::new(moves, row),
+            Hint::new(moves, msg::units_hint_unit()),
             Hint::new(chord(EDIT), msg::units_hint_edit()),
             Hint::new(chord(DELETE), msg::units_hint_delete()),
             Hint::new(chord(NEW), msg::units_hint_new()),
+            Hint::new(chord(OPEN), msg::units_hint_prices()),
         ];
-        if !on_source {
-            hints.push(Hint::new(chord(OPEN), msg::units_hint_prices()));
-        }
-        if set_price && !add_source {
+        if actions.contains(&MenuAction::SetPrice) && !add_source {
             hints.push(Hint::new(chord(SET_PRICE), msg::units_hint_set_price()));
         }
         if add_source {
             hints.push(Hint::new(chord(SET_PRICE), msg::units_hint_add_source()));
         }
-        if fetch {
+        if actions.contains(&MenuAction::FetchNow) {
             hints.push(Hint::new(chord(FETCH_NOW), msg::units_hint_fetch()));
         }
-        hints.push(Hint::new(chord(TEST_SOURCE), test));
-        hints.push(Hint::new(chord(NEXT_TABLE), other));
+        hints.push(Hint::new(chord(TEST_SOURCE), msg::units_hint_test_source()));
+        hints.push(Hint::new(
+            chord(NEXT_TABLE),
+            msg::units_hint_price_sources(),
+        ));
         hints
     }
 }
@@ -1314,7 +976,6 @@ mod tests {
     use crate::fake::{InMemoryPorts, RecordingRouter, RouterCall};
     use crate::presenter::{PaneButton, PaneGroup, PriceGroup, SourceGroup, Trend};
     use crate::protocols::UnitRepository as _;
-    use crate::{COINGECKO, FRANKFURTER, YAHOO_FINANCE};
 
     struct Page {
         ports: std::rc::Rc<std::cell::RefCell<InMemoryPorts>>,
@@ -1347,19 +1008,13 @@ mod tests {
             self.presenter.view_model()
         }
 
-        /// The selected row's text: a Unit's code or a source's name.
+        /// The selected Unit's code.
         fn selected(&self) -> String {
-            let view = self.view();
-            view.units
+            self.view()
+                .units
                 .iter()
                 .find(|unit| unit.selected)
                 .map(|unit| unit.code.clone())
-                .or_else(|| {
-                    view.price_sources
-                        .iter()
-                        .find(|source| source.selected)
-                        .map(|source| source.name.clone())
-                })
                 .unwrap_or_default()
         }
     }
@@ -1399,9 +1054,8 @@ mod tests {
                 .is_none()
         );
     }
-
     #[test]
-    fn the_tables_show_the_units_and_every_price_source_with_the_first_row_selected() {
+    fn the_table_shows_the_units_with_the_first_row_selected() {
         let page = Page::new();
         let view = page.view();
 
@@ -1456,45 +1110,11 @@ mod tests {
             "BTC's newest Weekly Price at AUD's Precision; AUD and VAS have none"
         );
         assert_eq!(view.scope, "3 units · synced");
-        let sources: Vec<_> = view
-            .price_sources
-            .iter()
-            .map(|source| {
-                (
-                    source.name.as_str(),
-                    source.address.as_str(),
-                    source.last_updated.as_str(),
-                )
-            })
-            .collect();
-        assert_eq!(
-            sources,
-            [
-                (
-                    "CoinGecko",
-                    "https://api.coingecko.com/api/v3",
-                    "5 minutes ago"
-                ),
-                (
-                    "Frankfurter",
-                    "https://api.frankfurter.dev",
-                    "Not fetched yet"
-                ),
-                ("Manual entry", "—", "—"),
-                (
-                    "Yahoo Finance",
-                    "https://query1.finance.yahoo.com",
-                    "Not fetched yet"
-                ),
-            ]
-        );
-        assert!(view.price_sources[1].not_fetched);
-        assert!(!view.price_sources[2].not_fetched);
         assert_eq!(page.selected(), "AUD");
     }
 
     #[test]
-    fn moving_walks_both_tables_as_one_list_and_clamps_at_the_ends() {
+    fn moving_stops_at_the_units_tables_edges() {
         let mut page = Page::new();
 
         page.send(UnitsPageEvent::Move(Step::Prev));
@@ -1502,39 +1122,25 @@ mod tests {
         for _ in 0..3 {
             page.send(UnitsPageEvent::Move(Step::Next));
         }
-        assert_eq!(
-            page.selected(),
-            "CoinGecko",
-            "j on the last Unit reaches the sources"
-        );
+        assert_eq!(page.selected(), "VAS", "j on the last Unit stays there");
         page.send(UnitsPageEvent::Move(Step::Last));
-        assert_eq!(page.selected(), "Yahoo Finance");
-        page.send(UnitsPageEvent::Move(Step::Next));
-        assert_eq!(page.selected(), "Yahoo Finance");
+        assert_eq!(page.selected(), "VAS");
         page.send(UnitsPageEvent::Move(Step::First));
         assert_eq!(page.selected(), "AUD");
     }
 
     #[test]
-    fn tab_jumps_to_the_other_tables_last_selected_row() {
+    fn tab_is_declined_for_the_client_to_cross_to_the_price_sources() {
         let mut page = Page::new();
         page.send(UnitsPageEvent::Select(UnitsRow::Unit(UnitId::SEED_VAS)));
 
-        page.send(UnitsPageEvent::NextTable);
-        assert_eq!(
-            page.selected(),
-            "CoinGecko",
-            "a table not yet visited starts at its first"
-        );
-        page.send(UnitsPageEvent::Select(UnitsRow::Source(FRANKFURTER)));
-        page.send(UnitsPageEvent::NextTable);
+        assert!(!page.presenter.takes(&UnitsPageEvent::NextTable));
+        assert_eq!(page.send(UnitsPageEvent::NextTable), []);
         assert_eq!(page.selected(), "VAS");
-        page.send(UnitsPageEvent::NextTable);
-        assert_eq!(page.selected(), "Frankfurter");
     }
 
     #[test]
-    fn new_edit_and_delete_open_the_selected_tables_dialogs_through_the_router() {
+    fn new_edit_and_delete_open_the_units_dialogs_through_the_router() {
         let mut page = Page::new();
         page.send(UnitsPageEvent::Select(UnitsRow::Unit(UnitId::SEED_BTC)));
         let open = |dialog| vec![RouterCall::OpenDialog(dialog)];
@@ -1555,27 +1161,14 @@ mod tests {
             page.send(UnitsPageEvent::SetBase(None)),
             open(UnitsDialog::SetBaseUnit(None))
         );
-
-        page.send(UnitsPageEvent::Select(UnitsRow::Source(YAHOO_FINANCE)));
-        assert_eq!(
-            page.send(UnitsPageEvent::Delete(Some(UnitId::SEED_BTC))),
-            open(UnitsDialog::DeleteUnit(UnitId::SEED_BTC)),
-            "the Unit the palette named, from a Price Source row"
-        );
         page.send(UnitsPageEvent::DialogClosed(None));
-        assert_eq!(
-            page.send(UnitsPageEvent::Edit(None)),
-            open(UnitsDialog::EditUnit(UnitId::SEED_BTC)),
-            "the named Unit is left selected"
-        );
-        page.send(UnitsPageEvent::DialogClosed(None));
-        page.send(UnitsPageEvent::Select(UnitsRow::Source(YAHOO_FINANCE)));
         assert_eq!(
             page.send(UnitsPageEvent::Edit(Some(UnitId::SEED_VAS))),
             open(UnitsDialog::EditUnit(UnitId::SEED_VAS)),
-            "edit on the Unit the palette named, from a Price Source row"
+            "edit on the Unit the palette named"
         );
         page.send(UnitsPageEvent::DialogClosed(None));
+        assert_eq!(page.selected(), "VAS", "the named Unit is left selected");
         assert_eq!(
             page.send(UnitsPageEvent::SetBase(Some(UnitId::SEED_AUD))),
             open(UnitsDialog::SetBaseUnit(Some(UnitId::SEED_AUD))),
@@ -1583,47 +1176,15 @@ mod tests {
         );
         page.send(UnitsPageEvent::DialogClosed(None));
         assert_eq!(page.selected(), "AUD");
-        page.send(UnitsPageEvent::Select(UnitsRow::Source(YAHOO_FINANCE)));
         assert_eq!(
-            page.send(UnitsPageEvent::New),
-            open(UnitsDialog::AddPriceSource)
-        );
-        assert_eq!(
-            page.send(UnitsPageEvent::Edit(None)),
-            open(UnitsDialog::EditPriceSource(YAHOO_FINANCE))
-        );
-        assert_eq!(
-            page.send(UnitsPageEvent::Activate(UnitsRow::Unit(UnitId::SEED_AUD))),
-            open(UnitsDialog::EditUnit(UnitId::SEED_AUD)),
+            page.send(UnitsPageEvent::Activate(UnitsRow::Unit(UnitId::SEED_BTC))),
+            open(UnitsDialog::EditUnit(UnitId::SEED_BTC)),
             "a double-click selects and edits"
         );
     }
 
     #[test]
-    fn delete_on_a_custom_source_opens_its_dialog_by_key_and_by_menu() {
-        let mut page = Page::new();
-        let custom = crate::interactor::AddPriceSource {
-            name: "Broker".into(),
-            endpoint: crate::built_in(COINGECKO).unwrap().endpoint.clone(),
-            updates: crate::Updates::Daily,
-        }
-        .run(&*page.sources)
-        .unwrap();
-        let open = vec![RouterCall::OpenDialog(UnitsDialog::DeletePriceSource(
-            custom.id,
-        ))];
-
-        page.send(UnitsPageEvent::Select(UnitsRow::Source(custom.id)));
-        assert_eq!(page.send(UnitsPageEvent::Delete(None)), open);
-        page.send(UnitsPageEvent::OpenMenu(UnitsRow::Source(custom.id)));
-        assert_eq!(
-            page.send(UnitsPageEvent::Menu(MenuAction::DeleteSource)),
-            open
-        );
-    }
-
-    #[test]
-    fn enter_opens_a_units_prices_and_edits_a_price_source() {
+    fn enter_opens_a_units_prices() {
         let mut page = Page::new();
         page.send(UnitsPageEvent::Select(UnitsRow::Unit(UnitId::SEED_BTC)));
         page.send(UnitsPageEvent::Open);
@@ -1635,14 +1196,6 @@ mod tests {
             page.selected(),
             "BTC",
             "the selection stays for the way back"
-        );
-
-        page.send(UnitsPageEvent::Select(UnitsRow::Source(COINGECKO)));
-        assert_eq!(
-            page.send(UnitsPageEvent::Open),
-            [RouterCall::OpenDialog(UnitsDialog::EditPriceSource(
-                COINGECKO
-            ))]
         );
     }
 
@@ -1737,6 +1290,11 @@ mod tests {
             fn open_dialog(&mut self, _dialog: UnitsDialog) -> bool {
                 false
             }
+            fn fetch_unit(&mut self, _unit: UnitId) {}
+            fn fetch_all(&mut self) {}
+            fn test_link(&mut self, _unit: UnitId) {}
+            fn add_linked_source(&mut self, _unit: UnitId) {}
+            fn open_source(&mut self, _unit: UnitId) {}
         }
         impl lib_toast::Notify for Refusing {
             fn notify(&mut self, _notice: Notice) {}
@@ -1767,36 +1325,6 @@ mod tests {
             ))]
         );
     }
-
-    #[test]
-    fn a_built_in_offers_no_delete_and_manual_entry_offers_nothing() {
-        let mut page = Page::new();
-        page.send(UnitsPageEvent::Select(UnitsRow::Source(COINGECKO)));
-        assert_eq!(page.send(UnitsPageEvent::Delete(None)), vec![]);
-        let actions: Vec<_> = page
-            .view()
-            .selected_actions
-            .iter()
-            .map(|entry| entry.action)
-            .collect();
-        assert_eq!(actions, [MenuAction::TestSource, MenuAction::EditSource]);
-
-        page.send(UnitsPageEvent::Select(UnitsRow::Source(
-            crate::MANUAL_ENTRY,
-        )));
-        for event in [
-            UnitsPageEvent::Edit(None),
-            UnitsPageEvent::Delete(None),
-            UnitsPageEvent::Test,
-        ] {
-            assert_eq!(page.send(event), vec![]);
-        }
-        page.send(UnitsPageEvent::OpenMenu(UnitsRow::Source(
-            crate::MANUAL_ENTRY,
-        )));
-        assert_eq!(page.view().menu, None);
-    }
-
     #[test]
     fn the_row_menu_lists_a_rows_actions_and_an_entry_runs_on_that_row() {
         let mut page = Page::new();
@@ -1944,13 +1472,13 @@ mod tests {
     #[test]
     fn any_other_event_closes_the_menu() {
         let mut page = Page::new();
-        page.send(UnitsPageEvent::OpenMenu(UnitsRow::Source(COINGECKO)));
+        page.send(UnitsPageEvent::OpenMenu(UnitsRow::Unit(UnitId::SEED_BTC)));
         assert!(page.view().menu.is_some());
 
         page.send(UnitsPageEvent::Move(Step::Next));
         assert_eq!(page.view().menu, None);
         assert_eq!(
-            page.send(UnitsPageEvent::Menu(MenuAction::EditSource)),
+            page.send(UnitsPageEvent::Menu(MenuAction::EditUnit)),
             vec![],
             "with no menu open an entry does nothing"
         );
@@ -2013,7 +1541,6 @@ mod tests {
             [RouterCall::Notice(Notice::Changed("Edit unit NZD".into()))]
         );
     }
-
     #[test]
     fn an_outcome_toasts_below_x_large_and_goes_to_activity_when_docked() {
         let mut page = Page::new();
@@ -2044,23 +1571,20 @@ mod tests {
             page.send(UnitsPageEvent::DialogClosed(Some(deleted()))),
             vec![changed("Delete unit BTC")]
         );
-        page.send(UnitsPageEvent::DialogClosed(Some(
-            UnitsOutcome::SourceDeleted {
-                name: "Broker".into(),
-                stranded: 1,
-            },
-        )));
+        page.send(UnitsPageEvent::DialogClosed(Some(UnitsOutcome::Unit {
+            change: UnitChange::Deactivated,
+            code: "VAS".into(),
+        })));
         let lines: Vec<_> = page
             .view()
             .activity
             .into_iter()
             .map(|line| line.text)
             .collect();
-        assert_eq!(lines, ["Deleted price source Broker", "Deleted unit BTC"]);
+        assert_eq!(lines, ["Deactivated unit VAS", "Deleted unit BTC"]);
     }
-
     #[test]
-    fn the_legend_follows_the_selected_table_and_the_keymaps_chords() {
+    fn the_legend_follows_the_selected_unit_and_the_keymaps_chords() {
         let mut page = Page::with(KeyBindingConfig::overriding("edit", "E"));
         let hints = |page: &Page| -> Vec<(String, String)> {
             page.view()
@@ -2093,9 +1617,6 @@ mod tests {
             !hints(&page).iter().any(|(_, action)| action == "set price"),
             "BTC's source prices it"
         );
-        page.send(UnitsPageEvent::NextTable);
-        assert_eq!(hints(&page)[0], ("j/k".into(), "price source".into()));
-        assert_eq!(hints(&page)[5], ("tab".into(), "units".into()));
     }
 
     fn docked() -> Page {
@@ -2192,12 +1713,12 @@ mod tests {
         );
         assert_eq!(
             button_slugs(&source.buttons),
-            ["test-source", "edit-source"],
-            "a built-in is not deleted"
+            ["open-source"],
+            "its source's own actions are the Price Sources table's"
         );
         assert_eq!(
-            source.buttons[1].event,
-            UnitsPageEvent::Action(MenuAction::EditSource, UnitsRow::Source(COINGECKO))
+            source.buttons[0].event,
+            UnitsPageEvent::OpenSource(Some(UnitId::SEED_BTC))
         );
     }
 
@@ -2342,7 +1863,6 @@ mod tests {
         );
         assert_eq!(accounts.empty, None);
     }
-
     #[test]
     fn a_balance_shows_at_its_units_precision_and_a_price_or_value_at_its_quote_units() {
         let mut page = docked();
@@ -2376,190 +1896,26 @@ mod tests {
             ),
             ("0.413 BTC", Some("61,138 AUD"))
         );
-        page.send(UnitsPageEvent::Select(UnitsRow::Source(COINGECKO)));
-        let PaneGroup::Values(values) = &pane(&page)[1] else {
-            panic!("VALUES second")
-        };
-        assert_eq!(values.rows[0].price, "148,212 AUD");
     }
 
     #[test]
-    fn a_selected_built_in_shows_its_endpoint_and_the_units_it_values() {
-        let mut page = docked();
-        page.send(UnitsPageEvent::Select(UnitsRow::Source(COINGECKO)));
-        let groups = pane(&page);
-
-        assert_eq!(slugs(&groups), ["source", "values", "activity"]);
-        let source = source_group(&groups);
-        assert_eq!(
-            source.meta.as_deref(),
-            Some("built-in · prices Crypto · key optional")
-        );
-        assert_eq!(source.attribution.as_deref(), Some("Powered by CoinGecko"));
-        assert_eq!(
-            facts(&source),
-            [
-                ("Source", "CoinGecko · built-in"),
-                ("Address", "https://api.coingecko.com/api/v3"),
-                (
-                    "Request",
-                    "/simple/price?ids={symbol_lower}&vs_currencies={quote_lower}"
-                ),
-                ("Price path", "/{symbol_lower}/{quote_lower}"),
-                ("API key", "Not set"),
-                ("Updates", "Every 15 min"),
-                ("Last updated", "5 minutes ago"),
-            ]
-        );
-        assert_eq!(
-            source.note.as_deref(),
-            Some("Built-in sources update with the app, so their address isn't edited here.")
-        );
-        let PaneGroup::Values(values) = &groups[1] else {
-            panic!("VALUES second")
-        };
-        let row = &values.rows[0];
-        assert_eq!(
-            (
-                row.code.as_str(),
-                row.symbol.clone(),
-                row.quoted_in.as_str(),
-                row.price.as_str()
-            ),
-            (
-                "BTC",
-                Some(("symbol".to_string(), "bitcoin".to_string())),
-                "quoted in AUD",
-                "148,212.40 AUD"
-            )
-        );
-        assert_eq!(row.detail, "symbol bitcoin · quoted in AUD");
-    }
-
-    #[test]
-    fn a_unit_coingecko_prices_credits_it_and_yahoos_pane_says_its_api_is_unofficial() {
+    fn a_unit_coingecko_prices_credits_it() {
         let mut page = docked();
         page.send(UnitsPageEvent::Select(UnitsRow::Unit(UnitId::SEED_BTC)));
         assert_eq!(
             source_group(&pane(&page)).attribution.as_deref(),
             Some("Powered by CoinGecko")
         );
-
-        page.send(UnitsPageEvent::Select(UnitsRow::Source(YAHOO_FINANCE)));
-        assert_eq!(
-            source_group(&pane(&page)).attribution.as_deref(),
-            Some("Yahoo Finance's API is unofficial and may stop working.")
-        );
-
-        page.send(UnitsPageEvent::Select(UnitsRow::Source(FRANKFURTER)));
-        assert_eq!(source_group(&pane(&page)).attribution, None);
     }
 
     #[test]
-    fn a_source_no_unit_uses_says_so_and_has_not_fetched() {
-        let mut page = docked();
-        page.send(UnitsPageEvent::Select(UnitsRow::Source(FRANKFURTER)));
-        let groups = pane(&page);
-
-        let last = source_group(&groups)
-            .facts
-            .last()
-            .map(|fact| fact.value.clone());
-        assert_eq!(last.as_deref(), Some("\u{2717} Not fetched yet"));
-        let PaneGroup::Values(values) = &groups[1] else {
-            panic!("VALUES second")
-        };
-        assert!(values.rows.is_empty());
-        assert_eq!(values.empty.as_deref(), Some("No units use this source."));
-    }
-
-    #[test]
-    fn manual_entry_shows_its_note_and_the_units_priced_by_hand_with_no_buttons() {
-        let mut page = docked();
-        page.send(UnitsPageEvent::Select(UnitsRow::Source(
-            crate::MANUAL_ENTRY,
-        )));
-        let groups = pane(&page);
-
-        let source = source_group(&groups);
-        assert_eq!(source.meta, None);
-        assert!(source.facts.is_empty());
-        assert!(source.buttons.is_empty());
-        assert_eq!(source.note.as_deref(), Some("Prices you enter by hand."));
-        let PaneGroup::Values(values) = &groups[1] else {
-            panic!("VALUES second")
-        };
-        let codes: Vec<_> = values.rows.iter().map(|row| row.code.as_str()).collect();
-        assert_eq!(codes, ["AUD", "VAS"]);
-    }
-
-    #[test]
-    fn a_custom_sources_pane_shows_its_key_parameter_but_never_the_key() {
-        let mut page = docked();
-        let mut endpoint = crate::built_in(COINGECKO).unwrap().endpoint.clone();
-        endpoint.auth = crate::PriceSourceAuth::ApiKey {
-            placement: crate::KeyPlacement::Param,
-            name: "apikey".into(),
-            optional: false,
-        };
-        let custom = crate::interactor::AddPriceSource {
-            name: "broker".into(),
-            endpoint,
-            updates: crate::Updates::Daily,
-        }
-        .run(&*page.sources)
-        .unwrap();
-        page.send(UnitsPageEvent::Select(UnitsRow::Source(custom.id)));
-        let source = source_group(&pane(&page));
-
-        assert_eq!(
-            source.meta.as_deref(),
-            Some("custom · prices every kind · key needed")
-        );
-        let facts = facts(&source);
-        assert!(facts.contains(&("Source", "broker · custom")));
-        assert!(facts.contains(&("Authentication", "API key")));
-        assert!(facts.contains(&("Key parameter", "apikey")));
-        assert_eq!(source.note, None);
-        assert_eq!(
-            button_slugs(&source.buttons),
-            ["test-source", "edit-source", "delete-source"]
-        );
-    }
-
-    #[test]
-    fn a_keyed_sources_api_key_fact_says_saved_or_not_set() {
-        let mut page = docked();
-        page.send(UnitsPageEvent::Select(UnitsRow::Source(COINGECKO)));
-        let api_key = |page: &Page| {
-            source_group(&pane(page))
-                .facts
-                .iter()
-                .find(|fact| fact.label == "API key")
-                .map(|fact| fact.value.clone())
-        };
-        assert_eq!(api_key(&page).as_deref(), Some("Not set"));
-
-        page.sources.put_key(COINGECKO, "CG-1");
-        assert_eq!(api_key(&page).as_deref(), Some("Saved"));
-
-        page.send(UnitsPageEvent::Select(UnitsRow::Source(FRANKFURTER)));
-        assert_eq!(
-            api_key(&page),
-            None,
-            "a source that takes no key has no fact"
-        );
-    }
-
-    #[test]
-    fn the_plus_buttons_open_their_tables_add_dialog_whatever_is_selected() {
+    fn the_plus_button_and_the_manual_units_add_price_source_open_their_add_dialogs() {
         let mut page = Page::new();
-        page.send(UnitsPageEvent::Select(UnitsRow::Source(COINGECKO)));
         assert_eq!(
             page.send(UnitsPageEvent::NewUnit),
             vec![RouterCall::OpenDialog(UnitsDialog::AddUnit)]
         );
-        page.send(UnitsPageEvent::Select(UnitsRow::Unit(UnitId::SEED_AUD)));
+        page.send(UnitsPageEvent::DialogClosed(None));
         assert_eq!(
             page.send(UnitsPageEvent::NewPriceSource),
             vec![RouterCall::OpenDialog(UnitsDialog::AddPriceSource)]
@@ -2571,17 +1927,18 @@ mod tests {
         let mut page = Page::new();
         assert_eq!(
             page.send(UnitsPageEvent::Action(
-                MenuAction::EditSource,
-                UnitsRow::Source(COINGECKO)
+                MenuAction::EditUnit,
+                UnitsRow::Unit(UnitId::SEED_BTC)
             )),
-            vec![RouterCall::OpenDialog(UnitsDialog::EditPriceSource(
-                COINGECKO
+            vec![RouterCall::OpenDialog(UnitsDialog::EditUnit(
+                UnitId::SEED_BTC
             ))]
         );
+        page.send(UnitsPageEvent::DialogClosed(None));
         assert_eq!(
             page.send(UnitsPageEvent::Action(
-                MenuAction::DeleteSource,
-                UnitsRow::Source(COINGECKO)
+                MenuAction::SetPrice,
+                UnitsRow::Unit(UnitId::SEED_BTC)
             )),
             vec![]
         );
@@ -2673,7 +2030,7 @@ mod tests {
     }
 
     #[test]
-    fn add_price_source_and_p_on_a_unit_not_on_this_device_open_the_add_dialog_for_its_name() {
+    fn add_price_source_and_p_on_a_unit_not_on_this_device_hand_it_to_the_router() {
         let mut page = Page::new();
         btc_on(&page, "Broker");
         page.send(UnitsPageEvent::Select(UnitsRow::Unit(UnitId::SEED_BTC)));
@@ -2684,25 +2041,17 @@ mod tests {
                 .any(|hint| hint.chord == "p" && hint.action == "add price source")
         );
 
-        let open = vec![RouterCall::OpenDialog(UnitsDialog::AddPriceSourceFor(
-            UnitId::SEED_BTC,
-        ))];
+        let add = vec![RouterCall::AddLinkedSource(UnitId::SEED_BTC)];
         assert_eq!(
             page.send(UnitsPageEvent::AddLinkedSource(UnitId::SEED_BTC)),
-            open
+            add
         );
-        assert_eq!(page.send(UnitsPageEvent::DialogClosed(None)), []);
-        assert_eq!(page.send(UnitsPageEvent::SetPrice(None)), open);
-        page.send(UnitsPageEvent::DialogClosed(None));
+        assert_eq!(page.send(UnitsPageEvent::SetPrice(None)), add);
         assert_eq!(
             page.send(UnitsPageEvent::SetPrice(Some(UnitId::SEED_BTC))),
-            open
+            add
         );
-        page.send(UnitsPageEvent::DialogClosed(None));
-        assert!(
-            btc_line(&page).not_on_device,
-            "Cancel leaves Units as it was"
-        );
+        assert_eq!(page.view().open_dialog, None, "the Client opens it");
 
         btc_on(&page, "coingecko");
         assert_eq!(
@@ -2713,14 +2062,10 @@ mod tests {
     }
 
     mod fetch_now {
-        use lib_toast::{Notice, ToastKind};
-
         use super::*;
         use crate::fake::LedgerPricesFixture;
         use crate::presenter::test_support::prices;
         use crate::{Precision, PriceLink, UnitKind};
-
-        const BODY: &str = r#"{"date":"2026-10-21","base":"EUR","quote":"AUD","rate":1.6512}"#;
 
         struct Fetching {
             page: Page,
@@ -2771,237 +2116,101 @@ mod tests {
         }
 
         #[test]
-        fn f_on_a_frankfurter_unit_asks_frankfurter_v2_and_its_answer_writes_the_price() {
+        fn f_on_a_unit_whose_source_fetches_hands_it_to_the_router() {
             let mut on = fetching();
             on.page.send(UnitsPageEvent::Select(UnitsRow::Unit(on.eur)));
             assert!(offers_fetch(&on.page));
 
-            assert_eq!(on.page.send(UnitsPageEvent::FetchNow(None)), vec![]);
             assert_eq!(
-                on.prices.transport().urls(),
-                ["https://api.frankfurter.dev/v2/rate/EUR/AUD"]
+                on.page.send(UnitsPageEvent::FetchNow(None)),
+                [RouterCall::FetchUnit(on.eur)]
             );
-
-            let notices = on.prices.land(on.prices.transport().answer_last(200, BODY));
-
             assert_eq!(
-                notices,
-                [Notice::Toast(
-                    ToastKind::Success,
-                    "Fetched EUR at 1.65 AUD".into()
-                )]
+                on.page.send(UnitsPageEvent::Menu(MenuAction::FetchNow)),
+                [],
+                "with no menu open"
             );
-            let line = on
-                .page
-                .view()
-                .units
-                .into_iter()
-                .find(|unit| unit.code == "EUR")
-                .expect("EUR is listed");
-            assert_eq!(line.last_price, "1.65 AUD");
-            assert_eq!(on.prices.fetching().borrow().in_flight(), 0);
-        }
-
-        #[test]
-        fn a_unit_not_on_this_device_is_never_fetched_until_its_source_is_added_then_fetches() {
-            let mut on = fetching();
             on.page
-                .ports
-                .borrow_mut()
-                .units
-                .units
-                .iter_mut()
-                .find(|unit| unit.id == on.eur)
-                .expect("eur")
-                .link
-                .source = "Rates".into();
+                .send(UnitsPageEvent::OpenMenu(UnitsRow::Unit(on.eur)));
+            assert_eq!(
+                on.page.send(UnitsPageEvent::Menu(MenuAction::FetchNow)),
+                [RouterCall::FetchUnit(on.eur)]
+            );
+            assert!(
+                on.prices.transport().requests().is_empty(),
+                "the page fetches nothing"
+            );
+        }
+
+        #[test]
+        fn fetch_all_hands_every_source_to_the_router() {
+            let mut on = fetching();
+
+            assert_eq!(
+                on.page.send(UnitsPageEvent::FetchAll),
+                [RouterCall::FetchAll]
+            );
+            assert_eq!(
+                Page::new().send(UnitsPageEvent::FetchAll),
+                [],
+                "with no fetching"
+            );
+        }
+
+        #[test]
+        fn t_on_a_unit_off_manual_entry_hands_its_link_to_the_router() {
+            let mut on = fetching();
             on.page.send(UnitsPageEvent::Select(UnitsRow::Unit(on.eur)));
-            assert!(!offers_fetch(&on.page));
-            assert_eq!(on.page.send(UnitsPageEvent::FetchNow(None)), vec![]);
-            on.prices.prices().check();
-            assert!(
-                !on.prices
-                    .transport()
-                    .urls()
-                    .iter()
-                    .any(|url| url.contains("frankfurter") && url.contains("EUR")),
-                "nothing asks for it"
-            );
-
-            on.page.send(UnitsPageEvent::AddLinkedSource(on.eur));
-            crate::interactor::AddPriceSource {
-                name: "Rates".into(),
-                endpoint: crate::Endpoint {
-                    address: "https://rates.example".into(),
-                    request: "/{symbol}".into(),
-                    price_path: "/rate".into(),
-                    auth: crate::PriceSourceAuth::None,
-                    headers: Vec::new().into(),
-                    batch: None,
-                    history: None,
-                },
-                updates: crate::Updates::Hourly,
-            }
-            .run(&*on.page.sources)
-            .unwrap();
-            on.page.send(UnitsPageEvent::DialogClosed(Some(
-                UnitsOutcome::SourceSaved {
-                    name: "Rates".into(),
-                    key_stored: None,
-                },
-            )));
-
-            assert!(
-                on.prices
-                    .transport()
-                    .urls()
-                    .contains(&"https://rates.example/EUR".to_string()),
-                "the Unit reads its source and fetches: {:?}",
-                on.prices.transport().urls()
-            );
-            let line = on
-                .page
-                .view()
-                .units
-                .into_iter()
-                .find(|line| line.code == "EUR");
-            assert_eq!(line.map(|line| line.price_source), Some("Rates".into()));
-        }
-
-        /// Adds an active `code` on `link`, presses `f` on it, answers the one request sent with
-        /// `body` and returns that request and the Unit's last price as listed.
-        fn fetch_answered(
-            on: &mut Fetching,
-            code: &str,
-            kind: UnitKind,
-            link: PriceLink,
-            body: &str,
-        ) -> (crate::PriceRequest, String) {
-            let unit = UnitRow::new(
-                code.into(),
-                code.into(),
-                kind,
-                Precision::of_kind(kind),
-                link,
-            );
-            let id = unit.id;
-            on.page.ports.borrow_mut().units.units.push(unit);
-            on.page.send(UnitsPageEvent::Select(UnitsRow::Unit(id)));
-            assert!(offers_fetch(&on.page), "{code}");
-            on.page.send(UnitsPageEvent::FetchNow(None));
-            let requests = on.prices.transport().requests();
-            let [(_, request)] = requests.as_slice() else {
-                panic!("one request for {code}, not {requests:?}");
-            };
-            on.prices.land(on.prices.transport().answer_last(200, body));
-            let line = on
-                .page
-                .view()
-                .units
-                .into_iter()
-                .find(|line| line.code == code)
-                .expect("listed");
-            (request.clone(), line.last_price)
-        }
-
-        #[test]
-        fn f_on_a_coingecko_unit_asks_keyless_in_lower_case_and_its_answer_writes_the_price() {
-            let mut on = fetching();
-            let (request, price) = fetch_answered(
-                &mut on,
-                "ETH",
-                UnitKind::Crypto,
-                PriceLink {
-                    source: "coingecko".into(),
-                    symbol: "bitcoin".into(),
-                    quote: UnitId::SEED_AUD,
-                },
-                include_str!("../../fixtures/prices/coingecko_simple_price.json"),
-            );
-
             assert_eq!(
-                request.url,
-                "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=aud"
+                on.page.send(UnitsPageEvent::Test),
+                [RouterCall::TestLink(on.eur)]
             );
-            assert_eq!(request.headers, [], "keyless, with no key stored");
-            assert_eq!(price, "92,568.00 AUD");
+
+            on.page
+                .send(UnitsPageEvent::Select(UnitsRow::Unit(UnitId::SEED_AUD)));
+            assert_eq!(on.page.send(UnitsPageEvent::Test), [], "Manual entry");
         }
 
         #[test]
-        fn f_on_a_yahoo_unit_sends_its_user_agent_and_its_answer_writes_the_price() {
+        fn o_and_open_source_on_a_unit_whose_source_this_device_has_hand_it_to_the_router() {
             let mut on = fetching();
-            let (request, price) = fetch_answered(
-                &mut on,
-                "BHP",
-                UnitKind::Equity,
-                PriceLink {
-                    source: "yahoo-finance".into(),
-                    symbol: "BHP.AX".into(),
-                    quote: UnitId::SEED_AUD,
-                },
-                include_str!("../../fixtures/prices/yahoo_chart.json"),
-            );
+            on.page.send(UnitsPageEvent::SetDocked(true));
+            on.page.send(UnitsPageEvent::Select(UnitsRow::Unit(on.eur)));
+            let open = [RouterCall::OpenSource(on.eur)];
 
+            assert_eq!(on.page.send(UnitsPageEvent::OpenSource(None)), open);
             assert_eq!(
-                request.headers,
-                [(
-                    "User-Agent".to_string(),
-                    format!("Personal-Ledger/{}", env!("CARGO_PKG_VERSION"))
-                )]
+                on.page.presenter.keymap().event("o"),
+                Some(UnitsPageEvent::OpenSource(None))
             );
-            assert_eq!(price, "52.52 AUD");
+            let button = source_group(&pane(&on.page)).buttons[0].clone();
+            assert_eq!(button.slug, "open-source");
+            assert_eq!(button.label, "Open source");
+            assert_eq!(on.page.send(button.event), open);
+
+            on.page
+                .send(UnitsPageEvent::Select(UnitsRow::Unit(UnitId::SEED_VAS)));
+            assert_eq!(
+                on.page.send(UnitsPageEvent::OpenSource(None)),
+                [],
+                "Manual entry adds a source rather than opening one"
+            );
+            btc_on(&on.page, "Broker");
+            assert_eq!(
+                on.page
+                    .send(UnitsPageEvent::OpenSource(Some(UnitId::SEED_BTC))),
+                [],
+                "a source this device lacks"
+            );
         }
 
         #[test]
-        fn f_on_a_custom_sources_unit_sends_its_headers_as_entered_and_writes_the_price() {
-            let mut on = fetching();
-            let source = crate::interactor::AddPriceSource {
-                name: "Broker".into(),
-                endpoint: crate::Endpoint {
-                    address: "https://broker.example".to_string().into(),
-                    request: "/quote/{symbol_lower}?in={quote}".to_string().into(),
-                    price_path: "/quote/last".to_string().into(),
-                    auth: crate::PriceSourceAuth::None,
-                    headers: vec![crate::RequestHeader {
-                        name: "X-Client".to_string().into(),
-                        value: "ledger; v1".to_string().into(),
-                    }]
-                    .into(),
-                    batch: None,
-                    history: None,
-                },
-                updates: crate::Updates::Hourly,
-            }
-            .run(&*on.page.sources)
-            .unwrap();
-
-            let (request, price) = fetch_answered(
-                &mut on,
-                "ABC",
-                UnitKind::Equity,
-                PriceLink {
-                    source: source.name.clone(),
-                    symbol: "ABC".into(),
-                    quote: UnitId::SEED_AUD,
-                },
-                r#"{"quote":{"last":"12.5"}}"#,
-            );
-
-            assert_eq!(request.url, "https://broker.example/quote/abc?in=AUD");
-            assert_eq!(
-                request.headers,
-                [("X-Client".to_string(), "ledger; v1".to_string())]
-            );
-            assert_eq!(price, "12.50 AUD");
-        }
-
-        #[test]
-        fn f_is_not_offered_and_sends_nothing_on_manual_entry_or_a_deactivated_unit() {
+        fn f_is_not_offered_and_hands_nothing_on_manual_entry_or_a_deactivated_unit() {
             let mut on = fetching();
             on.page
                 .send(UnitsPageEvent::Select(UnitsRow::Unit(UnitId::SEED_VAS)));
             assert!(!offers_fetch(&on.page));
-            on.page.send(UnitsPageEvent::FetchNow(None));
+            assert_eq!(on.page.send(UnitsPageEvent::FetchNow(None)), []);
 
             on.page
                 .ports
@@ -3014,145 +2223,11 @@ mod tests {
                 .is_active = false;
             on.page.send(UnitsPageEvent::Select(UnitsRow::Unit(on.eur)));
             assert!(!offers_fetch(&on.page));
-            on.page.send(UnitsPageEvent::FetchNow(None));
-
-            assert!(on.prices.transport().requests().is_empty());
-        }
-
-        fn notices(calls: Vec<RouterCall>) -> Vec<Notice> {
-            calls
-                .into_iter()
-                .filter_map(|call| match call {
-                    RouterCall::Notice(notice) => Some(notice),
-                    _ => None,
-                })
-                .collect()
-        }
-
-        fn info(text: &str) -> Notice {
-            Notice::Toast(ToastKind::Info, text.into())
+            assert_eq!(on.page.send(UnitsPageEvent::FetchNow(None)), []);
         }
 
         #[test]
-        fn f_on_a_source_row_fetches_its_units_and_tells_it_started_on_a_toast_alone() {
-            let mut on = fetching();
-            on.page
-                .send(UnitsPageEvent::Select(UnitsRow::Source(FRANKFURTER)));
-            assert!(offers_fetch(&on.page));
-
-            let told = notices(on.page.send(UnitsPageEvent::FetchNow(None)));
-
-            assert_eq!(told, [info("Fetching prices from Frankfurter\u{2026}")]);
-            assert_eq!(
-                on.prices.transport().urls(),
-                ["https://api.frankfurter.dev/v2/rate/EUR/AUD"]
-            );
-            assert_eq!(
-                eur_line(&on.page).last_age.as_deref(),
-                Some("Fetching\u{2026}")
-            );
-            assert_eq!(frankfurter_line(&on.page).last_updated, "Fetching\u{2026}");
-        }
-
-        #[test]
-        fn a_second_press_while_the_round_is_out_gives_an_info_toast_and_sends_nothing() {
-            let mut on = fetching();
-            on.page
-                .send(UnitsPageEvent::Select(UnitsRow::Source(FRANKFURTER)));
-            on.page.send(UnitsPageEvent::FetchNow(None));
-
-            let told = notices(on.page.send(UnitsPageEvent::FetchNow(None)));
-
-            assert_eq!(told, [info("Already fetching prices from Frankfurter")]);
-            assert_eq!(on.prices.transport().requests().len(), 1);
-        }
-
-        #[test]
-        fn the_round_landing_writes_one_toast_and_clears_the_rows() {
-            let mut on = fetching();
-            let usd = UnitRow::new(
-                "USD".into(),
-                "US dollar".into(),
-                UnitKind::Currency,
-                Precision::of_kind(UnitKind::Currency),
-                PriceLink {
-                    source: "frankfurter".into(),
-                    symbol: "USD".into(),
-                    quote: UnitId::SEED_AUD,
-                },
-            );
-            on.page.ports.borrow_mut().units.units.push(usd);
-            on.page
-                .send(UnitsPageEvent::Select(UnitsRow::Source(FRANKFURTER)));
-            on.page.send(UnitsPageEvent::FetchNow(None));
-            let mut notices = on.prices.land(on.prices.transport().answer_last(200, BODY));
-            assert_eq!(notices, [], "the round is held until its last response");
-            let first = on.prices.transport().requests()[0].0;
-            notices.extend(on.prices.land(on.prices.transport().answer(
-                first,
-                crate::TransportOutcome::Answered {
-                    status: 200,
-                    body: BODY.into(),
-                    retry_after: None,
-                },
-            )));
-
-            assert_eq!(
-                notices,
-                [Notice::Toast(
-                    ToastKind::Success,
-                    "Fetched 2 prices from Frankfurter".into()
-                )]
-            );
-            assert_ne!(
-                eur_line(&on.page).last_age.as_deref(),
-                Some("Fetching\u{2026}")
-            );
-            assert_ne!(frankfurter_line(&on.page).last_updated, "Fetching\u{2026}");
-        }
-
-        #[test]
-        fn fetch_all_starts_a_round_on_every_fetching_source_with_a_toast_each() {
-            let mut on = fetching();
-
-            let told = notices(on.page.send(UnitsPageEvent::FetchAll));
-
-            let sources = on.page.view().price_sources;
-            assert!(sources.iter().any(|source| source.id == COINGECKO));
-            assert_eq!(
-                told,
-                [
-                    info("Fetching prices from CoinGecko\u{2026}"),
-                    info("Fetching prices from Frankfurter\u{2026}"),
-                ]
-            );
-            let after = on.prices.land(on.prices.transport().answer_last(200, BODY));
-            assert!(
-                !after
-                    .iter()
-                    .any(|notice| matches!(notice, Notice::Status(_))),
-                "a landing round leaves the status line to the Shell: {after:?}"
-            );
-        }
-
-        #[test]
-        fn fetch_all_while_every_round_is_out_only_gives_info_toasts() {
-            let mut on = fetching();
-            on.page.send(UnitsPageEvent::FetchAll);
-            let sent = on.prices.transport().requests().len();
-
-            let told = notices(on.page.send(UnitsPageEvent::FetchAll));
-
-            assert!(
-                told.iter()
-                    .all(|notice| matches!(notice, Notice::Toast(ToastKind::Info, _))),
-                "{told:?}"
-            );
-            assert_eq!(on.prices.transport().requests().len(), sent);
-        }
-
-        #[test]
-        fn fetch_price_now_is_in_both_row_menus_but_not_on_manual_entry_or_a_deactivated_unit() {
+        fn fetch_price_now_is_in_a_units_menu_but_not_on_manual_entry_or_a_deactivated_unit() {
             let mut on = fetching();
             let eur = on.eur;
             let entries = |on: &mut Fetching, row| {
@@ -3171,13 +2246,9 @@ mod tests {
 
             assert!(entries(&mut on, UnitsRow::Unit(eur)).contains(&"Fetch price now".into()));
             assert!(
-                entries(&mut on, UnitsRow::Source(FRANKFURTER)).contains(&"Fetch price now".into())
-            );
-            assert!(
                 !entries(&mut on, UnitsRow::Unit(UnitId::SEED_VAS))
                     .contains(&"Fetch price now".into())
             );
-            assert!(entries(&mut on, UnitsRow::Source(crate::MANUAL_ENTRY)).is_empty());
             on.page
                 .ports
                 .borrow_mut()
@@ -3209,166 +2280,6 @@ mod tests {
                     .any(|listed| listed.name == "units fetch-all")
             );
         }
-
-        fn eur_line(page: &Page) -> UnitLine {
-            page.view()
-                .units
-                .into_iter()
-                .find(|unit| unit.code == "EUR")
-                .expect("EUR is listed")
-        }
-
-        fn frankfurter_line(page: &Page) -> SourceLine {
-            page.view()
-                .price_sources
-                .into_iter()
-                .find(|source| source.id == FRANKFURTER)
-                .expect("Frankfurter is listed")
-        }
-
-        fn last_fetch(group: &SourceGroup) -> Option<String> {
-            group
-                .facts
-                .iter()
-                .find(|fact| fact.label == "Last fetch")
-                .map(|fact| fact.value.clone())
-        }
-
-        /// Fetches EUR now and answers it with `status` and `body`, through the Client's door.
-        fn fetch_eur(on: &mut Fetching, status: u16, body: &str) -> Vec<Notice> {
-            on.page.send(UnitsPageEvent::Select(UnitsRow::Unit(on.eur)));
-            on.page.send(UnitsPageEvent::FetchNow(None));
-            on.prices
-                .land(on.prices.transport().answer_last(status, body))
-        }
-
-        #[test]
-        fn f_held_by_a_retry_after_raises_one_waiting_toast_and_the_pump_adds_nothing() {
-            let mut on = fetching();
-            on.page.send(UnitsPageEvent::Select(UnitsRow::Unit(on.eur)));
-            on.page.send(UnitsPageEvent::FetchNow(None));
-            on.prices
-                .land(on.prices.transport().answer_last_with(429, "", Some("40")));
-
-            let told = notices(on.page.send(UnitsPageEvent::FetchNow(None)));
-            let pumped = on.prices.pump();
-
-            assert_eq!(told, [info("Waiting for Frankfurter, 40 s\u{2026}")]);
-            assert_eq!(pumped, [], "the page already said so");
-        }
-
-        #[test]
-        fn price_history_shows_a_fetch_nows_backfill_in_place_then_its_failure() {
-            let mut on = fetching();
-            let today = test_support::now().date_utc();
-            on.page
-                .ports
-                .borrow_mut()
-                .units
-                .units
-                .iter_mut()
-                .find(|unit| unit.id == on.eur)
-                .expect("eur")
-                .created_on = Some(today.add_days(-3 * 7));
-            let backfill = |page: &Page| page.view().history.expect("eur's history").backfill;
-
-            let notices = fetch_eur(&mut on, 200, BODY);
-            assert_eq!(
-                backfill(&on.page).as_deref(),
-                Some("Fetching history\u{2026}")
-            );
-            assert!(
-                notices.iter().all(
-                    |notice| !matches!(notice, Notice::Toast(_, text) if text.contains("history"))
-                ),
-                "a backfill never toasts"
-            );
-
-            let notices = on.prices.land(on.prices.transport().answer_last(503, ""));
-
-            assert_eq!(
-                backfill(&on.page).as_deref(),
-                Some("History failed \u{b7} Source error \u{b7} tries again in 10 minutes")
-            );
-            assert_eq!(notices, [], "no Toast, and no status");
-            assert_eq!(
-                eur_line(&on.page).fetch_failed_tag,
-                None,
-                "a history failure never flags the fetch"
-            );
-        }
-
-        #[test]
-        fn a_unit_failure_flags_the_row_the_history_and_the_panes_last_fetch() {
-            let mut on = fetching();
-            on.page.send(UnitsPageEvent::SetDocked(true));
-            let before = eur_line(&on.page);
-            assert_eq!(before.fetch_failed_tag, None);
-            assert_eq!(
-                last_fetch(&source_group(&pane(&on.page))),
-                None,
-                "not tried yet"
-            );
-
-            fetch_eur(&mut on, 404, r#"{"message":"not found"}"#);
-
-            let line = eur_line(&on.page);
-            assert_eq!(line.fetch_failed_tag.as_deref(), Some("fetch failed"));
-            assert_eq!(line.flags, "fetch failed");
-            assert_eq!(line.kind_meta, "Currency · fetch failed");
-            assert_eq!(
-                last_fetch(&source_group(&pane(&on.page))).as_deref(),
-                Some(
-                    "Failed just now · Not found: Frankfurter has no EUR in AUD · tries again in 24 hours"
-                )
-            );
-            assert_eq!(
-                on.page
-                    .view()
-                    .history
-                    .expect("eur's history")
-                    .warning
-                    .as_deref(),
-                Some("⚠ fetch failed")
-            );
-            let source = frankfurter_line(&on.page);
-            assert!(!source.failed, "a Unit failure stays on its Unit's row");
-        }
-
-        #[test]
-        fn a_round_failure_shows_its_reason_in_last_updated_until_the_next_success() {
-            let mut on = fetching();
-            on.page.send(UnitsPageEvent::SetDocked(true));
-
-            fetch_eur(&mut on, 503, "");
-
-            let source = frankfurter_line(&on.page);
-            assert_eq!(source.last_updated, "Source error");
-            assert!(source.failed);
-            assert!(!source.not_fetched);
-            on.page
-                .send(UnitsPageEvent::Select(UnitsRow::Source(FRANKFURTER)));
-            assert_eq!(
-                last_fetch(&source_group(&pane(&on.page))).as_deref(),
-                Some(
-                    "Failed just now · Source error: Frankfurter answered with an error · tries again in 24 hours"
-                )
-            );
-
-            fetch_eur(&mut on, 200, BODY);
-
-            let source = frankfurter_line(&on.page);
-            assert_eq!(source.last_updated, "just now");
-            assert!(!source.failed);
-            assert_eq!(eur_line(&on.page).fetch_failed_tag, None);
-            on.page
-                .send(UnitsPageEvent::Select(UnitsRow::Source(FRANKFURTER)));
-            assert_eq!(
-                last_fetch(&source_group(&pane(&on.page))).as_deref(),
-                Some("Fetched just now")
-            );
-        }
-
         #[test]
         fn a_price_past_twice_its_sources_interval_is_out_of_date_but_never_on_manual_entry() {
             let on = fetching();
@@ -3406,147 +2317,11 @@ mod tests {
         }
 
         #[test]
-        fn f_on_a_source_needing_a_key_sends_nothing_and_warns_key_missing() {
-            let mut on = fetching();
-            let id = PriceSourceId::new();
-            on.page
-                .sources
-                .push(crate::PriceSourceRecord::Custom(crate::CustomSource {
-                    id,
-                    name: "Rates".into(),
-                    endpoint: crate::Endpoint {
-                        address: "https://rates.example".into(),
-                        request: "/{symbol}".into(),
-                        price_path: "/rate".into(),
-                        auth: crate::PriceSourceAuth::ApiKey {
-                            placement: crate::KeyPlacement::Header,
-                            name: "x-key".into(),
-                            optional: false,
-                        },
-                        headers: Vec::new().into(),
-                        batch: None,
-                        history: None,
-                    },
-                    updates: crate::Updates::Hourly,
-                }));
-            on.page
-                .ports
-                .borrow_mut()
-                .units
-                .units
-                .iter_mut()
-                .find(|unit| unit.id == on.eur)
-                .expect("eur")
-                .link
-                .source = "Rates".into();
-            on.page.send(UnitsPageEvent::Select(UnitsRow::Unit(on.eur)));
-
-            let calls = on.page.send(UnitsPageEvent::FetchNow(None));
-
-            assert!(on.prices.transport().requests().is_empty());
-            assert_eq!(
-                calls,
-                [RouterCall::Notice(Notice::Toast(
-                    ToastKind::Warning,
-                    "Couldn't fetch from Rates: no API key on this device".into()
-                ))]
-            );
-            assert_eq!(
-                eur_line(&on.page).fetch_failed_tag.as_deref(),
-                Some("fetch failed")
-            );
-        }
-
-        #[test]
         fn a_page_with_no_fetching_offers_no_f() {
             let mut page = Page::new();
             page.send(UnitsPageEvent::Select(UnitsRow::Unit(UnitId::SEED_BTC)));
 
             assert!(!offers_fetch(&page));
-        }
-
-        /// `t` on a row: a test in the background, answered with one Toast and writing nothing.
-        mod testing {
-            use super::*;
-            use crate::price_source;
-
-            /// Hands the newest request's answer to the fetched-prices Presenter, returning what
-            /// it raised.
-            fn answer(on: &mut Fetching, status: u16, body: &str) -> Vec<Notice> {
-                on.prices
-                    .land(on.prices.transport().answer_last(status, body))
-            }
-
-            /// Whether the test left any trace: a price on EUR, or a fetch held for it or
-            /// Frankfurter.
-            fn wrote_nothing(on: &Fetching) -> bool {
-                let ports = on.page.ports.borrow();
-                let eur = ports.units.units.iter().find(|unit| unit.id == on.eur);
-                let records = on.page.sources.records();
-                let source =
-                    price_source(&records, "Manual entry", FRANKFURTER).expect("a built-in");
-                let fetching = on.prices.fetching().borrow();
-                eur.is_some_and(|eur| eur.prices.is_empty())
-                    && fetching.source_fetch(&source).is_none()
-                    && eur.is_some_and(|eur| fetching.unit_fetch(eur, &source).is_none())
-                    && on.page.sources.exposed().is_empty()
-            }
-
-            #[test]
-            fn t_on_a_price_source_tests_its_first_unit_and_a_price_raises_one_info_toast() {
-                let mut on = fetching();
-                on.page
-                    .send(UnitsPageEvent::Select(UnitsRow::Source(FRANKFURTER)));
-
-                assert_eq!(on.page.send(UnitsPageEvent::Test), vec![]);
-                assert_eq!(
-                    on.prices.transport().urls(),
-                    ["https://api.frankfurter.dev/v2/rate/EUR/AUD"]
-                );
-                assert!(
-                    on.page
-                        .view()
-                        .units
-                        .iter()
-                        .all(|unit| unit.last_age != Some("Fetching\u{2026}".into())),
-                    "a test is no fetch"
-                );
-
-                assert_eq!(
-                    answer(&mut on, 200, BODY),
-                    [Notice::Toast(
-                        ToastKind::Info,
-                        "Frankfurter works: EUR · 1.65 AUD · 0 ms".into()
-                    )]
-                );
-                assert!(wrote_nothing(&on));
-            }
-
-            #[test]
-            fn t_on_a_source_valuing_no_unit_opens_its_edit_dialog_and_on_manual_entry_nothing() {
-                let mut on = fetching();
-                let eur = on.eur;
-                on.page
-                    .ports
-                    .borrow_mut()
-                    .units
-                    .units
-                    .retain(|unit| unit.id != eur);
-                on.page
-                    .send(UnitsPageEvent::Select(UnitsRow::Source(FRANKFURTER)));
-
-                assert_eq!(
-                    on.page.send(UnitsPageEvent::Test),
-                    [RouterCall::OpenDialog(UnitsDialog::EditPriceSource(
-                        FRANKFURTER
-                    ))]
-                );
-                on.page.send(UnitsPageEvent::DialogClosed(None));
-                on.page
-                    .send(UnitsPageEvent::Select(UnitsRow::Unit(UnitId::SEED_AUD)));
-                assert_eq!(on.page.send(UnitsPageEvent::Test), vec![]);
-                assert!(on.prices.transport().requests().is_empty());
-            }
         }
     }
 
@@ -3609,24 +2384,6 @@ mod tests {
         assert_eq!(history.sparkline.last(), Some(&148_212.40));
         assert_eq!(history.empty, None);
     }
-
-    #[test]
-    fn price_history_keeps_the_last_unit_while_a_price_source_is_selected() {
-        let mut page = Page::new();
-        page.send(UnitsPageEvent::Select(UnitsRow::Unit(UnitId::SEED_BTC)));
-        page.send(UnitsPageEvent::NextTable);
-        assert!(
-            page.view()
-                .price_sources
-                .iter()
-                .any(|source| source.selected)
-        );
-        assert_eq!(history(&page).unit, UnitId::SEED_BTC);
-
-        page.send(UnitsPageEvent::Select(UnitsRow::Unit(UnitId::SEED_VAS)));
-        assert_eq!(history(&page).unit, UnitId::SEED_VAS);
-    }
-
     #[test]
     fn a_unit_on_a_custom_source_with_no_history_request_says_its_past_weeks_fill_only_by_hand() {
         let mut page = Page::new();
@@ -3775,11 +2532,5 @@ mod tests {
         assert_eq!(Some(&**group), page.view().history.as_ref());
         assert_eq!(group.open_hint, "o all prices");
         assert_eq!(group.pane_hint.as_deref(), Some("o opens all 52 weeks"));
-
-        page.send(UnitsPageEvent::NextTable);
-        assert!(
-            !slugs(&pane(&page)).contains(&"history"),
-            "a Price Source's pane has none"
-        );
     }
 }

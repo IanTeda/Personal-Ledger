@@ -18,6 +18,12 @@
 //! At X-Large the page docks the detail pane at the View's right edge (TUI-055, `pane.rs`). The
 //! View tells the page through `UnitsPageEvent::SetDocked` when the Window Size crosses into or
 //! out of X-Large, so its outcomes land in the pane's ACTIVITY instead of raising a Toast.
+//!
+//! The Price Sources table is its own Presenter (#1869). The View holds which table has focus: a
+//! key goes to the focused table's Presenter, `tab` crosses once it declines, the focused table
+//! draws the pane and the summary, and the other keeps its selection, drawn bold rather than
+//! reversed. The Units page's pricing hand-offs (`f`, `t`, `p`, `o`) are answered on the table,
+//! inside the same input; `o` then focuses it.
 
 use crossterm::event::{KeyCode, KeyEvent};
 use lib_list_cursor::Step;
@@ -26,8 +32,9 @@ use lib_shell::{DialogCommand, WindowSize};
 use lib_toast::ToastKind;
 use lib_units::SharedPorts;
 use lib_units::presenter::{
-    HistoryRow, SourceLine, Trend, UnitLine, UnitPricesEvent, UnitPricesViewModel, UnitsPageEvent,
-    UnitsPagePresenter, UnitsPageViewModel, UnitsRow,
+    HistoryRow, PriceSourcesTableEvent, PriceSourcesTablePresenter, PriceSourcesTableViewModel,
+    SourceLine, Trend, UnitLine, UnitPricesEvent, UnitPricesViewModel, UnitsPageEvent,
+    UnitsPagePresenter, UnitsPageViewModel,
 };
 use lib_viper::keymap::Keymap;
 use lib_viper::presenter::{PagePresenter as _, Presenter as _};
@@ -45,7 +52,7 @@ use crate::colours::Colours;
 use crate::keys::chord;
 use crate::msg;
 use crate::units::UnitsSetup;
-use crate::units::router::Router;
+use crate::units::router::{Handoff, Router};
 use crate::units::view::dialog::Dialog;
 use crate::units::view::pane::{self, PaneKeys};
 use crate::units::view::prices;
@@ -103,9 +110,22 @@ const KEYBIND_HINTS_HEIGHT: u16 = 4 + 3;
 /// What separates one key hint from the next.
 pub(super) const HINT_SEPARATOR: &str = "  \u{b7}  ";
 
-/// The Units page: its Presenter on the shared ports, and the Dialog open over it.
+/// Which of the page's tables has the keyboard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Table {
+    Units,
+    PriceSources,
+}
+
+/// The Units page: its two tables' Presenters on the shared ports, which has focus, and the
+/// Dialog open over it.
 pub struct UnitsView {
     presenter: UnitsPagePresenter,
+    /// The Price Sources table beside the Units table.
+    sources: PriceSourcesTablePresenter,
+    focus: Table,
+    /// The table whose Presenter opened the Dialog, which its outcome goes back to.
+    dialog_owner: Table,
     /// What ends each input: the Units, its stores and the commit, as the Open Ledger holds them.
     setup: UnitsSetup,
     dialog_keymap: Keymap<DialogCommand>,
@@ -129,8 +149,18 @@ impl UnitsView {
             &setup.config,
         )
         .with_fetching(setup.fetching.clone());
+        let sources = PriceSourcesTablePresenter::new(
+            setup.ports.clone(),
+            setup.sources.clone(),
+            setup.clock.clone(),
+            &setup.config,
+        )
+        .with_fetching(setup.fetching.clone());
         Self {
             presenter,
+            sources,
+            focus: Table::Units,
+            dialog_owner: Table::Units,
             setup: setup.clone(),
             dialog_keymap: setup.dialog_keymap.clone(),
             dialog: None,
@@ -144,6 +174,16 @@ impl UnitsView {
         self.presenter.view_model()
     }
 
+    /// The Price Sources table as drawn.
+    pub fn sources_view_model(&self) -> PriceSourcesTableViewModel {
+        self.sources.view_model()
+    }
+
+    /// The table that has focus.
+    pub fn focused(&self) -> Table {
+        self.focus
+    }
+
     /// The Unit prices view as drawn, while it shows.
     pub fn prices_view_model(&self) -> Option<UnitPricesViewModel> {
         self.presenter.view_model().prices
@@ -155,14 +195,64 @@ impl UnitsView {
     }
 
     /// Sends `event` to the page Presenter, which holds the prices view and hands it its events,
-    /// hosts any Dialog it asked for, and commits whatever it wrote as one transaction.
+    /// hosts any Dialog it asked for, answers its hand-offs on the Price Sources table, and
+    /// commits whatever it wrote as one transaction.
     fn send(&mut self, event: UnitsPageEvent) {
         let mut router = Router::on(&self.setup, &mut self.toasts);
         self.presenter.handle(event, &mut router);
         let opened = router.opened.take();
-        self.setup.commit();
+        let handed = std::mem::take(&mut router.handed);
         if opened.is_some() {
             self.dialog = opened;
+            self.dialog_owner = Table::Units;
+        }
+        for handoff in handed {
+            match handoff {
+                Handoff::Table(event) => self.send_to_sources(event),
+                Handoff::OpenSource(unit) => {
+                    self.send_to_sources(PriceSourcesTableEvent::ShowSourceOf(unit));
+                    self.focus = Table::PriceSources;
+                }
+            }
+        }
+        self.setup.commit();
+    }
+
+    /// Sends `event` to the Price Sources table's Presenter and hosts any Dialog it asked for.
+    /// The caller commits.
+    fn send_to_sources(&mut self, event: PriceSourcesTableEvent) {
+        let mut router = Router::on(&self.setup, &mut self.toasts);
+        self.sources.handle(event, &mut router);
+        if let Some(opened) = router.opened.take() {
+            self.dialog = Some(opened);
+            self.dialog_owner = Table::PriceSources;
+        }
+    }
+
+    /// `event`, the Units keymap's, on the focused table: the Price Sources table takes its own
+    /// events, a `tab` either table declines crosses to the other, and a Unit's event the table
+    /// declines goes on to the Units table.
+    fn send_focused(&mut self, event: UnitsPageEvent) {
+        if self.focus == Table::Units {
+            if event == UnitsPageEvent::NextTable {
+                self.focus = Table::PriceSources;
+                return;
+            }
+            self.send(event);
+            return;
+        }
+        let table = PriceSourcesTableEvent::from_units(event.clone());
+        if self.sources.takes(&table) {
+            self.send_to_sources(table);
+            self.setup.commit();
+        } else if event == UnitsPageEvent::NextTable {
+            self.focus = Table::Units;
+        } else {
+            // A Command naming a Unit takes the Units table's focus with it.
+            if event.named().is_some() {
+                self.focus = Table::Units;
+            }
+            self.send(event);
         }
     }
 
@@ -201,7 +291,13 @@ impl UnitsView {
         self.setup.commit();
         if let Some(outcome) = closed {
             self.dialog = None;
-            self.send(UnitsPageEvent::DialogClosed(outcome));
+            match self.dialog_owner {
+                Table::Units => self.send(UnitsPageEvent::DialogClosed(outcome)),
+                Table::PriceSources => {
+                    self.send_to_sources(PriceSourcesTableEvent::DialogClosed(outcome));
+                    self.setup.commit();
+                }
+            }
         }
     }
 
@@ -236,7 +332,7 @@ impl View for UnitsView {
             return Some(Action::NoOp);
         }
         let event = self.page_event(key)?;
-        self.send(event);
+        self.send_focused(event);
         Some(Action::NoOp)
     }
 
@@ -247,7 +343,7 @@ impl View for UnitsView {
             Action::RunUnitsCommand(event) => event.clone(),
             _ => return,
         };
-        self.send(event);
+        self.send_focused(event);
     }
 
     fn view(&self, frame: &mut Frame<'_>, area: Rect, _size: WindowSize, c: &Colours) {
@@ -255,6 +351,7 @@ impl View for UnitsView {
             return;
         }
         let view = self.presenter.view_model();
+        let sources = self.sources.view_model();
         let rows = Layout::default()
             .direction(Direction::Vertical)
             .constraints([Constraint::Length(1), Constraint::Min(0)])
@@ -272,10 +369,10 @@ impl View for UnitsView {
             .spacing(2)
             .split(rows[1]);
 
-        render_left_column(frame, columns[0], &view, c);
-        render_price_history(frame, columns[1], &view, c);
+        render_left_column(frame, columns[0], &view, &sources, self.focus, c);
+        render_price_history(frame, columns[1], &view, &sources, self.focus, c);
         if view.pane.is_some() {
-            self.render_pane(frame, columns[2], &view, c);
+            self.render_pane(frame, columns[2], c);
         }
     }
 
@@ -284,6 +381,8 @@ impl View for UnitsView {
         if docked != self.docked {
             self.docked = docked;
             self.send(UnitsPageEvent::SetDocked(docked));
+            self.send_to_sources(PriceSourcesTableEvent::SetDocked(docked));
+            self.setup.commit();
         }
     }
 
@@ -369,38 +468,61 @@ impl UnitsView {
         )
     }
 
-    /// The detail pane for `view`'s selection in `area`, if the page is docked. Settings › Units
-    /// draws it beside its own tables, as this View does beside its own.
-    pub fn render_pane(
-        &self,
-        frame: &mut Frame<'_>,
-        area: Rect,
-        view: &UnitsPageViewModel,
-        c: &Colours,
-    ) {
-        if let Some(detail) = &view.pane {
-            let keys = PaneKeys {
-                keymap: self.presenter.keymap(),
-                selected: selected_row(view),
-                sources: &view.price_sources_heading,
-            };
-            pane::render(frame, area, detail, &keys, c);
+    /// The focused table's detail pane for its selection in `area`, if the page is docked.
+    /// Settings › Units draws it beside its own tables, as this View does beside its own.
+    pub fn render_pane(&self, frame: &mut Frame<'_>, area: Rect, c: &Colours) {
+        let keymap = self.presenter.keymap();
+        match self.focus {
+            Table::Units => {
+                let view = self.presenter.view_model();
+                let selected = view
+                    .units
+                    .iter()
+                    .find(|unit| unit.selected)
+                    .map(|unit| unit.id);
+                let command = |event: &UnitsPageEvent| pane::unit_command(event, selected);
+                if let Some(detail) = &view.pane {
+                    let keys = PaneKeys {
+                        keymap,
+                        command: &command,
+                        sources: &self.sources.view_model().heading,
+                    };
+                    pane::render(frame, area, detail, &keys, c);
+                }
+            }
+            Table::PriceSources => {
+                let view = self.sources.view_model();
+                let selected = view
+                    .sources
+                    .iter()
+                    .find(|source| source.selected)
+                    .map(|source| source.id);
+                let command =
+                    |event: &PriceSourcesTableEvent| pane::source_command(event, selected);
+                if let Some(detail) = &view.pane {
+                    let keys = PaneKeys {
+                        keymap,
+                        command: &command,
+                        sources: &view.heading,
+                    };
+                    pane::render(frame, area, detail, &keys, c);
+                }
+            }
         }
     }
 }
 
-/// The row the selection is on, in either table.
-fn selected_row(view: &UnitsPageViewModel) -> Option<UnitsRow> {
-    let unit = view.units.iter().find(|unit| unit.selected);
-    let source = view.price_sources.iter().find(|source| source.selected);
-    unit.map(|unit| UnitsRow::Unit(unit.id))
-        .or_else(|| source.map(|source| UnitsRow::Source(source.id)))
-}
-
 /// The left column: the two tables above the summary, which is sized to its content so the
 /// tables take whatever height is left.
-fn render_left_column(frame: &mut Frame<'_>, area: Rect, view: &UnitsPageViewModel, c: &Colours) {
-    let sources_height = u16::try_from(view.price_sources.len())
+fn render_left_column(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    view: &UnitsPageViewModel,
+    sources: &PriceSourcesTableViewModel,
+    focus: Table,
+    c: &Colours,
+) {
+    let sources_height = u16::try_from(sources.sources.len())
         .unwrap_or(u16::MAX)
         .saturating_add(4);
     let rows = Layout::default()
@@ -412,9 +534,9 @@ fn render_left_column(frame: &mut Frame<'_>, area: Rect, view: &UnitsPageViewMod
         ])
         .split(area);
 
-    render_unit_table(frame, rows[0], view, c);
-    render_source_table(frame, rows[1], view, c);
-    render_summary(frame, rows[2], view, c);
+    render_unit_table(frame, rows[0], view, focus == Table::Units, c);
+    render_source_table(frame, rows[1], sources, focus == Table::PriceSources, c);
+    render_summary(frame, rows[2], view, sources, focus, c);
 }
 
 /// A table section's heading row: a dim label left and a dim tag right.
@@ -441,8 +563,15 @@ pub(super) fn scroll_offset(selected: Option<usize>, visible: usize) -> usize {
 }
 
 /// The Units table (top left): a "UNITS · N OF total" heading over CODE / TYPE / PRICE SOURCE,
-/// scrolled to keep the selection in view, with a scrollbar on its right edge.
-fn render_unit_table(frame: &mut Frame<'_>, area: Rect, view: &UnitsPageViewModel, c: &Colours) {
+/// scrolled to keep the selection in view, with a scrollbar on its right edge. Its selection is
+/// reversed while it has `focused`, and bold while the Price Sources table has focus.
+fn render_unit_table(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    view: &UnitsPageViewModel,
+    focused: bool,
+    c: &Colours,
+) {
     let [content, scrollbar_column] =
         Layout::horizontal([Constraint::Min(0), Constraint::Length(1)])
             .spacing(1)
@@ -488,7 +617,7 @@ fn render_unit_table(frame: &mut Frame<'_>, area: Rect, view: &UnitsPageViewMode
             height: 1,
             ..body
         };
-        render_unit_row(frame, row, unit, c);
+        render_unit_row(frame, row, unit, focused, c);
     }
 
     let mut scrollbar_state = ScrollbarState::new(view.units.len())
@@ -508,15 +637,21 @@ fn render_unit_table(frame: &mut Frame<'_>, area: Rect, view: &UnitsPageViewMode
 }
 
 /// One Unit row. Its type carries the base and inactive flags (`Currency · base`); an inactive
-/// Unit draws dim throughout, and the selected row reverses.
-fn render_unit_row(frame: &mut Frame<'_>, area: Rect, unit: &UnitLine, c: &Colours) {
-    if unit.selected {
+/// Unit draws dim throughout, and the selected row reverses while its table has `focused`, its
+/// code bold while it hasn't.
+fn render_unit_row(frame: &mut Frame<'_>, area: Rect, unit: &UnitLine, focused: bool, c: &Colours) {
+    let reversed = unit.selected && focused;
+    if reversed {
         frame.render_widget(Block::new().style(c.selection()), area);
     }
     let dim = c.muted();
     let inactive = unit.inactive_tag.is_some();
-    let code_style = if inactive { dim } else { Style::default() };
-    let rest = if unit.selected && !inactive {
+    let code_style = match (inactive, unit.selected && !focused) {
+        (true, _) => dim,
+        (false, true) => Style::default().add_modifier(Modifier::BOLD),
+        (false, false) => Style::default(),
+    };
+    let rest = if reversed && !inactive {
         Style::default()
     } else {
         dim
@@ -551,9 +686,15 @@ fn unit_row_columns(area: Rect) -> [Rect; 4] {
     .areas(area)
 }
 
-/// The Price Sources table, under the Units: NAME and LAST UPDATED. `Tab` moves the selection
-/// between the two.
-fn render_source_table(frame: &mut Frame<'_>, area: Rect, view: &UnitsPageViewModel, c: &Colours) {
+/// The Price Sources table, under the Units: NAME and LAST UPDATED. `Tab` moves focus between the
+/// two.
+fn render_source_table(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    view: &PriceSourcesTableViewModel,
+    focused: bool,
+    c: &Colours,
+) {
     // A blank row parts it from the Units table; the scrollbar column stays clear, as above.
     let [_, content] = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(area);
     let [content, _] = Layout::horizontal([Constraint::Min(0), Constraint::Length(1)])
@@ -567,22 +708,22 @@ fn render_source_table(frame: &mut Frame<'_>, area: Rect, view: &UnitsPageViewMo
     ])
     .areas(content);
 
-    render_heading(frame, heading, &upper(&view.price_sources_heading), "", c);
+    render_heading(frame, heading, &upper(&view.heading), "", c);
     frame.render_widget(Block::new().borders(Borders::BOTTOM), rule);
     let dim = c.muted();
     let [name, updated] = source_row_columns(header);
     frame.render_widget(
-        Paragraph::new(Span::styled(upper(&view.source_columns.name), dim)),
+        Paragraph::new(Span::styled(upper(&view.columns.name), dim)),
         name,
     );
     frame.render_widget(
-        Paragraph::new(Span::styled(upper(&view.source_columns.last_updated), dim))
+        Paragraph::new(Span::styled(upper(&view.columns.last_updated), dim))
             .alignment(Alignment::Right),
         updated,
     );
 
     for (index, source) in view
-        .price_sources
+        .sources
         .iter()
         .take(usize::from(body.height))
         .enumerate()
@@ -592,21 +733,36 @@ fn render_source_table(frame: &mut Frame<'_>, area: Rect, view: &UnitsPageViewMo
             height: 1,
             ..body
         };
-        render_source_row(frame, row, source, c);
+        render_source_row(frame, row, source, focused, c);
     }
 }
 
-fn render_source_row(frame: &mut Frame<'_>, area: Rect, source: &SourceLine, c: &Colours) {
-    if source.selected {
+fn render_source_row(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    source: &SourceLine,
+    focused: bool,
+    c: &Colours,
+) {
+    let reversed = source.selected && focused;
+    if reversed {
         frame.render_widget(Block::new().style(c.selection()), area);
     }
-    let rest = if source.selected {
+    let rest = if reversed {
         Style::default()
     } else {
         c.muted()
     };
+    let name_style = if source.selected && !focused {
+        Style::default().add_modifier(Modifier::BOLD)
+    } else {
+        Style::default()
+    };
     let [name, updated] = source_row_columns(area);
-    frame.render_widget(Paragraph::new(source.name.as_str()), name);
+    frame.render_widget(
+        Paragraph::new(Span::styled(source.name.as_str(), name_style)),
+        name,
+    );
     let mut spans = Vec::new();
     if source.not_fetched {
         spans.push(Span::styled(NOT_FETCHED_GLYPH, c.muted()));
@@ -630,9 +786,16 @@ fn source_row_columns(area: Rect) -> [Rect; 2] {
         .areas(area)
 }
 
-/// The summary (bottom left): the selected row's title over its facts, in a bordered box under a
-/// "SUMMARY" heading.
-fn render_summary(frame: &mut Frame<'_>, area: Rect, view: &UnitsPageViewModel, c: &Colours) {
+/// The summary (bottom left): the focused table's selected row's title over its facts, in a
+/// bordered box under a "SUMMARY" heading.
+fn render_summary(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    view: &UnitsPageViewModel,
+    sources: &PriceSourcesTableViewModel,
+    focus: Table,
+    c: &Colours,
+) {
     let [heading, rule, boxed] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Length(1),
@@ -654,7 +817,12 @@ fn render_summary(frame: &mut Frame<'_>, area: Rect, view: &UnitsPageViewModel, 
     let fact = |name: &str, value: &str| {
         Paragraph::new(Line::from(vec![label(name), Span::raw(value.to_string())]))
     };
-    if let Some(unit) = view.units.iter().find(|unit| unit.selected) {
+    let unit = view
+        .units
+        .iter()
+        .find(|unit| unit.selected)
+        .filter(|_| focus == Table::Units);
+    if let Some(unit) = unit {
         let [code, kind] = Layout::horizontal([
             Constraint::Min(0),
             Constraint::Length(u16::try_from(unit.kind.chars().count()).unwrap_or(0)),
@@ -681,13 +849,13 @@ fn render_summary(frame: &mut Frame<'_>, area: Rect, view: &UnitsPageViewModel, 
             last.extend([Span::raw("  "), Span::styled(age.as_str(), age_style)]);
         }
         frame.render_widget(Paragraph::new(Line::from(last)), third_fact);
-    } else if let Some(source) = view.price_sources.iter().find(|source| source.selected) {
+    } else if let Some(source) = sources.sources.iter().find(|source| source.selected) {
         frame.render_widget(
             Paragraph::new(Span::styled(source.name.as_str(), bold)),
             title,
         );
         frame.render_widget(Block::new().borders(Borders::BOTTOM), divider);
-        let columns = &view.source_columns;
+        let columns = &sources.columns;
         frame.render_widget(fact(&columns.source, &source.address), first_fact);
         let updated = if source.failed {
             Paragraph::new(Line::from(vec![
@@ -706,7 +874,14 @@ fn render_summary(frame: &mut Frame<'_>, area: Rect, view: &UnitsPageViewModel, 
 
 /// The right column: the weekly close and weekly prices regions above the keys box, per §4a
 /// ("the rest is price history").
-fn render_price_history(frame: &mut Frame<'_>, area: Rect, view: &UnitsPageViewModel, c: &Colours) {
+fn render_price_history(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    view: &UnitsPageViewModel,
+    sources: &PriceSourcesTableViewModel,
+    focus: Table,
+    c: &Colours,
+) {
     let rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -721,7 +896,11 @@ fn render_price_history(frame: &mut Frame<'_>, area: Rect, view: &UnitsPageViewM
 
     render_price_region(frame, rows[0], &msg::tui_units_weekly_close_heading(), c);
     render_weekly_prices(frame, rows[2], view, c);
-    render_keybind_hints(frame, rows[4], view, c);
+    let hints = match focus {
+        Table::Units => &view.hints,
+        Table::PriceSources => &sources.hints,
+    };
+    render_keybind_hints(frame, rows[4], hints, c);
 }
 
 /// The weekly prices region: the page's PRICE HISTORY (#1386), the selected Unit's newest weeks
@@ -920,7 +1099,7 @@ fn render_price_region(frame: &mut Frame<'_>, area: Rect, heading: &str, c: &Col
 
 /// The keys box (bottom right): the page's hints for the selected row's table, each chord bold
 /// and its action dim, then the `:` commands that act on the page from the command line.
-fn render_keybind_hints(frame: &mut Frame<'_>, area: Rect, view: &UnitsPageViewModel, c: &Colours) {
+fn render_keybind_hints(frame: &mut Frame<'_>, area: Rect, hints: &[lib_shell::Hint], c: &Colours) {
     let command_hints = [
         msg::tui_units_command_new(),
         msg::tui_units_command_edit(),
@@ -937,7 +1116,7 @@ fn render_keybind_hints(frame: &mut Frame<'_>, area: Rect, view: &UnitsPageViewM
     let width = usize::from(area.width);
     let separator = HINT_SEPARATOR.chars().count();
     let mut lines: Vec<(Vec<Span<'_>>, usize)> = Vec::new();
-    for hint in &view.hints {
+    for hint in hints {
         let length = hint.chord.chars().count() + 1 + hint.action.chars().count();
         let fits = lines
             .last()
@@ -973,6 +1152,7 @@ mod tests {
     use crossterm::event::KeyModifiers;
     use lib_core::configuration::KeyBindingConfig;
     use lib_units::UnitId;
+    use lib_units::presenter::UnitsRow;
     use ratatui::{Terminal, backend::TestBackend};
 
     use super::*;
@@ -1354,8 +1534,8 @@ mod tests {
         }
         assert!(text.contains("e Edit unit"), "the Unit's keys:\n{text}");
         assert!(
-            text.contains("t Test"),
-            "t tests the linked source:\n{text}"
+            text.contains("o Open source"),
+            "o opens the linked source:\n{text}"
         );
         assert!(
             text.contains("tab Price sources"),
@@ -1396,13 +1576,72 @@ mod tests {
     #[test]
     fn a_price_source_selected_swaps_the_groups() {
         let mut view = docked_on_btc();
-        view.send(UnitsPageEvent::Select(UnitsRow::Source(
-            lib_units::COINGECKO,
-        )));
+        view.handle_key(key(KeyCode::Tab));
+        view.send_to_sources(PriceSourcesTableEvent::Select(lib_units::COINGECKO));
         let text = render(&view, 256, 72);
         assert!(text.contains("VALUES"), "{text}");
         assert!(!text.contains("ACCOUNTS"), "{text}");
         assert!(text.contains("ACTIVITY"), "{text}");
+    }
+
+    /// The selected source's name and Unit's code, whichever table has focus.
+    fn selections(view: &UnitsView) -> (String, String) {
+        let unit = view
+            .view_model()
+            .units
+            .into_iter()
+            .find(|unit| unit.selected)
+            .map(|unit| unit.code)
+            .unwrap_or_default();
+        let source = view
+            .sources_view_model()
+            .sources
+            .into_iter()
+            .find(|source| source.selected)
+            .map(|source| source.name)
+            .unwrap_or_default();
+        (unit, source)
+    }
+
+    #[test]
+    fn tab_crosses_between_the_tables_and_each_keeps_its_selection_at_its_edges() {
+        let mut view = units_view();
+        view.handle_key(key(KeyCode::Char('G')));
+        view.handle_key(key(KeyCode::Char('j')));
+        assert_eq!(
+            selections(&view).0,
+            "VAS",
+            "j stops at the Units table's last row"
+        );
+
+        view.handle_key(key(KeyCode::Tab));
+        assert_eq!(view.focused(), Table::PriceSources);
+        view.handle_key(key(KeyCode::Char('k')));
+        assert_eq!(selections(&view), ("VAS".into(), "CoinGecko".into()));
+        view.handle_key(key(KeyCode::Char('j')));
+
+        view.handle_key(key(KeyCode::Tab));
+        assert_eq!(view.focused(), Table::Units);
+        assert_eq!(
+            selections(&view),
+            ("VAS".into(), "Frankfurter".into()),
+            "each table keeps its selection"
+        );
+    }
+
+    #[test]
+    fn o_on_a_unit_focuses_the_price_sources_table_on_its_source() {
+        let mut view = docked_on_btc();
+        view.handle_key(key(KeyCode::Tab));
+        view.handle_key(key(KeyCode::Char('G')));
+        view.handle_key(key(KeyCode::Tab));
+
+        view.handle_key(key(KeyCode::Char('o')));
+
+        assert_eq!(view.focused(), Table::PriceSources);
+        assert_eq!(selections(&view).1, "CoinGecko");
+        let text = render(&view, 256, 72);
+        assert!(text.contains("VALUES"), "the table's pane:\n{text}");
     }
 
     #[test]

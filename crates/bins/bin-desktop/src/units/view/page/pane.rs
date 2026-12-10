@@ -1,6 +1,6 @@
 //! The detail pane docked beside the Units page at X-Large (DESKTOP-125, DESKTOP-140), drawn from
-//! the page view model's [`DetailPane`]: each group a caps label over a 2px rule, its buttons
-//! sending their events to the page.
+//! the focused table's [`DetailPane`] (#1869): each group a caps label over a 2px rule, its
+//! buttons sending their events to that table's page.
 
 use gpui::{AnyElement, App, SharedString, div, prelude::*, px};
 use lib_units::presenter::{
@@ -8,8 +8,8 @@ use lib_units::presenter::{
     SourceGroup, UnitGroup, ValueLine, ValuesGroup,
 };
 
-use crate::units::UnitsPage;
-use crate::{shell::view::page_clicks::PageClicks, theme::color};
+use crate::shell::view::page_clicks::{PageClicks, PresenterPage};
+use crate::theme::color;
 
 /// `width:400px` at the View's right edge.
 const PANE_WIDTH: gpui::Pixels = px(400.0);
@@ -18,7 +18,11 @@ const PANE_BUTTON_WIDTH: gpui::Pixels = px(112.0);
 const PANE_BUTTON_HEIGHT: gpui::Pixels = px(34.0);
 const MONOSPACE: &str = "monospace";
 
-pub fn detail_pane(pane: &DetailPane, clicks: &PageClicks<UnitsPage>, cx: &App) -> AnyElement {
+pub fn detail_pane<P, E>(pane: &DetailPane<E>, clicks: &PageClicks<P>, cx: &App) -> AnyElement
+where
+    P: PresenterPage<E>,
+    E: Clone + 'static,
+{
     div()
         .debug_selector(|| "units-detail-pane".to_string())
         .id("units-detail-pane")
@@ -134,7 +138,11 @@ fn note(text: String, cx: &App) -> impl IntoElement {
         .child(text)
 }
 
-fn buttons(buttons: &[PaneButton], clicks: &PageClicks<UnitsPage>, cx: &App) -> impl IntoElement {
+fn buttons<P, E>(buttons: &[PaneButton<E>], clicks: &PageClicks<P>, cx: &App) -> impl IntoElement
+where
+    P: PresenterPage<E>,
+    E: Clone + 'static,
+{
     div()
         .flex()
         .flex_wrap()
@@ -166,7 +174,11 @@ fn buttons(buttons: &[PaneButton], clicks: &PageClicks<UnitsPage>, cx: &App) -> 
         }))
 }
 
-fn unit_group(group: &UnitGroup, clicks: &PageClicks<UnitsPage>, cx: &App) -> AnyElement {
+fn unit_group<P, E>(group: &UnitGroup<E>, clicks: &PageClicks<P>, cx: &App) -> AnyElement
+where
+    P: PresenterPage<E>,
+    E: Clone + 'static,
+{
     let body = div()
         .flex()
         .flex_col()
@@ -176,7 +188,11 @@ fn unit_group(group: &UnitGroup, clicks: &PageClicks<UnitsPage>, cx: &App) -> An
     pane_group(&group.heading, body, "unit", cx)
 }
 
-fn source_group(group: &SourceGroup, clicks: &PageClicks<UnitsPage>, cx: &App) -> AnyElement {
+fn source_group<P, E>(group: &SourceGroup<E>, clicks: &PageClicks<P>, cx: &App) -> AnyElement
+where
+    P: PresenterPage<E>,
+    E: Clone + 'static,
+{
     let body = div()
         .flex()
         .flex_col()

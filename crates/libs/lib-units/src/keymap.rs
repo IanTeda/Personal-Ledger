@@ -22,6 +22,8 @@ pub const SET_PRICE: &str = "units.set_price";
 pub const FETCH_NOW: &str = "units.fetch_now";
 pub const FETCH_ALL: &str = "units.fetch_all";
 pub const OPEN: &str = "units.open";
+/// `o`: the selected Unit's Price Source, shown in the Price Sources table.
+pub const OPEN_SOURCE: &str = "units.open_source";
 pub const EARLIER: &str = "units.earlier";
 pub const LATER: &str = "units.later";
 pub const GRAIN: &str = "units.grain";
@@ -134,6 +136,7 @@ pub const UNITS_PAGE_BINDINGS: &[Binding<UnitsPageEvent>] = &[
         msg::units_command_fetch_all,
     ),
     Binding::hidden(OPEN, "enter", UnitsPageEvent::Open),
+    Binding::hidden(OPEN_SOURCE, "o", UnitsPageEvent::OpenSource(None)),
 ];
 
 /// `units new`'s: the new Unit's code. The palette can't hand it to the Add Dialog yet, so a code

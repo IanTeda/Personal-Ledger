@@ -1,6 +1,7 @@
-//! The detail pane the Units page docks at X-Large (DESKTOP-125, DESKTOP-140): a selected Unit's
-//! UNIT, PRICE HISTORY, PRICE SOURCE, PRICE and ACCOUNTS groups, or a selected Price Source's
-//! PRICE SOURCE and VALUES, then ACTIVITY. Built only while docked, as part of the page's view model.
+//! The detail pane the Units page docks at X-Large (DESKTOP-125, DESKTOP-140): the Units table's
+//! selected Unit's UNIT, PRICE HISTORY, PRICE SOURCE, PRICE and ACCOUNTS groups, or the Price
+//! Sources table's selected source's PRICE SOURCE and VALUES, then that table's own ACTIVITY. Built
+//! only while docked, as part of each table's view model; the Client draws the focused table's.
 
 use lib_core::{Money, Timestamp, UnitId};
 use lib_locale::Label as _;
@@ -9,8 +10,9 @@ use lib_viper::view::count;
 
 use super::fetch_text::{Asked, last_fetch_text};
 use super::price_history::PriceHistory;
+use super::price_sources_table::{PriceSourcesTableEvent, SourceKind};
 use super::unit_prices::price_figures;
-use super::units_page::{ActivityLine, MenuAction, Row, SourceKind, UnitsPageEvent, UnitsRow};
+use super::units_page::{ActivityLine, MenuAction, UnitsPageEvent, UnitsRow};
 use super::{joined, updates_label};
 use crate::fetching::PriceFetching;
 use crate::protocols::{KeyState, SourceCatalogue, UnitsPorts};
@@ -21,24 +23,25 @@ use crate::{MANUAL_ENTRY, PriceSource, PriceSourceAuth, SourceOrigin, UnitRow, l
 pub const NOT_FETCHED_GLYPH: &str = "\u{2717}";
 
 /// The pane's groups in drawn order. Not `Eq`: PRICE HISTORY's sparkline is plain numbers.
+/// Its buttons send `E`, the event of the table it docks beside.
 #[derive(Debug, Clone, PartialEq)]
-pub struct DetailPane {
-    pub groups: Vec<PaneGroup>,
+pub struct DetailPane<E = UnitsPageEvent> {
+    pub groups: Vec<PaneGroup<E>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum PaneGroup {
-    Unit(UnitGroup),
+pub enum PaneGroup<E = UnitsPageEvent> {
+    Unit(UnitGroup<E>),
     /// PRICE HISTORY, between UNIT and PRICE SOURCE (#1386).
     History(Box<PriceHistory>),
-    Source(SourceGroup),
+    Source(SourceGroup<E>),
     Price(PriceGroup),
     Accounts(AccountsGroup),
     Values(ValuesGroup),
     Activity(ActivityGroup),
 }
 
-impl PaneGroup {
+impl<E> PaneGroup<E> {
     /// A stable name for the group, for a Client's element ids and tests.
     pub fn slug(&self) -> &'static str {
         match self {
@@ -81,15 +84,15 @@ impl Fact {
 
 /// A pane button and the event its click sends.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PaneButton {
+pub struct PaneButton<E = UnitsPageEvent> {
     /// A stable name (`edit-unit`, `add-source`), for a Client's element ids and tests.
     pub slug: &'static str,
     pub label: String,
-    pub event: UnitsPageEvent,
+    pub event: E,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UnitGroup {
+pub struct UnitGroup<E = UnitsPageEvent> {
     pub heading: String,
     /// `btc · Bitcoin`.
     pub title: String,
@@ -97,12 +100,12 @@ pub struct UnitGroup {
     pub meta: String,
     /// FLAGS, Used by and Precision.
     pub facts: Vec<Fact>,
-    pub buttons: Vec<PaneButton>,
+    pub buttons: Vec<PaneButton<E>>,
 }
 
 /// PRICE SOURCE: a selected Unit's linked source (no title), or a selected Price Source.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SourceGroup {
+pub struct SourceGroup<E = UnitsPageEvent> {
     pub heading: String,
     /// The selected source's name; `None` for a selected Unit's link.
     pub title: Option<String>,
@@ -113,7 +116,7 @@ pub struct SourceGroup {
     /// What its provider's terms ask shown: "Powered by CoinGecko" on CoinGecko and every Unit it
     /// prices, and on Yahoo Finance's own pane that its API is unofficial (ADR-0043).
     pub attribution: Option<String>,
-    pub buttons: Vec<PaneButton>,
+    pub buttons: Vec<PaneButton<E>>,
 }
 
 /// PRICE: a selected Unit's last price and its age, week change and 52-week range, as the Unit
@@ -187,7 +190,7 @@ pub(super) struct PaneInput<'a> {
     pub units: &'a [UnitRow],
     pub sources: &'a [PriceSource<'a>],
     pub base: UnitId,
-    pub selection: Option<UnitsRow>,
+    /// The table's own outcomes.
     pub activity: &'a [ActivityLine],
     pub now: Timestamp,
     /// The selected Unit's PRICE HISTORY, which the page builds for its own section too.
@@ -196,32 +199,43 @@ pub(super) struct PaneInput<'a> {
     pub fetching: Option<&'a PriceFetching>,
 }
 
-pub(super) fn detail_pane(input: &PaneInput<'_>) -> DetailPane {
-    let mut groups = match input.selection {
-        Some(UnitsRow::Unit(id)) => match input.units.iter().find(|unit| unit.id == id) {
-            Some(unit) => std::iter::once(PaneGroup::Unit(unit_group(input, unit)))
-                .chain(
-                    input
-                        .history
-                        .map(|history| PaneGroup::History(Box::new(history.clone()))),
-                )
-                .chain([
-                    PaneGroup::Source(linked_source(input, unit)),
-                    PaneGroup::Price(price_group(input, unit)),
-                    PaneGroup::Accounts(accounts_group(input, unit)),
-                ])
-                .collect(),
-            None => Vec::new(),
-        },
-        Some(UnitsRow::Source(id)) => match input.sources.iter().find(|source| source.id == id) {
-            Some(source) => vec![
-                PaneGroup::Source(source_group(input, source)),
-                PaneGroup::Values(values_group(input, source)),
-            ],
-            None => Vec::new(),
-        },
+/// The Units table's pane for its selected `unit`.
+pub(super) fn unit_pane(input: &PaneInput<'_>, unit: Option<&UnitRow>) -> DetailPane {
+    let groups = match unit {
+        Some(unit) => std::iter::once(PaneGroup::Unit(unit_group(input, unit)))
+            .chain(
+                input
+                    .history
+                    .map(|history| PaneGroup::History(Box::new(history.clone()))),
+            )
+            .chain([
+                PaneGroup::Source(linked_source(input, unit)),
+                PaneGroup::Price(price_group(input, unit)),
+                PaneGroup::Accounts(accounts_group(input, unit)),
+            ])
+            .collect(),
         None => Vec::new(),
     };
+    with_activity(input, groups)
+}
+
+/// The Price Sources table's pane for its selected `source`.
+pub(super) fn source_pane(
+    input: &PaneInput<'_>,
+    source: Option<&PriceSource<'_>>,
+) -> DetailPane<PriceSourcesTableEvent> {
+    let groups = match source {
+        Some(source) => vec![
+            PaneGroup::Source(source_group(input, source)),
+            PaneGroup::Values(values_group(input, source)),
+        ],
+        None => Vec::new(),
+    };
+    with_activity(input, groups)
+}
+
+/// `groups`, then the table's ACTIVITY.
+fn with_activity<E>(input: &PaneInput<'_>, mut groups: Vec<PaneGroup<E>>) -> DetailPane<E> {
     groups.push(PaneGroup::Activity(ActivityGroup {
         heading: msg::units_pane_activity(),
         lines: input.activity.to_vec(),
@@ -256,14 +270,14 @@ fn not_fetched() -> String {
     format!("{NOT_FETCHED_GLYPH} {}", msg::units_not_fetched_yet())
 }
 
-/// The buttons for `row`'s actions, each sent as an action on that row.
-fn buttons(row: Row<'_>, target: UnitsRow, fetching: bool) -> Vec<PaneButton> {
-    MenuAction::for_row(row, fetching)
+/// The buttons for `actions`, each sent as `event` builds it.
+fn buttons<E>(actions: &[MenuAction], event: impl Fn(MenuAction) -> E) -> Vec<PaneButton<E>> {
+    actions
         .iter()
         .map(|action| PaneButton {
             slug: action.slug(),
             label: action.pane_label(),
-            event: UnitsPageEvent::Action(*action, target),
+            event: event(*action),
         })
         .collect()
 }
@@ -294,18 +308,19 @@ fn unit_group(input: &PaneInput<'_>, unit: &UnitRow) -> UnitGroup {
             Fact::plain(msg::units_field_precision(), unit.precision.to_string()),
         ],
         buttons: buttons(
-            Row::Unit(
+            &MenuAction::for_unit(
                 unit,
                 input.sources.iter().any(|source| unit.link.names(source)),
+                input.fetching.is_some(),
             ),
-            UnitsRow::Unit(unit.id),
-            input.fetching.is_some(),
+            |action| UnitsPageEvent::Action(action, UnitsRow::Unit(unit.id)),
         ),
     }
 }
 
-/// A selected Unit's PRICE SOURCE: the source its link names with the Unit's own last price, or
-/// while it sits on Manual entry the last price set by hand and Add price source.
+/// A selected Unit's PRICE SOURCE: the source its link names with the Unit's own last price and
+/// Open source, which shows that source in the Price Sources table, or while it sits on Manual
+/// entry the last price set by hand and Add price source.
 fn linked_source(input: &PaneInput<'_>, unit: &UnitRow) -> SourceGroup {
     let heading = msg::units_price_sources_heading();
     let quote = unit_of(input.units, unit.link.quote);
@@ -387,11 +402,11 @@ fn linked_source(input: &PaneInput<'_>, unit: &UnitRow) -> SourceGroup {
         facts,
         note: None,
         attribution: attribution(source, false),
-        buttons: buttons(
-            Row::Source(source.id, SourceKind::of(source)),
-            UnitsRow::Source(source.id),
-            input.fetching.is_some(),
-        ),
+        buttons: vec![PaneButton {
+            slug: "open-source",
+            label: msg::units_pane_open_source(),
+            event: UnitsPageEvent::OpenSource(Some(unit.id)),
+        }],
     }
 }
 
@@ -432,7 +447,10 @@ fn not_on_device(
 
 /// A selected Price Source's PRICE SOURCE: what its Edit Dialog shows, read-only. Manual entry has
 /// only its title and note: it is neither edited nor deleted.
-fn source_group(input: &PaneInput<'_>, source: &PriceSource<'_>) -> SourceGroup {
+fn source_group(
+    input: &PaneInput<'_>,
+    source: &PriceSource<'_>,
+) -> SourceGroup<PriceSourcesTableEvent> {
     let heading = msg::units_price_sources_heading();
     let kind = SourceKind::of(source);
     let Some(endpoint) = source.endpoint() else {
@@ -533,9 +551,8 @@ fn source_group(input: &PaneInput<'_>, source: &PriceSource<'_>) -> SourceGroup 
         note: (!custom).then(msg::units_price_source_built_in_help),
         attribution: attribution(source, true),
         buttons: buttons(
-            Row::Source(source.id, kind),
-            UnitsRow::Source(source.id),
-            input.fetching.is_some(),
+            &MenuAction::for_source(kind, input.fetching.is_some()),
+            |action| PriceSourcesTableEvent::Action(action, source.id),
         ),
     }
 }

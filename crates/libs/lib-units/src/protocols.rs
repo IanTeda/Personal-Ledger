@@ -429,9 +429,32 @@ pub enum UnitsDialog {
 /// each `handle` call rather than the Presenter holding it, since the Desktop can only open a
 /// Dialog with the gpui context that call runs in. A Toast or status-line message goes to the
 /// Shell through [`Notify`] (ADR-0048).
+///
+/// A Unit's pricing actions leave the page here, as Bills hands off Pay (ADR-0077's amendment
+/// "what lib-units sees of pricing"): the Units page asks, and the Client answers over the Price
+/// Sources table it hosts beside it.
 pub trait UnitsRouter: Notify {
     /// Builds `dialog`'s Presenter on the shared ports and hosts its View. Returns whether it
     /// opened: a Dialog on a row removed since it was asked for has no Presenter to build.
+    fn open_dialog(&mut self, dialog: UnitsDialog) -> bool;
+    /// `f` on a Unit whose source fetches: asks that source for the Unit's price now.
+    fn fetch_unit(&mut self, unit: UnitId);
+    /// The palette's `units fetch-all`: every fetching source's Units, one round per source.
+    fn fetch_all(&mut self);
+    /// `t` on a Unit off Manual entry: tests its link on its source, writing nothing.
+    fn test_link(&mut self, unit: UnitId);
+    /// `p` or Add price source… on a Unit whose link names a source this device lacks: the Add
+    /// price source Dialog with that name filled in, the Unit fetched once it is saved.
+    fn add_linked_source(&mut self, unit: UnitId);
+    /// `o` or the pane's Open source on a Unit whose source this device has: that source, shown
+    /// where the Client lists the Price Sources.
+    fn open_source(&mut self, unit: UnitId);
+}
+
+/// Navigation out of the Price Sources table's Presenter, implemented by each Client: its Dialogs,
+/// and its Toasts through [`Notify`].
+pub trait PriceSourcesRouter: Notify {
+    /// Builds `dialog`'s Presenter and hosts its View, as [`UnitsRouter::open_dialog`] does.
     fn open_dialog(&mut self, dialog: UnitsDialog) -> bool;
 }
 

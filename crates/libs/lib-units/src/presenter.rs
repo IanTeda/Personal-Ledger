@@ -15,6 +15,7 @@ pub(crate) mod ledger_prices;
 mod price_history;
 mod price_source_form;
 mod price_source_test;
+mod price_sources_table;
 mod set_base_unit;
 mod set_price;
 mod unit_form;
@@ -44,6 +45,10 @@ pub use price_source_form::{
 pub use price_source_test::{
     HistoryResponseView, ResponseView, TestHistoryView, TestResultView, TestState,
 };
+pub use price_sources_table::{
+    PriceSourcesTableEvent, PriceSourcesTablePresenter, PriceSourcesTableViewModel, SourceColumns,
+    SourceKind, SourceLine, SourceMenu,
+};
 pub use set_base_unit::{SetBaseUnitEvent, SetBaseUnitPresenter, SetBaseUnitViewModel};
 pub use set_price::{SetPriceEvent, SetPriceField, SetPricePresenter, SetPriceViewModel};
 pub use unit_form::{UnitField, UnitFormEvent, UnitFormPresenter, UnitFormViewModel};
@@ -52,8 +57,8 @@ pub use unit_prices::{
     UnitPricesViewModel,
 };
 pub use units_page::{
-    ActivityLine, MenuAction, MenuEntry, RowMenu, SourceColumns, SourceKind, SourceLine,
-    UnitColumns, UnitLine, UnitsPageEvent, UnitsPagePresenter, UnitsPageViewModel, UnitsRow,
+    ActivityLine, MenuAction, MenuEntry, RowMenu, UnitColumns, UnitLine, UnitsPageEvent,
+    UnitsPagePresenter, UnitsPageViewModel, UnitsRow,
 };
 pub use units_pane::{
     AccountLine, AccountsGroup, ActivityGroup, DetailPane, Fact, NOT_FETCHED_GLYPH, PaneButton,

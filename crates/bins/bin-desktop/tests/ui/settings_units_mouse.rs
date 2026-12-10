@@ -9,7 +9,9 @@
 )]
 
 use super::common;
-use bin_desktop::shell::router::SettingsUnitsSnapshot;
+use bin_desktop::shell::router::{
+    PriceSourcesFocused, SettingsPriceSourcesSnapshot, SettingsUnitsSnapshot,
+};
 
 use bin_desktop::{WindowSize, navigation::nav::Noun};
 use common::{Harness, no_unit_users};
@@ -65,20 +67,24 @@ fn a_notice_queued_while_a_dialog_handles_a_click_shows_once_the_click_returns(
     assert_eq!(ui.toast_texts(), ["Quote fetched"]);
 }
 
-/// The selected row: a Unit's code or a Price Source's name.
+/// The focused table's selected row: a Unit's code, or a Price Source's name while the Price
+/// Sources table has focus.
 fn selected(ui: &mut Harness<'_>) -> String {
-    let page = ui.settings::<SettingsUnitsSnapshot>();
-    page.units
-        .iter()
-        .find(|unit| unit.selected)
-        .map(|unit| unit.code.clone())
-        .or_else(|| {
-            page.price_sources
-                .iter()
-                .find(|source| source.selected)
-                .map(|source| source.name.clone())
-        })
-        .unwrap_or_default()
+    if ui.settings::<PriceSourcesFocused>().0 {
+        ui.settings::<SettingsPriceSourcesSnapshot>()
+            .sources
+            .into_iter()
+            .find(|source| source.selected)
+            .map(|source| source.name)
+            .unwrap_or_default()
+    } else {
+        ui.settings::<SettingsUnitsSnapshot>()
+            .units
+            .into_iter()
+            .find(|unit| unit.selected)
+            .map(|unit| unit.code)
+            .unwrap_or_default()
+    }
 }
 
 #[gpui::test]
@@ -88,10 +94,19 @@ fn a_click_on_a_units_last_price_selects_its_row(app: &mut TestAppContext) {
     assert_eq!(selected(&mut ui), "BTC");
 }
 
-/// The open row menu's entries as their slugs.
+/// The focused table's open row menu's entries as their slugs.
 fn menu(ui: &mut Harness<'_>) -> Option<Vec<&'static str>> {
-    ui.settings::<SettingsUnitsSnapshot>().menu.map(|menu| {
-        menu.entries
+    let entries = if ui.settings::<PriceSourcesFocused>().0 {
+        ui.settings::<SettingsPriceSourcesSnapshot>()
+            .menu
+            .map(|menu| menu.entries)
+    } else {
+        ui.settings::<SettingsUnitsSnapshot>()
+            .menu
+            .map(|menu| menu.entries)
+    };
+    entries.map(|entries| {
+        entries
             .into_iter()
             .map(|entry| entry.action.slug())
             .collect()
@@ -100,8 +115,8 @@ fn menu(ui: &mut Harness<'_>) -> Option<Vec<&'static str>> {
 
 fn source_row(ui: &mut Harness<'_>, name: &str) -> String {
     let index = ui
-        .settings::<SettingsUnitsSnapshot>()
-        .price_sources
+        .settings::<SettingsPriceSourcesSnapshot>()
+        .sources
         .iter()
         .position(|source| source.name == name)
         .expect("a source by that name is listed");
@@ -435,8 +450,8 @@ fn a_built_ins_updates_control_and_save_button_rename_it(app: &mut TestAppContex
 
     assert_eq!(ui.dialog(), None);
     let names: Vec<String> = ui
-        .settings::<SettingsUnitsSnapshot>()
-        .price_sources
+        .settings::<SettingsPriceSourcesSnapshot>()
+        .sources
         .into_iter()
         .map(|source| source.name)
         .collect();
@@ -464,9 +479,16 @@ fn at_x_large_the_pane_draws_its_groups_and_its_buttons_open_the_dialogs(app: &m
     assert_eq!(ui.dialog(), Some("AddPriceSource"));
     ui.click("add-price-source-cancel");
     ui.click("unit-row-1");
+    ui.click("units-pane-open-source");
+    assert!(
+        ui.settings::<PriceSourcesFocused>().0,
+        "Open source focuses the Price Sources table"
+    );
+    assert_eq!(selected(&mut ui), "CoinGecko");
     ui.click("units-pane-edit-source");
     assert_eq!(ui.dialog(), Some("EditBuiltInPriceSource"));
     ui.click("edit-built-in-source-cancel");
+    ui.click("unit-row-1");
     ui.click("units-pane-edit-unit");
     assert_eq!(ui.dialog(), Some("EditUnit"));
     assert_eq!(ui.dialog_value("code").as_deref(), Some("BTC"));
@@ -796,7 +818,7 @@ fn clicking_a_source_whose_round_failed_shows_its_reason_and_last_fetch(app: &mu
     ui.click(&row);
 
     assert_eq!(selected(&mut ui), "Frankfurter");
-    let view = ui.settings::<SettingsUnitsSnapshot>();
+    let view = ui.settings::<SettingsPriceSourcesSnapshot>();
     let source = view
         .pane
         .expect("docked at X-Large")
@@ -1287,7 +1309,7 @@ fn a_unit_not_on_this_device_draws_so_and_its_pane_button_adds_the_source_by_cli
     assert_eq!(btc.price_source, "Broker");
     assert!(!btc.not_on_device);
     assert!(
-        ui.is_drawn("units-pane-edit-source"),
+        ui.is_drawn("units-pane-open-source"),
         "the pane draws the source it now reads"
     );
 }
@@ -1303,4 +1325,38 @@ fn the_add_dialogs_cancel_button_leaves_the_unit_not_on_this_device(app: &mut Te
     assert_eq!(ui.dialog(), None);
     assert!(btc_line(&mut ui).not_on_device);
     assert!(ui.is_drawn("units-pane-add-linked-source"));
+}
+
+#[gpui::test]
+fn each_table_draws_its_own_pane_and_keeps_its_selection_while_the_other_has_focus(
+    app: &mut TestAppContext,
+) {
+    let mut ui = on_units_at(app, WindowSize::XLarge);
+    ui.click("unit-row-1");
+    assert!(ui.is_drawn("units-pane-unit"), "the Units table's pane");
+
+    let frankfurter = source_row(&mut ui, "Frankfurter");
+    ui.click(&frankfurter);
+    assert!(ui.settings::<PriceSourcesFocused>().0);
+    assert!(
+        ui.is_drawn("units-pane-values"),
+        "the Price Sources table's pane"
+    );
+    assert!(
+        ui.settings::<SettingsUnitsSnapshot>()
+            .units
+            .iter()
+            .any(|unit| unit.selected && unit.code == "BTC"),
+        "the Units table keeps BTC selected"
+    );
+
+    ui.click("unit-row-0");
+    assert!(!ui.settings::<PriceSourcesFocused>().0);
+    assert!(
+        ui.settings::<SettingsPriceSourcesSnapshot>()
+            .sources
+            .iter()
+            .any(|source| source.selected && source.name == "Frankfurter"),
+        "the Price Sources table keeps Frankfurter selected"
+    );
 }

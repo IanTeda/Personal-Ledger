@@ -47,7 +47,7 @@ use crate::{
         window_size::WindowSize,
     },
     tags::{TagsPage, tags_page},
-    units::{UnitsPage, units_page},
+    units::{UnitsView, units_page},
 };
 use lib_accounts::presenter::AccountsPagePresenter;
 use lib_categories::presenter::CategoriesPagePresenter;
@@ -99,7 +99,7 @@ pub struct SettingsPages {
 /// The This Ledger pages, built on the Open Ledger.
 pub struct LedgerPages {
     pub ledger: Entity<LedgerPage>,
-    pub units: Entity<UnitsPage>,
+    pub units: Entity<UnitsView>,
     pub institutions: Entity<InstitutionsPage>,
     pub accounts: Entity<AccountsPage>,
     pub categories: Entity<CategoriesPage>,
@@ -181,7 +181,7 @@ impl LedgerPages {
             summaries,
             _ledger_changed,
             ledger: cx.new(|cx| ledger_page(ledger, config, announcer, cx)),
-            units: units_page(units.0, units.1, announcer.clone(), cx),
+            units: units_page(units.0, units.1, announcer.clone(), config, cx),
             institutions: institutions_page(institutions.0, institutions.1, announcer.clone(), cx),
             accounts: accounts_page(accounts.0, accounts.1, announcer.clone(), cx),
             categories: categories_page(categories.0, categories.1, announcer.clone(), cx),
@@ -296,6 +296,18 @@ impl SettingsPages {
             SettingsPage::Backups => ledger.map(|pages| &pages.backups as &dyn SettingsPageHandle),
             // Not built in either Client.
             SettingsPage::History => None,
+        }
+    }
+
+    /// The pages a composite page hosts inside it, each its own `ModulePage`: the Units page's
+    /// two tables (#1869). Empty for every other page, and for a page not built.
+    pub fn hosted(&self, page: SettingsPage, cx: &App) -> Vec<gpui::AnyView> {
+        match (page, self.ledger.as_ref()) {
+            (SettingsPage::Units, Some(pages)) => {
+                let view = pages.units.read(cx);
+                vec![view.units().clone().into(), view.sources().clone().into()]
+            }
+            _ => Vec::new(),
         }
     }
 

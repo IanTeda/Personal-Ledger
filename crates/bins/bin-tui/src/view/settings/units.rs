@@ -2,8 +2,10 @@
 //! moving between them, drawn by the list-page pattern ([`super::list`]), with notes on the
 //! selected row under them.
 //!
-//! The page hosts one [`UnitsView`] on the Open Ledger's shared ports: its `lib-units` Presenter,
-//! its Dialogs and the Toasts they raise. Every key but `o` goes to it, so `n`, `e`, `d`, `t` and
+//! The page hosts one [`UnitsView`] on the Open Ledger's shared ports: its `lib-units` Presenters,
+//! one per table, which table has focus, its Dialogs and the Toasts they raise. The focused table
+//! draws its selection reversed and the notes under the tables; the other keeps its selection,
+//! its first cell bold (#1869). Every key but `o` goes to it, so `n`, `e`, `d`, `t` and
 //! `tab` act here exactly as in the Units View, `[keybindings]` overrides included, and a Dialog
 //! opened here draws over Settings. Only the drawing is Settings': the tables in TUI-033's
 //! columns, read from the same page view model. At X-Large the page docks the Units View's
@@ -19,13 +21,13 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use lib_shell::WindowSize;
 use lib_toast::ToastKind;
-use lib_units::presenter::UnitsPageViewModel;
+use lib_units::presenter::{PriceSourcesTableViewModel, UnitsPageViewModel};
 use ratatui::{Frame, layout::Constraint, layout::Rect};
 
 use super::list::{self, Cell, Column, Row, Table, Tone};
 use crate::colours::Colours;
 use crate::msg;
-use crate::units::view::units::UnitsView;
+use crate::units::view::units::{Table as Focus, UnitsView};
 use crate::units::{TuiPorts, UnitsSetup};
 use crate::view::{Action, View as _};
 
@@ -109,11 +111,13 @@ impl UnitsPage {
         msg::tui_settings_scope_units(i64::try_from(count).unwrap_or(i64::MAX))
     }
 
-    /// The page's keys: the Units View's for the selected row's table, then `o`.
+    /// The page's keys: the Units View's for the focused table, then `o`.
     pub(super) fn hints(&self) -> Vec<(String, String)> {
-        self.view
-            .view_model()
-            .hints
+        let hints = match self.view.focused() {
+            Focus::Units => self.view.view_model().hints,
+            Focus::PriceSources => self.view.sources_view_model().hints,
+        };
+        hints
             .into_iter()
             .map(|hint| (hint.chord, hint.action))
             .chain([(
@@ -128,26 +132,40 @@ impl UnitsPage {
             return;
         }
         let view = self.view.view_model();
+        let sources = self.view.sources_view_model();
+        let focus = self.view.focused();
         list::render(
             frame,
             area,
-            &[unit_table(&view), source_table(&view)],
+            &[
+                unit_table(&view, focus == Focus::Units),
+                source_table(&sources, focus == Focus::PriceSources),
+            ],
             None,
-            &self.notes(&view),
+            &self.notes(&view, &sources, focus),
             focused,
             c,
         );
     }
 
     pub(super) fn render_pane(&self, frame: &mut Frame<'_>, area: Rect, c: &Colours) {
-        self.view
-            .render_pane(frame, area, &self.view.view_model(), c);
+        self.view.render_pane(frame, area, c);
     }
 
     /// What the selected row is used by. A Unit's accounts and transactions are its holdings';
     /// a Price Source's Units are the rows that name it.
-    fn notes(&self, view: &UnitsPageViewModel) -> Vec<String> {
-        if let Some(unit) = view.units.iter().find(|unit| unit.selected) {
+    fn notes(
+        &self,
+        view: &UnitsPageViewModel,
+        sources: &PriceSourcesTableViewModel,
+        focus: Focus,
+    ) -> Vec<String> {
+        let unit = view
+            .units
+            .iter()
+            .find(|unit| unit.selected)
+            .filter(|_| focus == Focus::Units);
+        if let Some(unit) = unit {
             let holdings = self.ports.borrow().holdings().unit_holdings(unit.id);
             let transactions: u32 = holdings.iter().map(|holding| holding.transactions).sum();
             let usage = if holdings.is_empty() {
@@ -161,7 +179,7 @@ impl UnitsPage {
             };
             return vec![usage, msg::tui_settings_units_note_code()];
         }
-        if let Some(source) = view.price_sources.iter().find(|source| source.selected) {
+        if let Some(source) = sources.sources.iter().find(|source| source.selected) {
             let codes: Vec<&str> = view
                 .units
                 .iter()
@@ -177,9 +195,33 @@ impl UnitsPage {
     }
 }
 
+/// A selected row of the table without focus: not reversed, its first cell bold.
+fn kept(mut cells: Vec<Cell>) -> Vec<Cell> {
+    if let Some(Cell(spans)) = cells.first_mut() {
+        for (_, tone) in spans.iter_mut() {
+            *tone = Tone::Bold;
+        }
+    }
+    cells
+}
+
+/// A row of a table that has `focused`, or keeps its selection while the other table has focus.
+fn item(cells: Vec<Cell>, selected: bool, dim: bool, focused: bool) -> Row {
+    let cells = if selected && !focused {
+        kept(cells)
+    } else {
+        cells
+    };
+    Row::Item {
+        cells,
+        selected: selected && focused,
+        dim,
+    }
+}
+
 /// UNITS: CODE · NAME · FLAGS · PRICE SOURCE · TYPE. The base Unit's flag is an accent chip; an
 /// inactive Unit's row is dim, its flag a plain chip.
-fn unit_table(view: &UnitsPageViewModel) -> Table {
+fn unit_table(view: &UnitsPageViewModel, focused: bool) -> Table {
     let labels = &view.unit_columns;
     Table {
         heading: msg::tui_settings_units_heading(),
@@ -213,27 +255,28 @@ fn unit_table(view: &UnitsPageViewModel) -> Table {
                 } else {
                     unit.price_source.clone()
                 };
-                Row::Item {
-                    cells: vec![
+                item(
+                    vec![
                         Cell::plain(&unit.code),
                         Cell::plain(&unit.name),
                         Cell(flags),
                         Cell::muted(source),
                         Cell::plain(&unit.kind),
                     ],
-                    selected: unit.selected,
-                    dim: unit.inactive_tag.is_some(),
-                }
+                    unit.selected,
+                    unit.inactive_tag.is_some(),
+                    focused,
+                )
             })
             .collect(),
     }
 }
 
 /// PRICE SOURCES: NAME · SOURCE · LAST UPDATED.
-fn source_table(view: &UnitsPageViewModel) -> Table {
-    let labels = &view.source_columns;
+fn source_table(view: &PriceSourcesTableViewModel, focused: bool) -> Table {
+    let labels = &view.columns;
     Table {
-        heading: view.price_sources_heading.clone(),
+        heading: view.heading.clone(),
         add: vec![("n".into(), msg::tui_settings_units_add_source())],
         columns: vec![
             Column::left(labels.name.clone(), Constraint::Length(NAME_WIDTH)),
@@ -244,16 +287,19 @@ fn source_table(view: &UnitsPageViewModel) -> Table {
             ),
         ],
         rows: view
-            .price_sources
+            .sources
             .iter()
-            .map(|source| Row::Item {
-                cells: vec![
-                    Cell::plain(&source.name),
-                    Cell::plain(&source.address),
-                    Cell::muted(&source.last_updated),
-                ],
-                selected: source.selected,
-                dim: false,
+            .map(|source| {
+                item(
+                    vec![
+                        Cell::plain(&source.name),
+                        Cell::plain(&source.address),
+                        Cell::muted(&source.last_updated),
+                    ],
+                    source.selected,
+                    false,
+                    focused,
+                )
             })
             .collect(),
     }

@@ -22,8 +22,9 @@ use crate::fetching::{
 };
 use crate::presenter::{LedgerPrices, Received};
 use crate::protocols::{
-    DeviceSource, DeviceSources, PortsMut, PriceSourcesFile, SharedPorts, SharedPriceSources,
-    SourceCatalogue, SourceLayer, UnitsDialog, UnitsOutcome, UnitsPorts, UnitsRouter,
+    DeviceSource, DeviceSources, PortsMut, PriceSourcesFile, PriceSourcesRouter, SharedPorts,
+    SharedPriceSources, SourceCatalogue, SourceLayer, UnitsDialog, UnitsOutcome, UnitsPorts,
+    UnitsRouter,
 };
 use crate::{
     BaseUnitRepository, BuiltInOverride, Error, Holding, PriceSourceRecord, Result, UnitHoldings,
@@ -439,6 +440,11 @@ pub enum RouterCall {
     OpenDialog(UnitsDialog),
     CloseDialog(Option<UnitsOutcome>),
     Notice(Notice),
+    FetchUnit(UnitId),
+    FetchAll,
+    TestLink(UnitId),
+    AddLinkedSource(UnitId),
+    OpenSource(UnitId),
 }
 
 /// A Router that does nothing but record each call, in order.
@@ -456,6 +462,34 @@ impl RecordingRouter {
 
 impl UnitsRouter for RecordingRouter {
     /// Always opens: the recording Router builds no Presenter that could fail.
+    fn open_dialog(&mut self, dialog: UnitsDialog) -> bool {
+        self.calls.push(RouterCall::OpenDialog(dialog));
+        true
+    }
+
+    fn fetch_unit(&mut self, unit: UnitId) {
+        self.calls.push(RouterCall::FetchUnit(unit));
+    }
+
+    fn fetch_all(&mut self) {
+        self.calls.push(RouterCall::FetchAll);
+    }
+
+    fn test_link(&mut self, unit: UnitId) {
+        self.calls.push(RouterCall::TestLink(unit));
+    }
+
+    fn add_linked_source(&mut self, unit: UnitId) {
+        self.calls.push(RouterCall::AddLinkedSource(unit));
+    }
+
+    fn open_source(&mut self, unit: UnitId) {
+        self.calls.push(RouterCall::OpenSource(unit));
+    }
+}
+
+impl PriceSourcesRouter for RecordingRouter {
+    /// Always opens, as its [`UnitsRouter`] half does.
     fn open_dialog(&mut self, dialog: UnitsDialog) -> bool {
         self.calls.push(RouterCall::OpenDialog(dialog));
         true

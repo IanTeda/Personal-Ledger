@@ -4,7 +4,9 @@
 //! Deactivate for a Unit in use, validation) are the Presenter tests' in `lib-units`.
 
 use super::common;
-use bin_desktop::shell::router::SettingsUnitsSnapshot;
+use bin_desktop::shell::router::{
+    PriceSourcesFocused, SettingsPriceSourcesSnapshot, SettingsUnitsSnapshot,
+};
 use lib_core::configuration::KeyBindingConfig;
 use lib_database::Domain;
 
@@ -62,20 +64,24 @@ fn to_units(ui: &mut Harness<'_>) {
     assert!(ui.settings_frame().page_focused);
 }
 
-/// The selected row: a Unit's code or a Price Source's name.
+/// The focused table's selected row: a Unit's code, or a Price Source's name while the Price
+/// Sources table has focus.
 fn selected(ui: &mut Harness<'_>) -> String {
-    let page = ui.settings::<SettingsUnitsSnapshot>();
-    page.units
-        .iter()
-        .find(|unit| unit.selected)
-        .map(|unit| unit.code.clone())
-        .or_else(|| {
-            page.price_sources
-                .iter()
-                .find(|source| source.selected)
-                .map(|source| source.name.clone())
-        })
-        .unwrap_or_default()
+    if ui.settings::<PriceSourcesFocused>().0 {
+        ui.settings::<SettingsPriceSourcesSnapshot>()
+            .sources
+            .into_iter()
+            .find(|source| source.selected)
+            .map(|source| source.name)
+            .unwrap_or_default()
+    } else {
+        ui.settings::<SettingsUnitsSnapshot>()
+            .units
+            .into_iter()
+            .find(|unit| unit.selected)
+            .map(|unit| unit.code)
+            .unwrap_or_default()
+    }
 }
 
 fn status_message(ui: &mut Harness<'_>) -> Option<String> {
@@ -118,19 +124,35 @@ fn the_movement_keys_reach_the_presenter_and_walk_both_tables(app: &mut TestAppC
     ui.press("g g");
     assert_eq!(
         selected(&mut ui),
-        "AUD",
-        "g g passes the Shell's `g` on to the keymap's move_first"
+        "CoinGecko",
+        "g g passes the Shell's `g` on to the keymap's move_first, which stops at the table's edge"
     );
     ui.press("down");
-    assert_eq!(selected(&mut ui), "BTC", "the arrows too");
+    assert_eq!(selected(&mut ui), "Frankfurter", "the arrows too");
+    ui.press("tab");
+    assert_eq!(
+        selected(&mut ui),
+        "BTC",
+        "tab crosses back to the Units table's kept selection"
+    );
 }
 
 #[gpui::test]
 fn home_end_and_the_page_keys_move_through_the_units_keymap(app: &mut TestAppContext) {
     let mut ui = on_units(app);
 
+    let last = ui
+        .settings::<SettingsUnitsSnapshot>()
+        .units
+        .last()
+        .map(|unit| unit.code.clone())
+        .unwrap_or_default();
     ui.press("end");
-    assert_eq!(selected(&mut ui), "Yahoo Finance");
+    assert_eq!(
+        selected(&mut ui),
+        last,
+        "end stops at the Units table's last row"
+    );
     ui.press("home");
     assert_eq!(selected(&mut ui), "AUD");
     ui.press("pagedown");
@@ -487,8 +509,8 @@ fn a_custom_price_source_is_added_by_typing_tab_and_left_right(app: &mut TestApp
 
     assert_eq!(ui.dialog(), None);
     let names: Vec<String> = ui
-        .settings::<SettingsUnitsSnapshot>()
-        .price_sources
+        .settings::<SettingsPriceSourcesSnapshot>()
+        .sources
         .into_iter()
         .map(|source| source.name)
         .collect();
@@ -501,20 +523,35 @@ fn a_custom_price_source_is_added_by_typing_tab_and_left_right(app: &mut TestApp
     reason = "test helper: a pane missing at X-Large should fail the test loudly"
 )]
 fn source_facts(ui: &mut Harness<'_>) -> Vec<(String, String)> {
-    use lib_units::presenter::PaneGroup;
-    ui.settings::<SettingsUnitsSnapshot>()
-        .pane
-        .expect("docked")
-        .groups
-        .into_iter()
-        .find_map(|group| match group {
-            PaneGroup::Source(source) => Some(source.facts),
-            _ => None,
-        })
-        .expect("a PRICE SOURCE group")
+    pane_source_facts(ui)
+        .expect("a PRICE SOURCE group in the docked pane")
         .into_iter()
         .map(|fact| (fact.label, fact.value))
         .collect()
+}
+
+/// The facts of the PRICE SOURCE group in the focused table's docked pane, if it draws one.
+fn pane_source_facts(ui: &mut Harness<'_>) -> Option<Vec<lib_units::presenter::Fact>> {
+    use lib_units::presenter::PaneGroup;
+    if ui.settings::<PriceSourcesFocused>().0 {
+        ui.settings::<SettingsPriceSourcesSnapshot>()
+            .pane?
+            .groups
+            .into_iter()
+            .find_map(|group| match group {
+                PaneGroup::Source(source) => Some(source.facts),
+                _ => None,
+            })
+    } else {
+        ui.settings::<SettingsUnitsSnapshot>()
+            .pane?
+            .groups
+            .into_iter()
+            .find_map(|group| match group {
+                PaneGroup::Source(source) => Some(source.facts),
+                _ => None,
+            })
+    }
 }
 
 fn api_key_fact(ui: &mut Harness<'_>) -> Option<String> {
@@ -700,8 +737,8 @@ fn a_source_a_file_above_the_users_sets_says_so_and_refuses_edit_and_delete(
     assert_eq!(selected(&mut ui), "Coins", "the file above names it");
     assert_eq!(api_key_fact(&mut ui).as_deref(), Some("Saved"));
     let line = ui
-        .settings::<SettingsUnitsSnapshot>()
-        .price_sources
+        .settings::<SettingsPriceSourcesSnapshot>()
+        .sources
         .into_iter()
         .find(|source| source.name == "Coins")
         .expect("Coins is listed");
@@ -836,8 +873,13 @@ fn at_x_large_the_pane_is_drawn_and_follows_the_selection(app: &mut TestAppConte
     );
 
     ui.press("j");
-    assert!(ui.is_drawn("units-pane-edit-source"), "BTC's CoinGecko");
-    ui.press("tab");
+    assert!(ui.is_drawn("units-pane-open-source"), "BTC's CoinGecko");
+    ui.press("o");
+    assert!(
+        ui.settings::<PriceSourcesFocused>().0,
+        "Open source focuses the Price Sources table"
+    );
+    assert_eq!(selected(&mut ui), "CoinGecko");
     assert!(ui.is_drawn("units-pane-values"));
 }
 
@@ -1331,15 +1373,7 @@ fn the_cheat_sheet_shows_a_rebound_key(app: &mut TestAppContext) {
 
 /// The selected Unit's Last price in the docked pane's PRICE SOURCE group.
 fn pane_last_price(ui: &mut Harness<'_>) -> Option<String> {
-    use lib_units::presenter::PaneGroup;
-    ui.settings::<SettingsUnitsSnapshot>()
-        .pane?
-        .groups
-        .into_iter()
-        .find_map(|group| match group {
-            PaneGroup::Source(source) => Some(source.facts),
-            _ => None,
-        })?
+    pane_source_facts(ui)?
         .into_iter()
         .find(|fact| fact.label == "Last price")
         .map(|fact| fact.value)
@@ -2031,8 +2065,8 @@ fn unit_line(ui: &mut Harness<'_>, code: &str) -> (usize, lib_units::presenter::
 )]
 fn source_line(ui: &mut Harness<'_>, name: &str) -> (usize, lib_units::presenter::SourceLine) {
     let Some(found) = ui
-        .settings::<SettingsUnitsSnapshot>()
-        .price_sources
+        .settings::<SettingsPriceSourcesSnapshot>()
+        .sources
         .into_iter()
         .enumerate()
         .find(|(_, source)| source.name == name)
@@ -2044,15 +2078,7 @@ fn source_line(ui: &mut Harness<'_>, name: &str) -> (usize, lib_units::presenter
 
 /// The Last fetch fact in the docked pane's PRICE SOURCE group, if it shows one.
 fn last_fetch(ui: &mut Harness<'_>) -> Option<String> {
-    ui.settings::<SettingsUnitsSnapshot>()
-        .pane?
-        .groups
-        .into_iter()
-        .find_map(|group| match group {
-            lib_units::presenter::PaneGroup::Source(source) => Some(source),
-            _ => None,
-        })?
-        .facts
+    pane_source_facts(ui)?
         .into_iter()
         .find(|fact| fact.label == "Last fetch")
         .map(|fact| fact.value)
@@ -2433,8 +2459,8 @@ fn test_with_symbol_tests_an_unsaved_custom_source_and_opens_its_response_on_no_
     ui.press("enter");
     assert_eq!(ui.dialog_value("response_open").as_deref(), Some("false"));
     let names: Vec<String> = ui
-        .settings::<SettingsUnitsSnapshot>()
-        .price_sources
+        .settings::<SettingsPriceSourcesSnapshot>()
+        .sources
         .into_iter()
         .map(|source| source.name)
         .collect();
@@ -2700,8 +2726,8 @@ fn a_custom_sources_history_request_is_typed_and_tested_after_its_price(app: &mu
     ui.press("enter");
     assert_eq!(ui.dialog(), None, "saved");
     let names: Vec<String> = ui
-        .settings::<SettingsUnitsSnapshot>()
-        .price_sources
+        .settings::<SettingsPriceSourcesSnapshot>()
+        .sources
         .into_iter()
         .map(|source| source.name)
         .collect();

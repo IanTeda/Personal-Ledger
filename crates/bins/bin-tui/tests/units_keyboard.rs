@@ -139,7 +139,10 @@ fn ctrl_u_moves_the_selection_up_half_a_page() {
     run_command(&mut shell, "settings units");
     press(&mut shell, "o");
     press(&mut shell, "G");
-    assert!(!screen(&mut shell).contains("Bitcoin"));
+    assert!(
+        !screen(&mut shell).contains("Australian Dollar"),
+        "G stops at the Units table's last row"
+    );
 
     shell.handle_event(Event::Key(KeyEvent::new(
         KeyCode::Char('u'),
@@ -148,8 +151,8 @@ fn ctrl_u_moves_the_selection_up_half_a_page() {
     let frame = screen(&mut shell);
 
     assert!(
-        frame.contains("Bitcoin"),
-        "from the last Price Source back into the Units, not to the Units View again:\n{frame}"
+        frame.contains("Australian Dollar"),
+        "from the last Unit back up to the first, not to the Units View again:\n{frame}"
     );
 }
 

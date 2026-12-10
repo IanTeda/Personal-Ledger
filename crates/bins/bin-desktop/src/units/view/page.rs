@@ -4,6 +4,9 @@
 //! the Dialogs' landing are the generic page's. Where the pointer opened a row's menu is the View's
 //! widget state.
 //!
+//! The Price Sources table is a second page (`sources.rs`) beside it, and [`UnitsView`]
+//! (`tables.rs`) hosts both as the one Settings page (#1869).
+//!
 //! A Unit's prices view (`prices.rs`) is a state of the page Presenter, drawn in place of the
 //! tables while it shows: the Presenter's keymap is then the view's, and `Esc` closes it back to
 //! the tables with their selection as it was, before an open row menu, before Settings would step
@@ -13,6 +16,8 @@ mod history;
 mod pane;
 mod prices;
 mod render;
+mod sources;
+mod tables;
 
 use gpui::{AnyElement, App, Context, IntoElement as _, Pixels, Point, Window};
 use lib_database::Domain;
@@ -26,10 +31,11 @@ use crate::shell::view::module_page::{PageCue, PageDraw, PageView, SettingsPageV
 use crate::shell::view::page_clicks::PageClicks;
 use crate::shell::view::page_router::page_router;
 use crate::shell::view::statusline::{PageStatus, StatusRight};
-use crate::shell::view::window_size::{WindowSize, WindowSizeExt as _};
+use crate::shell::view::window_size::WindowSize;
 use crate::units::{UnitsPage, UnitsSetup};
 
 pub use pane::detail_pane;
+pub use tables::UnitsView;
 
 impl PageView for UnitsPagePresenter {
     type Setup = UnitsSetup;
@@ -52,16 +58,17 @@ impl PageView for UnitsPagePresenter {
         }
     }
 
+    /// The Units table; [`UnitsView`] draws PRICE HISTORY under the Price Sources table.
     fn render(
         view: &UnitsPageViewModel,
         page: PageDraw<'_, Self>,
-        window: &mut Window,
+        _window: &mut Window,
         cx: &mut Context<'_, UnitsPage>,
     ) -> AnyElement {
         if let Some(prices) = &view.prices {
             return prices::prices_view(prices.clone(), page.clicks, cx);
         }
-        render::page(view, page.clicks, *page.widgets, WindowSize::of(window), cx)
+        render::page(view, page.clicks, *page.widgets, page.focused, cx)
     }
 
     /// The Presenter's legend, rebound keys included; while the prices view shows, its legend and

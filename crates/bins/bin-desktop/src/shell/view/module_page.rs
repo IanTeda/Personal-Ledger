@@ -323,6 +323,12 @@ impl<P: PageView> ModulePage<P> {
         &self.presenter
     }
 
+    /// Whether the page has the keyboard, as its host last told it: a test reads which of the
+    /// Units page's tables has it.
+    pub fn page_focused(&self) -> bool {
+        self.page_focused
+    }
+
     /// What the page's Router is built from, for a test's snapshot.
     pub fn setup(&self) -> &P::Setup {
         &self.setup

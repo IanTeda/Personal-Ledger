@@ -29,7 +29,9 @@ use crate::shell::router::Root;
 #[doc(hidden)]
 pub use crate::tags::SettingsTagsSnapshot;
 #[doc(hidden)]
-pub use crate::units::{SettingsUnitsSnapshot, UnitPricesSnapshot};
+pub use crate::units::{
+    PriceSourcesFocused, SettingsPriceSourcesSnapshot, SettingsUnitsSnapshot, UnitPricesSnapshot,
+};
 
 pub use crate::categories::SettingsCategoriesSnapshot;
 
@@ -47,6 +49,6 @@ impl Root {
     /// A Settings page's snapshot for a test, read from the page `S` names, as the View builds it.
     #[doc(hidden)]
     pub fn settings_page_snapshot<S: PageSnapshot>(&self, cx: &gpui::App) -> S {
-        S::read(self.settings.read(cx).page::<S::Presenter>().read(cx), cx)
+        S::read(self.settings.read(cx).page::<S::Presenter>(cx).read(cx), cx)
     }
 }

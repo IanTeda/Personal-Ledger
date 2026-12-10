@@ -8,7 +8,13 @@
 //!   view is a state of the page Presenter, drawn in place of the tables.
 //! - `view/dialog.rs` and `view/dialog/` are each Dialog Presenter's `DialogView`, hosted in a
 //!   generic `ModuleDialog` (ADR-0056).
-//! - `router.rs` is the Router and the module's entry point ([`units_page`]).
+//! - `view/page/sources.rs` is the Price Sources table Presenter's `PageView`, a second
+//!   `ModulePage` ([`PriceSourcesPage`]) beside the Units page (#1869).
+//! - `view/page/tables.rs` is [`UnitsView`], the one Settings page hosting both: it holds which table has
+//!   focus, offers each key to that table's Presenter, crosses on `Tab` and draws the focused
+//!   table's pane.
+//! - `router.rs` is both tables' Routers, answering the Units page's hand-offs on the Price Sources
+//!   table, and the module's entry point ([`units_page`]).
 //!
 //! The ports are `lib_units::SharedPorts`, which `LedgerPorts::units()` hands the page and its
 //! Dialogs with usage and holdings read from the other domains' stores (#1052, #1084), beside the
@@ -17,12 +23,13 @@
 mod router;
 mod view;
 
-use gpui::App;
+use gpui::{App, WeakEntity};
 use lib_core::configuration::KeyBindingConfig;
-use lib_units::presenter::UnitsPagePresenter;
+use lib_units::presenter::{PriceSourcesTablePresenter, UnitsPagePresenter};
 use lib_units::{SharedPorts, SharedPriceSources};
 pub use router::units_page;
 pub(crate) use view::dialog::{help, refusal};
+pub use view::page::UnitsView;
 
 use crate::settings::snapshot::PageSnapshot;
 use crate::shell::view::module_page::ModulePage;
@@ -30,6 +37,13 @@ use crate::shell::view::module_page::ModulePage;
 /// The Units Settings page: the page Presenter, its prices view among its states, in the generic
 /// page Entity.
 pub type UnitsPage = ModulePage<UnitsPagePresenter>;
+
+/// The Price Sources table beside the Units table: its Presenter in the generic page Entity.
+pub type PriceSourcesPage = ModulePage<PriceSourcesTablePresenter>;
+
+/// The Price Sources table as the UI tests read it: its view model.
+#[doc(hidden)]
+pub type SettingsPriceSourcesSnapshot = lib_units::presenter::PriceSourcesTableViewModel;
 
 /// The Units page as the UI tests read it: its view model.
 #[doc(hidden)]
@@ -43,6 +57,28 @@ impl PageSnapshot for SettingsUnitsSnapshot {
     type Presenter = UnitsPagePresenter;
 
     fn read(page: &UnitsPage, _cx: &App) -> Self {
+        page.view_model()
+    }
+}
+
+/// Whether the Price Sources table, rather than the Units table, has the keyboard, as the UI tests
+/// read it.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PriceSourcesFocused(pub bool);
+
+impl PageSnapshot for PriceSourcesFocused {
+    type Presenter = PriceSourcesTablePresenter;
+
+    fn read(page: &PriceSourcesPage, _cx: &App) -> Self {
+        Self(page.page_focused())
+    }
+}
+
+impl PageSnapshot for SettingsPriceSourcesSnapshot {
+    type Presenter = PriceSourcesTablePresenter;
+
+    fn read(page: &PriceSourcesPage, _cx: &App) -> Self {
         page.view_model()
     }
 }
@@ -71,6 +107,9 @@ pub struct UnitsSetup {
     /// The Open Ledger's price fetching, which the price source forms test through; `None` with
     /// no price feed, when they offer no test.
     pub fetching: Option<lib_units::SharedFetching>,
+    /// The Price Sources table beside the Units table, where the Units page's Router answers its
+    /// hand-offs (fetch, test, add or open a Unit's source); `None` until [`UnitsView`] hosts both.
+    pub price_sources: Option<WeakEntity<PriceSourcesPage>>,
 }
 
 impl UnitsSetup {
@@ -95,6 +134,29 @@ impl UnitsSetup {
             dialog_keys,
             clock,
             fetching,
+            price_sources: None,
+        };
+        (presenter, setup)
+    }
+
+    /// The Price Sources table's Presenter beside the Units page, its keys from `config`, and its
+    /// Setup: this one's, with no table of its own to hand off to.
+    pub fn price_sources(&self, config: &KeyBindingConfig) -> (PriceSourcesTablePresenter, Self) {
+        let presenter = PriceSourcesTablePresenter::new(
+            self.ports.clone(),
+            self.sources.clone(),
+            self.clock.clone(),
+            config,
+        )
+        .with_fetching(self.fetching.clone());
+        let setup = Self {
+            ports: self.ports.clone(),
+            sources: self.sources.clone(),
+            deletion: self.deletion.clone(),
+            dialog_keys: self.dialog_keys.clone(),
+            clock: self.clock.clone(),
+            fetching: self.fetching.clone(),
+            price_sources: None,
         };
         (presenter, setup)
     }

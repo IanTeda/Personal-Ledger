@@ -2,16 +2,18 @@
 //! drawn as rows down a 53-column column at the View's right edge. Its groups, facts and ACTIVITY
 //! are the Presenter's; this file only lays them out.
 //!
-//! The pane follows the selection and has no focus, so it adds no keys. In place of the Desktop's
-//! buttons each group names the keys that act on the selected row. A button no key reaches from
-//! the selection is left out (Edit source on a Unit's link, where `e` edits the Unit), and a Unit's
-//! PRICE SOURCE names `tab` instead, which moves to the Price Sources table.
+//! The pane is the focused table's (#1869): it follows that table's selection and has no focus,
+//! so it adds no keys. In place of the Desktop's buttons each group names the keys that act on the
+//! selected row. A button no key reaches from the selection is left out, and a Unit's PRICE SOURCE
+//! names `tab` too, which moves to the Price Sources table.
 
-use lib_units::keymap::{FETCH_NOW, NEXT_TABLE, OPEN, SET_PRICE, TEST_SOURCE};
+use lib_units::keymap::{FETCH_NOW, NEXT_TABLE, OPEN, OPEN_SOURCE, SET_PRICE, TEST_SOURCE};
 use lib_units::presenter::{
     AccountLine, AccountsGroup, ActivityGroup, DetailPane, Fact, MenuAction, PaneButton, PaneGroup,
-    PriceGroup, SourceGroup, UnitGroup, UnitsPageEvent, UnitsRow, ValueLine, ValuesGroup,
+    PriceGroup, PriceSourcesTableEvent, SourceGroup, UnitGroup, UnitsPageEvent, UnitsRow,
+    ValueLine, ValuesGroup,
 };
+use lib_units::{PriceSourceId, UnitId};
 use lib_viper::keymap::{DELETE, EDIT, Keymap, REACTIVATE};
 use ratatui::{
     Frame,
@@ -25,20 +27,22 @@ use crate::view::detail_pane::{self, Row, bold, dim, heading};
 pub use crate::view::detail_pane::WIDTH;
 
 /// What the pane needs beyond the Presenter's `DetailPane` to name its keys.
-pub struct PaneKeys<'a> {
+pub struct PaneKeys<'a, E> {
+    /// The Units keymap, which both tables read their keys through.
     pub keymap: &'a Keymap<UnitsPageEvent>,
-    /// The selected row, which every key acts on.
-    pub selected: Option<UnitsRow>,
+    /// The command whose key does what a button's event does with the table's selection, `None`
+    /// where no key reaches it.
+    pub command: &'a dyn Fn(&E) -> Option<&'static str>,
     /// What `tab` moves to, the Price Sources table's heading.
     pub sources: &'a str,
 }
 
 /// Draws `pane` in `area`, behind a left border. Rows past the bottom clip.
-pub fn render(
+pub fn render<E>(
     frame: &mut Frame<'_>,
     area: Rect,
-    pane: &DetailPane,
-    keys: &PaneKeys<'_>,
+    pane: &DetailPane<E>,
+    keys: &PaneKeys<'_, E>,
     c: &Colours,
 ) {
     let mut rows = Vec::new();
@@ -69,17 +73,17 @@ fn fact(fact: &Fact, c: &Colours) -> Row {
 }
 
 /// The keys under a group: each button that a key reaches from the selection, `extra` after them.
-fn key_row(
+fn key_row<E>(
     rows: &mut Vec<Row>,
-    buttons: &[PaneButton],
+    buttons: &[PaneButton<E>],
     extra: Option<(String, String)>,
-    keys: &PaneKeys<'_>,
+    keys: &PaneKeys<'_, E>,
     c: &Colours,
 ) {
     let named = buttons
         .iter()
         .filter_map(|button| {
-            let chord = keys.keymap.chord(command(&button.event, keys.selected)?)?;
+            let chord = keys.keymap.chord((keys.command)(&button.event)?)?;
             Some((chord.to_string(), button.label.clone()))
         })
         .chain(extra)
@@ -88,30 +92,51 @@ fn key_row(
     detail_pane::key_row(rows, named, c);
 }
 
-/// The command whose key does what `event` does with `selected` selected, or `None` when no key
-/// reaches it from there.
-fn command(event: &UnitsPageEvent, selected: Option<UnitsRow>) -> Option<&'static str> {
-    // On a Unit not on this device `p` adds the source its link names (the TUI mockup's `p`).
-    if let UnitsPageEvent::AddLinkedSource(unit) = event {
-        return (selected == Some(UnitsRow::Unit(*unit))).then_some(SET_PRICE);
+/// The command whose key does what the Units table's `event` does with the Unit `selected`
+/// selected, or `None` when no key reaches it from there.
+pub fn unit_command(event: &UnitsPageEvent, selected: Option<UnitId>) -> Option<&'static str> {
+    let on = |unit: UnitId| selected == Some(unit);
+    match event {
+        // On a Unit not on this device `p` adds the source its link names (the TUI mockup's `p`).
+        UnitsPageEvent::AddLinkedSource(unit) => on(*unit).then_some(SET_PRICE),
+        UnitsPageEvent::OpenSource(Some(unit)) => on(*unit).then_some(OPEN_SOURCE),
+        UnitsPageEvent::Action(action, UnitsRow::Unit(unit)) if on(*unit) => match action {
+            MenuAction::Prices => Some(OPEN),
+            MenuAction::EditUnit => Some(EDIT),
+            MenuAction::DeleteUnit => Some(DELETE),
+            MenuAction::ReactivateUnit => Some(REACTIVATE),
+            MenuAction::SetPrice => Some(SET_PRICE),
+            MenuAction::FetchNow => Some(FETCH_NOW),
+            // On a Unit `t` tests the source its link names.
+            MenuAction::TestSource => Some(TEST_SOURCE),
+            MenuAction::EditSource | MenuAction::DeleteSource => None,
+        },
+        _ => None,
     }
-    let UnitsPageEvent::Action(action, target) = event else {
-        return None;
-    };
-    let command = match action {
-        MenuAction::Prices => OPEN,
-        MenuAction::EditUnit | MenuAction::EditSource => EDIT,
-        MenuAction::DeleteUnit | MenuAction::DeleteSource => DELETE,
-        MenuAction::ReactivateUnit => REACTIVATE,
-        MenuAction::SetPrice => SET_PRICE,
-        MenuAction::FetchNow => FETCH_NOW,
-        // On a Unit `t` tests the source its link names, so it reaches the linked group's Test.
-        MenuAction::TestSource => return Some(TEST_SOURCE),
-    };
-    (selected == Some(*target)).then_some(command)
 }
 
-fn unit_rows(rows: &mut Vec<Row>, group: &UnitGroup, keys: &PaneKeys<'_>, c: &Colours) {
+/// The command whose key does what the Price Sources table's `event` does with the source
+/// `selected` selected, or `None` when no key reaches it from there.
+pub fn source_command(
+    event: &PriceSourcesTableEvent,
+    selected: Option<PriceSourceId>,
+) -> Option<&'static str> {
+    let PriceSourcesTableEvent::Action(action, source) = event else {
+        return None;
+    };
+    if selected != Some(*source) {
+        return None;
+    }
+    match action {
+        MenuAction::EditSource => Some(EDIT),
+        MenuAction::DeleteSource => Some(DELETE),
+        MenuAction::FetchNow => Some(FETCH_NOW),
+        MenuAction::TestSource => Some(TEST_SOURCE),
+        _ => None,
+    }
+}
+
+fn unit_rows<E>(rows: &mut Vec<Row>, group: &UnitGroup<E>, keys: &PaneKeys<'_, E>, c: &Colours) {
     heading(rows, &group.heading, c);
     rows.push(Row::Text(bold(group.title.clone())));
     rows.push(Row::Text(dim(group.meta.clone(), c)));
@@ -119,7 +144,12 @@ fn unit_rows(rows: &mut Vec<Row>, group: &UnitGroup, keys: &PaneKeys<'_>, c: &Co
     key_row(rows, &group.buttons, None, keys, c);
 }
 
-fn source_rows(rows: &mut Vec<Row>, group: &SourceGroup, keys: &PaneKeys<'_>, c: &Colours) {
+fn source_rows<E>(
+    rows: &mut Vec<Row>,
+    group: &SourceGroup<E>,
+    keys: &PaneKeys<'_, E>,
+    c: &Colours,
+) {
     heading(rows, &group.heading, c);
     if let Some(title) = &group.title {
         rows.push(Row::Text(bold(title.clone())));
@@ -223,28 +253,36 @@ mod tests {
 
     #[test]
     fn a_button_names_the_key_that_does_it_from_the_selection() {
-        let btc = UnitsRow::Unit(UnitId::SEED_BTC);
-        let source = UnitsRow::Source(COINGECKO);
-        let action = |action, row| UnitsPageEvent::Action(action, row);
+        let btc = UnitId::SEED_BTC;
+        let unit = |action| UnitsPageEvent::Action(action, UnitsRow::Unit(btc));
+        let source = |action| PriceSourcesTableEvent::Action(action, COINGECKO);
 
         assert_eq!(
-            command(&action(MenuAction::EditUnit, btc), Some(btc)),
+            unit_command(&unit(MenuAction::EditUnit), Some(btc)),
             Some(EDIT)
         );
         assert_eq!(
-            command(&action(MenuAction::DeleteSource, source), Some(source)),
+            source_command(&source(MenuAction::DeleteSource), Some(COINGECKO)),
             Some(DELETE)
         );
         assert_eq!(
-            command(&action(MenuAction::TestSource, source), Some(btc)),
+            unit_command(&unit(MenuAction::TestSource), Some(btc)),
             Some(TEST_SOURCE),
             "t on a Unit tests its linked source"
         );
         assert_eq!(
-            command(&action(MenuAction::EditSource, source), Some(btc)),
-            None,
-            "e on a Unit edits the Unit, not its source"
+            unit_command(&UnitsPageEvent::OpenSource(Some(btc)), Some(btc)),
+            Some(OPEN_SOURCE),
+            "o on a Unit opens its source in the Price Sources table"
         );
-        assert_eq!(command(&UnitsPageEvent::NewPriceSource, Some(btc)), None);
+        assert_eq!(
+            source_command(&source(MenuAction::EditSource), None),
+            None,
+            "a key acts only on the selection"
+        );
+        assert_eq!(
+            unit_command(&UnitsPageEvent::NewPriceSource, Some(btc)),
+            None
+        );
     }
 }
