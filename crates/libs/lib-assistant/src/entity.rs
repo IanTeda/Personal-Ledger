@@ -261,7 +261,7 @@ impl AssistantPermission {
 
 /// The key an Assistant's name is matched by, from `lib-core` so the conf and the Ledger share one
 /// rule (ADR-0076).
-pub use lib_core::assistant_name::name_key;
+pub use lib_core::name_key::name_key;
 
 /// The `chmod` that restricts a configuration file or its folder to its owner (ADR-0076).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

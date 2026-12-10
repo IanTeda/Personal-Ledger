@@ -719,7 +719,7 @@ pub fn last_fetched(units: &[UnitRow], source: &PriceSource<'_>) -> Option<Times
 pub fn custom_source_id(name: &str) -> PriceSourceId {
     const OFFSET: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
     const PRIME: u128 = 0x0000_0000_0100_0000_0000_0000_0000_013b;
-    let hash = lib_core::assistant_name::name_key(name)
+    let hash = lib_core::name_key::name_key(name)
         .bytes()
         .fold(OFFSET, |hash, byte| {
             (hash ^ u128::from(byte)).wrapping_mul(PRIME)

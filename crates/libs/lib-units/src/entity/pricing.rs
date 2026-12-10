@@ -47,11 +47,11 @@ impl Updates {
 pub fn same_name(a: &str, b: &str) -> bool {
     let (a, b) = (a.trim(), b.trim());
     // Matched once per source per Unit, so an ASCII pair, the usual name, compares without
-    // allocating; any other falls back to full lower-casing, which a character at a time misses.
+    // allocating; any other falls back to the shared name key, so the Unicode rule lives once.
     if a.is_ascii() && b.is_ascii() {
         a.eq_ignore_ascii_case(b)
     } else {
-        a.to_lowercase() == b.to_lowercase()
+        lib_core::name_key::name_key(a) == lib_core::name_key::name_key(b)
     }
 }
 
@@ -222,6 +222,12 @@ pub enum FineState {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn same_name_folds_unicode_and_trims_but_not_plurals() {
+        assert!(same_name("Ölbot", " ölbot "));
+        assert!(!same_name("Broker", "Brokers"));
+    }
+
     use super::*;
 
     #[test]

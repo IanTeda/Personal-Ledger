@@ -38,7 +38,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use lib_core::assistant_name::name_key;
+use lib_core::name_key::name_key;
 use secrecy::{ExposeSecret, SecretString};
 
 use crate::assistant_sections::unquoted;

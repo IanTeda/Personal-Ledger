@@ -1,7 +1,8 @@
-//! The key an AI Assistant's name is matched by, shared by the conf (`lib-config`) and the Ledger
-//! (`lib-assistant`, `lib-database`) so the two can't drift (ADR-0076).
+//! The key a name is matched by: an AI Assistant's (ADR-0076), shared by the conf (`lib-config`)
+//! and the Ledger (`lib-assistant`, `lib-database`), and a Custom Price Source's (`lib-prices`,
+//! `lib-units`), so each pair can't drift.
 
-/// The key an Assistant's name is matched by, in the conf and in the Ledger alike (ADR-0076): the
+/// The key an Assistant's or Custom Price Source's name is matched by, in the conf and in the Ledger alike: the
 /// name trimmed, then lowercased by Unicode's rules, so " claude code " is "Claude Code" and
 /// "ölbot" is "Ölbot".
 pub fn name_key(name: &str) -> String {

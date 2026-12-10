@@ -24,11 +24,11 @@ impl SetApprove {
     }
 
     fn apply(&self, permissions: &mut dyn AssistantPermissions) -> Result<()> {
-        let key = lib_core::assistant_name::name_key(&self.name);
+        let key = lib_core::name_key::name_key(&self.name);
         let held = permissions
             .list()
             .into_iter()
-            .find(|permission| lib_core::assistant_name::name_key(&permission.name) == key);
+            .find(|permission| lib_core::name_key::name_key(&permission.name) == key);
         let current = held
             .as_ref()
             .map_or(Approval::Ask, |permission| permission.approve);

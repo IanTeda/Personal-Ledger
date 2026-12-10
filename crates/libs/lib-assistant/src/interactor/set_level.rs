@@ -44,11 +44,11 @@ impl SetLevel {
         if self.level == Access::ReadWrite && !listed.writes {
             return Err(Error::NoWriteTool);
         }
-        let key = lib_core::assistant_name::name_key(&self.name);
+        let key = lib_core::name_key::name_key(&self.name);
         let current = permissions
             .list()
             .into_iter()
-            .find(|permission| lib_core::assistant_name::name_key(&permission.name) == key)
+            .find(|permission| lib_core::name_key::name_key(&permission.name) == key)
             .map_or(Access::Off, |permission| {
                 permission.levels.get(&self.domain)
             });

@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use secrecy::{ExposeSecret as _, SecretString};
 
 use lib_core::Date;
-use lib_core::assistant_name::name_key;
+use lib_core::name_key::name_key;
 
 use crate::assistant_sections::ConfAssistants;
 use crate::layers::ConfLayers;

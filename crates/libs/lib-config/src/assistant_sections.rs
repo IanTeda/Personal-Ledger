@@ -29,7 +29,7 @@
 use std::path::{Path, PathBuf};
 
 use lib_core::Date;
-use lib_core::assistant_name::name_key;
+use lib_core::name_key::name_key;
 
 use crate::layers::{ConfLayers, ConfRefusal, ConfRefusalKind, read_checked_if, refusal_kind};
 use crate::writer::header_name;
