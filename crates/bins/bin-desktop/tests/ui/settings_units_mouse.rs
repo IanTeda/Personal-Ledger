@@ -755,35 +755,22 @@ fn at_x_large_add_price_source_on_a_manual_entry_unit_saves_with_a_toast_on_unit
 
     ui.click("units-pane-add-source");
     assert_eq!(ui.dialog(), Some("AddPriceSource"));
-    type_word(&mut ui, "broker");
+    ui.type_word("broker");
     ui.press("tab tab");
-    type_word(&mut ui, "h");
+    ui.type_word("h");
     ui.press("tab");
-    type_word(&mut ui, "p");
+    ui.type_word("p");
     ui.press("tab");
-    type_word(&mut ui, "q");
+    ui.type_word("q");
     ui.press("enter");
 
     assert_eq!(ui.dialog(), None, "{:?}", ui.dialog_value("refusal"));
     assert_eq!(ui.settings_frame().page, "Units", "Units stays showing");
     assert!(
-        visible_toasts(&mut ui).contains(&(
+        ui.visible_toasts().contains(&(
             "Success".to_string(),
             "Saved price source broker".to_string()
         )),
         "Price Sources isn't showing, so the save Toasts on Units at X-Large"
     );
-}
-
-fn type_word(ui: &mut Harness<'_>, word: &str) {
-    let keys: Vec<String> = word.chars().map(|ch| ch.to_string()).collect();
-    ui.press(&keys.join(" "));
-}
-
-fn visible_toasts(ui: &mut Harness<'_>) -> Vec<(String, String)> {
-    ui.toasts()
-        .visible
-        .into_iter()
-        .map(|toast| (toast.kind, toast.text))
-        .collect()
 }

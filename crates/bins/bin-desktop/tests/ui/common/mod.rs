@@ -962,6 +962,12 @@ impl<'a> Harness<'a> {
         self.cx.run_until_parked();
     }
 
+    /// Presses each character of `word` as its own key.
+    pub fn type_word(&mut self, word: &str) {
+        let keys: Vec<String> = word.chars().map(|ch| ch.to_string()).collect();
+        self.press(&keys.join(" "));
+    }
+
     /// Clicks the centre of the element tagged `debug_selector(selector)`.
     pub fn click(&mut self, selector: &str) {
         // gpui's `debug_bounds` wants a `'static` key and index-tagged selectors are built at run
@@ -1217,6 +1223,15 @@ impl<'a> Harness<'a> {
     pub fn queue_notice(&mut self, notice: lib_toast::Notice) {
         use lib_toast::Notify as _;
         bin_desktop::notices::Queue.notify(notice);
+    }
+
+    /// The visible Toasts as (kind, text), oldest first.
+    pub fn visible_toasts(&mut self) -> Vec<(String, String)> {
+        self.toasts()
+            .visible
+            .into_iter()
+            .map(|toast| (toast.kind, toast.text))
+            .collect()
     }
 
     /// The visible Toasts' text, oldest first.

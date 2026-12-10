@@ -15,16 +15,11 @@ fn add_unit(ui: &mut Harness<'_>, code: &str, name: &str) {
     assert_eq!(ui.noun(), Noun::Settings);
     assert_eq!(ui.settings_frame().page, "Units");
     ui.press("n");
-    type_word(ui, code);
+    ui.type_word(code);
     ui.press("tab tab");
-    type_word(ui, name);
+    ui.type_word(name);
     ui.press("enter");
     assert_eq!(ui.dialog(), None, "the Add Unit Dialog confirmed");
-}
-
-fn type_word(ui: &mut Harness<'_>, word: &str) {
-    let keys: Vec<String> = word.chars().map(|ch| ch.to_string()).collect();
-    ui.press(&keys.join(" "));
 }
 
 #[gpui::test]

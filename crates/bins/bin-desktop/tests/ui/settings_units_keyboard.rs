@@ -76,11 +76,6 @@ fn status_message(ui: &mut Harness<'_>) -> Option<String> {
     ui.read(|shell| shell.status_message())
 }
 
-fn type_word(ui: &mut Harness<'_>, word: &str) {
-    let keys: Vec<String> = word.chars().map(|ch| ch.to_string()).collect();
-    ui.press(&keys.join(" "));
-}
-
 #[gpui::test]
 fn j_j_from_the_index_swaps_to_units_and_l_steps_into_it(app: &mut TestAppContext) {
     let mut ui = Harness::new(app);
@@ -232,14 +227,14 @@ fn typing_tab_and_enter_fill_and_save_an_add_unit_dialog(app: &mut TestAppContex
     assert_eq!(ui.dialog_value("field").as_deref(), Some("Code"));
     assert_eq!(ui.dialog_value("can_confirm").as_deref(), Some("false"));
 
-    type_word(&mut ui, "ETH");
+    ui.type_word("ETH");
     ui.press("backspace h");
     ui.press("tab");
     assert_eq!(ui.dialog_value("field").as_deref(), Some("Type"));
     ui.press("down");
     assert_eq!(ui.dialog_value("kind").as_deref(), Some("Crypto"));
     ui.press("tab");
-    type_word(&mut ui, "Ether");
+    ui.type_word("Ether");
     assert_eq!(ui.dialog_value("code").as_deref(), Some("ETH"));
     ui.press("enter");
 
@@ -255,12 +250,12 @@ fn precision_follows_type_on_add_takes_typed_digits_and_reopens_in_edit(app: &mu
     let mut ui = on_units(app);
     ui.press("n");
     assert_eq!(ui.dialog_value("precision").as_deref(), Some("2"));
-    type_word(&mut ui, "ETH");
+    ui.type_word("ETH");
     ui.press("tab down");
     assert_eq!(ui.dialog_value("precision").as_deref(), Some("8"));
 
     ui.press("tab");
-    type_word(&mut ui, "Ether");
+    ui.type_word("Ether");
     ui.press("tab");
     assert_eq!(ui.dialog_value("field").as_deref(), Some("Precision"));
     ui.press("backspace 1 9");
@@ -384,7 +379,7 @@ fn edit_unit_draws_the_real_usage_line(app: &mut TestAppContext) {
 fn a_confirmed_delete_below_x_large_raises_the_presenters_toast(app: &mut TestAppContext) {
     let mut ui = on_units_unused(app);
     ui.press("j j d");
-    type_word(&mut ui, "VAS");
+    ui.type_word("VAS");
     ui.press("enter");
 
     assert_eq!(ui.dialog(), None);
@@ -434,7 +429,7 @@ fn deleting_the_base_unit_moves_the_base_with_down(app: &mut TestAppContext) {
         ui.dialog_value("new_base").as_deref(),
         Some("VAS — Vanguard Aus Shares")
     );
-    type_word(&mut ui, "AUD");
+    ui.type_word("AUD");
     ui.press("enter");
 
     assert_eq!(ui.dialog(), None);
@@ -445,7 +440,7 @@ fn deleting_the_base_unit_moves_the_base_with_down(app: &mut TestAppContext) {
 fn r_reactivates_the_selected_deactivated_unit(app: &mut TestAppContext) {
     let mut ui = on_units(app);
     ui.press("j d");
-    type_word(&mut ui, "BTC");
+    ui.type_word("BTC");
     ui.press("enter");
     assert_eq!(ui.inactive_unit_codes(), ["BTC"]);
 
@@ -549,7 +544,7 @@ fn at_x_large_seeded_btc_docks_unit_with_its_precision_then_price_source_price_a
 fn at_x_large_an_outcome_lands_in_activity_without_a_toast(app: &mut TestAppContext) {
     let mut ui = on_units_unused_at(app, WindowSize::XLarge);
     ui.press("j j d");
-    type_word(&mut ui, "VAS");
+    ui.type_word("VAS");
     ui.press("enter");
 
     let activity: Vec<String> = ui
@@ -567,7 +562,7 @@ fn a_renamed_unit_reaches_the_bill_plan_form_without_a_restart(app: &mut TestApp
     let mut ui = on_units(app);
     ui.press("e");
     ui.press("backspace backspace backspace");
-    type_word(&mut ui, "aux");
+    ui.type_word("aux");
     ui.press("enter");
     assert_eq!(ui.unit_codes()[0], "AUX");
 
@@ -617,17 +612,9 @@ fn the_units_table_fills_the_page_from_the_medium_floor_to_x_large(app: &mut Tes
 fn rename_aud_to_aux(ui: &mut Harness<'_>) {
     ui.press("e");
     ui.press("backspace backspace backspace");
-    type_word(ui, "aux");
+    ui.type_word("aux");
     ui.press("enter");
     assert_eq!(ui.unit_codes()[0], "AUX", "memory changes at once");
-}
-
-fn visible_toasts(ui: &mut Harness<'_>) -> Vec<(String, String)> {
-    ui.toasts()
-        .visible
-        .into_iter()
-        .map(|toast| (toast.kind, toast.text))
-        .collect()
 }
 
 #[gpui::test]
@@ -640,7 +627,7 @@ fn a_failed_write_puts_the_units_back_as_stored_with_an_error_toast(app: &mut Te
     ui.settle_writes();
 
     assert_eq!(ui.unit_codes(), ["AUD", "BTC", "VAS"]);
-    assert!(visible_toasts(&mut ui).contains(&(
+    assert!(ui.visible_toasts().contains(&(
         "Error".to_string(),
         "Couldn't save the change to units, so they are back as last saved".to_string()
     )));
@@ -658,7 +645,7 @@ fn a_failed_write_draws_its_error_toast_with_no_further_key(app: &mut TestAppCon
     ui.resize_to(WindowSize::Large);
     ui.press("g s j j j j j j j l");
     rename_aud_to_aux(&mut ui);
-    let shown = visible_toasts(&mut ui).len();
+    let shown = ui.visible_toasts().len();
     assert!(
         !ui.is_drawn(&format!("toast-dismiss-{shown}")),
         "nothing has failed yet"
@@ -670,7 +657,7 @@ fn a_failed_write_draws_its_error_toast_with_no_further_key(app: &mut TestAppCon
         ui.is_drawn(&format!("toast-dismiss-{shown}")),
         "the Error Toast is drawn as the failure arrives"
     );
-    assert_eq!(visible_toasts(&mut ui)[shown].0, "Error");
+    assert_eq!(ui.visible_toasts()[shown].0, "Error");
 }
 
 #[gpui::test]
@@ -679,7 +666,7 @@ fn each_units_key_commits_once_whether_or_not_it_writes(app: &mut TestAppContext
 
     ui.press("e");
     ui.press("backspace backspace backspace");
-    type_word(&mut ui, "aux");
+    ui.type_word("aux");
     let before = ui.commits();
     ui.press("enter");
     assert_eq!(ui.unit_codes()[0], "AUX", "the confirm saved the rename");
@@ -732,7 +719,7 @@ fn a_failed_reload_leaves_the_units_in_memory_with_an_error_toast(app: &mut Test
     ui.settle_writes();
 
     assert_eq!(ui.unit_codes()[0], "AUX");
-    assert!(visible_toasts(&mut ui).contains(&(
+    assert!(ui.visible_toasts().contains(&(
         "Error".to_string(),
         "Couldn't save the change to units or reload them, so what you see isn't saved".to_string()
     )));
@@ -742,7 +729,7 @@ fn a_failed_reload_leaves_the_units_in_memory_with_an_error_toast(app: &mut Test
 fn deleting_a_unit_other_units_quote_shows_the_refusal_and_keeps_it(app: &mut TestAppContext) {
     let mut ui = on_units_unused(app);
     ui.press("d");
-    type_word(&mut ui, "AUD");
+    ui.type_word("AUD");
     ui.press("enter");
 
     assert_eq!(ui.dialog(), Some("DeleteUnit"));
@@ -811,7 +798,7 @@ fn a_unit_an_institution_names_asks_for_its_usual_unit_on_none_and_deletes_leavi
         Some("None|AUD — Australian Dollar|VAS — Vanguard Aus Shares"),
     );
 
-    type_word(&mut ui, "BTC");
+    ui.type_word("BTC");
     ui.press("enter");
 
     assert_eq!(ui.dialog(), None);
@@ -832,7 +819,7 @@ fn down_on_an_institutions_usual_unit_reassigns_it_as_the_unit_goes(app: &mut Te
         Some("Cryptocurrency Exchange=AUD — Australian Dollar"),
     );
 
-    type_word(&mut ui, "BTC");
+    ui.type_word("BTC");
     ui.press("enter");
 
     assert_eq!(ui.dialog(), None);
@@ -876,7 +863,7 @@ fn the_named_base_unit_asks_for_both_and_tab_moves_between_the_selects(app: &mut
         ui.dialog_value("new_base").as_deref(),
         Some("VAS — Vanguard Aus Shares")
     );
-    type_word(&mut ui, "AUD");
+    ui.type_word("AUD");
     ui.press("enter");
 
     assert_eq!(ui.dialog(), None);
@@ -891,7 +878,7 @@ fn the_named_base_unit_asks_for_both_and_tab_moves_between_the_selects(app: &mut
 fn escape_cancels_a_named_units_delete_having_reassigned_nothing(app: &mut TestAppContext) {
     let mut ui = on_units_unused(app);
     ui.press("j d down");
-    type_word(&mut ui, "BTC");
+    ui.type_word("BTC");
 
     ui.press("escape");
 
@@ -927,9 +914,9 @@ fn enter_confirms_only_a_valid_form_and_on_a_select_opens_it(app: &mut TestAppCo
     ui.press("n enter");
     assert_eq!(ui.dialog(), Some("AddUnit"), "an empty Code can't confirm");
 
-    type_word(&mut ui, "ETH");
+    ui.type_word("ETH");
     ui.press("tab tab");
-    type_word(&mut ui, "Ether");
+    ui.type_word("Ether");
     ui.press("shift-tab");
     assert_eq!(ui.dialog_value("field").as_deref(), Some("Type"));
     assert_eq!(ui.dialog_value("can_confirm").as_deref(), Some("true"));
@@ -942,9 +929,9 @@ fn enter_confirms_only_a_valid_form_and_on_a_select_opens_it(app: &mut TestAppCo
 fn ctrl_enter_confirms_a_valid_form_from_a_select(app: &mut TestAppContext) {
     let mut ui = on_units(app);
     ui.press("n");
-    type_word(&mut ui, "ETH");
+    ui.type_word("ETH");
     ui.press("tab tab");
-    type_word(&mut ui, "Ether");
+    ui.type_word("Ether");
     ui.press("shift-tab enter");
     assert_eq!(ui.dialog_value("select_open").as_deref(), Some("true"));
 
@@ -1022,7 +1009,7 @@ fn p_on_a_manual_entry_unit_sets_this_weeks_price_and_the_pane_shows_it(app: &mu
     assert_eq!(ui.dialog_value("title").as_deref(), Some("Set price — VAS"));
     assert_eq!(ui.dialog_value("field").as_deref(), Some("Close"));
     assert_eq!(ui.dialog_value("can_confirm").as_deref(), Some("false"));
-    type_word(&mut ui, "42");
+    ui.type_word("42");
     ui.press("enter");
 
     assert_eq!(ui.dialog(), None);
@@ -1040,14 +1027,14 @@ fn a_future_week_is_refused_with_its_message_and_a_past_week_is_set(app: &mut Te
     ui.press("j j p tab");
     assert_eq!(ui.dialog_value("field").as_deref(), Some("Week"));
     clear(&mut ui, "week");
-    type_word(&mut ui, "2999-01-09");
+    ui.type_word("2999-01-09");
     assert_eq!(
         ui.dialog_value("week_help").as_deref(),
         Some("Week of Jan 7, 2999"),
         "the date snaps to its Monday"
     );
     ui.press("tab");
-    type_word(&mut ui, "10");
+    ui.type_word("10");
     ui.press("enter");
 
     assert_eq!(ui.dialog(), Some("SetPrice"), "the Dialog stays open");
@@ -1058,7 +1045,7 @@ fn a_future_week_is_refused_with_its_message_and_a_past_week_is_set(app: &mut Te
 
     ui.press("tab");
     clear(&mut ui, "week");
-    type_word(&mut ui, "2020-01-08");
+    ui.type_word("2020-01-08");
     ui.press("enter");
 
     assert_eq!(ui.dialog(), None);
@@ -1098,9 +1085,9 @@ fn u_undoes_an_added_unit_and_ctrl_r_redoes_it_under_its_own_id(app: &mut TestAp
     let mut ui = on_units(app);
     let before = stored_units(&mut ui);
     ui.press("n");
-    type_word(&mut ui, "ETH");
+    ui.type_word("ETH");
     ui.press("tab down tab");
-    type_word(&mut ui, "Ether");
+    ui.type_word("Ether");
     ui.press("enter");
     let added = stored_units(&mut ui);
 
@@ -1142,7 +1129,7 @@ fn u_undoes_a_unit_delete_with_the_institutions_it_reassigned(app: &mut TestAppC
     let mut ui = on_units_unused(app);
     let before = stored_units(&mut ui);
     ui.press("j d down");
-    type_word(&mut ui, "BTC");
+    ui.type_word("BTC");
     ui.press("enter");
     assert_eq!(
         ui.usual_unit_code(InstitutionId::SEED_CRYPTO_EXCHANGE)
@@ -1176,7 +1163,7 @@ fn u_undoes_a_unit_delete_with_the_institutions_it_reassigned(app: &mut TestAppC
 fn u_undoes_a_deleted_base_unit_and_the_base_it_moved(app: &mut TestAppContext) {
     let mut ui = on_units_with(app, common::unquote_units);
     ui.press("d down");
-    type_word(&mut ui, "AUD");
+    ui.type_word("AUD");
     ui.press("enter");
     assert_eq!(ui.base_unit_code().as_deref(), Some("VAS"));
 
@@ -1231,7 +1218,7 @@ fn a_failed_undo_reloads_the_units_keeps_the_entry_and_says_why(app: &mut TestAp
         status_message(&mut ui).as_deref(),
         Some("Couldn't save that, so the Ledger is back as last saved")
     );
-    assert!(visible_toasts(&mut ui).contains(&(
+    assert!(ui.visible_toasts().contains(&(
         "Error".to_string(),
         "Couldn't save the change to units, so they are back as last saved".to_string()
     )));
@@ -1303,7 +1290,7 @@ fn u_restores_a_deleted_unit_to_its_place_by_code(app: &mut TestAppContext) {
     let mut ui = on_units_unused(app);
     let before = ui.unit_codes();
     ui.press("j d");
-    type_word(&mut ui, "BTC");
+    ui.type_word("BTC");
     ui.press("enter");
     assert_eq!(ui.unit_codes(), ["AUD", "VAS"]);
 
@@ -1373,7 +1360,7 @@ fn f_on_a_frankfurter_unit_asks_the_feed_and_its_answer_writes_the_price_with_a_
         .expect("EUR is listed");
     assert_eq!(eur.last_price, "1.65 AUD");
     assert!(
-        visible_toasts(&mut ui)
+        ui.visible_toasts()
             .contains(&("Success".to_string(), "Fetched EUR at 1.65 AUD".to_string()))
     );
     assert!(
@@ -1542,12 +1529,12 @@ fn f_after_a_429_waits_out_its_retry_after_with_one_info_toast_then_the_poll_sen
         "Waiting for CoinGecko, 30 s\u{2026}".to_string(),
     );
     let waits = |ui: &mut Harness<'_>| {
-        visible_toasts(ui)
+        ui.visible_toasts()
             .into_iter()
             .filter(|(_, text)| text.starts_with("Waiting for"))
             .count()
     };
-    assert!(visible_toasts(&mut ui).contains(&waiting));
+    assert!(ui.visible_toasts().contains(&waiting));
     assert_eq!(
         status_message(&mut ui),
         None,
@@ -1573,12 +1560,12 @@ fn f_after_a_429_waits_out_its_retry_after_with_one_info_toast_then_the_poll_sen
     ui.advance_clock(bin_desktop::shell::router::PRICE_RESPONSE_POLL);
     assert_eq!(unit_line(&mut ui, "ETH").1.last_price, "4,321.50 AUD");
     assert!(
-        visible_toasts(&mut ui).contains(&(
+        ui.visible_toasts().contains(&(
             "Success".to_string(),
             "Fetched ETH at 4,321.50 AUD".to_string()
         )),
         "{:?}",
-        visible_toasts(&mut ui)
+        ui.visible_toasts()
     );
     assert_eq!(status_message(&mut ui), None);
 }
@@ -1645,7 +1632,7 @@ fn opening_the_ledger_fetches_a_due_unit_silently_and_the_minute_check_fetches_w
         .expect("EUR is listed");
     assert_eq!(eur.last_price, "1.65 AUD");
     assert!(
-        visible_toasts(&mut ui).is_empty(),
+        ui.visible_toasts().is_empty(),
         "a scheduled round raises no Toast"
     );
     assert_eq!(ui.status(), status, "nor a status-line message");
@@ -1705,7 +1692,7 @@ fn f_answered_not_found_warns_and_flags_the_row_the_history_and_last_fetch(
     transport.answer_last(404, r#"{"message":"not found"}"#);
     ui.advance_clock(bin_desktop::shell::router::PRICE_RESPONSE_POLL);
 
-    assert!(visible_toasts(&mut ui).contains(&(
+    assert!(ui.visible_toasts().contains(&(
         "Warning".to_string(),
         "Couldn't fetch EUR: Frankfurter has no EUR in AUD".to_string()
     )));
@@ -1742,7 +1729,7 @@ fn a_scheduled_round_that_fails_raises_nothing_and_shows_its_reason_in_last_upda
     ui.advance_clock(bin_desktop::shell::router::PRICE_RESPONSE_POLL);
 
     assert!(
-        visible_toasts(&mut ui).is_empty(),
+        ui.visible_toasts().is_empty(),
         "a scheduled failure raises no Toast"
     );
     assert_eq!(
@@ -1993,10 +1980,7 @@ fn a_unit_with_accounts_opened_in_2019_fills_its_empty_weeks_back_to_then_on_ope
         "the weeks the source had, beside this week's fetched price"
     );
     assert_eq!(history(&mut ui).backfill, None);
-    assert!(
-        visible_toasts(&mut ui).is_empty(),
-        "a backfill never toasts"
-    );
+    assert!(ui.visible_toasts().is_empty(), "a backfill never toasts");
 }
 
 #[gpui::test]
@@ -2019,7 +2003,7 @@ fn a_failed_backfill_says_so_in_place_and_raises_no_toast(app: &mut TestAppConte
         Some("History failed \u{b7} Offline \u{b7} tries again in 10 minutes")
     );
     assert!(ui.is_drawn("units-history-backfill"));
-    assert!(visible_toasts(&mut ui).is_empty(), "never a Toast");
+    assert!(ui.visible_toasts().is_empty(), "never a Toast");
     let (_, eur) = unit_line(&mut ui, "EUR");
     assert_eq!(eur.fetch_failed_tag, None, "never fetch failed");
 }
@@ -2284,11 +2268,11 @@ fn p_adds_the_missing_source_under_its_name_and_the_unit_reads_it_and_fetches(
     assert_eq!(ui.dialog_value("name").as_deref(), Some("Broker"));
     assert_eq!(ui.settings_frame().page, "Units", "no page switch");
     ui.press("tab");
-    type_word(&mut ui, "https://broker.example");
+    ui.type_word("https://broker.example");
     ui.press("tab");
-    type_word(&mut ui, "/q/{symbol}");
+    ui.type_word("/q/{symbol}");
     ui.press("tab");
-    type_word(&mut ui, "/last");
+    ui.type_word("/last");
     ui.press("enter");
 
     assert_eq!(ui.dialog(), None);
@@ -2311,17 +2295,17 @@ fn at_x_large_p_saves_with_a_toast_and_the_save_is_in_price_sources_activity_aft
 
     ui.press("p");
     ui.press("tab");
-    type_word(&mut ui, "https://broker.example");
+    ui.type_word("https://broker.example");
     ui.press("tab");
-    type_word(&mut ui, "/q/{symbol}");
+    ui.type_word("/q/{symbol}");
     ui.press("tab");
-    type_word(&mut ui, "/last");
+    ui.type_word("/last");
     ui.press("enter");
 
     assert_eq!(ui.dialog(), None);
     assert_eq!(ui.settings_frame().page, "Units", "Units stays showing");
     assert!(
-        visible_toasts(&mut ui).contains(&(
+        ui.visible_toasts().contains(&(
             "Success".to_string(),
             "Saved price source Broker".to_string()
         )),

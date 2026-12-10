@@ -55,15 +55,6 @@ fn status_message(ui: &mut Harness<'_>) -> Option<String> {
     ui.read(|shell| shell.status_message())
 }
 
-fn type_word(ui: &mut Harness<'_>, word: &str) {
-    let keys: Vec<String> = word.chars().map(|ch| ch.to_string()).collect();
-    ui.press(&keys.join(" "));
-}
-
-fn visible_toasts(ui: &mut Harness<'_>) -> Vec<String> {
-    ui.toast_texts()
-}
-
 /// The Shell on the Sample Ledger, fetching through `ledger` and testing through `device`.
 fn on_ledger<'a>(app: &'a mut TestAppContext, ledger: Channel, device: Channel) -> Harness<'a> {
     Harness::install_feeds(app, Some(ledger), Some(device));
@@ -180,13 +171,13 @@ fn n_opens_add_price_source_and_its_save_lands_in_the_table(app: &mut TestAppCon
 
     ui.press("n");
     assert_eq!(ui.dialog(), Some("AddPriceSource"));
-    type_word(&mut ui, "broker");
+    ui.type_word("broker");
     ui.press("tab tab");
-    type_word(&mut ui, "h");
+    ui.type_word("h");
     ui.press("tab");
-    type_word(&mut ui, "p");
+    ui.type_word("p");
     ui.press("tab");
-    type_word(&mut ui, "q");
+    ui.type_word("q");
     ui.press("enter");
 
     assert_eq!(ui.dialog(), None, "{:?}", ui.dialog_value("refusal"));
@@ -241,7 +232,7 @@ fn d_deletes_a_custom_source_with_no_ledger_open_naming_no_units(app: &mut TestA
             "Units linked to it in any Ledger will read Not on this device until you add it again."
         )
     );
-    type_word(&mut ui, "Broker");
+    ui.type_word("Broker");
     ui.press("enter");
 
     assert_eq!(ui.dialog(), None);
@@ -275,11 +266,11 @@ fn t_tests_the_first_linked_units_symbol_through_the_devices_feed(app: &mut Test
     device.answer_last(200, r#"{"bitcoin":{"aud":92568}}"#);
     ui.advance_clock(bin_desktop::shell::router::PRICE_RESPONSE_POLL);
     assert!(
-        visible_toasts(&mut ui)
+        ui.toast_texts()
             .iter()
             .any(|toast| toast.starts_with("CoinGecko works: bitcoin")),
         "{:?}",
-        visible_toasts(&mut ui)
+        ui.toast_texts()
     );
 }
 
@@ -296,11 +287,11 @@ fn t_with_no_ledger_open_tests_a_built_ins_popular_symbol(app: &mut TestAppConte
     device.answer_last(200, r#"{"base":"USD","quote":"AUD","rate":1.52}"#);
     ui.advance_clock(bin_desktop::shell::router::PRICE_RESPONSE_POLL);
     assert!(
-        visible_toasts(&mut ui)
+        ui.toast_texts()
             .iter()
             .any(|toast| toast.starts_with("Frankfurter works:")),
         "a test lands with no Ledger open: {:?}",
-        visible_toasts(&mut ui)
+        ui.toast_texts()
     );
 }
 
@@ -340,7 +331,8 @@ fn f_fetches_the_open_ledgers_units_on_the_source(app: &mut TestAppContext) {
     assert_eq!(ledger.requests().len(), 1, "BTC is asked");
     assert!(device.requests().is_empty());
     assert!(
-        visible_toasts(&mut ui).contains(&"Fetching prices from CoinGecko\u{2026}".to_string())
+        ui.toast_texts()
+            .contains(&"Fetching prices from CoinGecko\u{2026}".to_string())
     );
 
     select(&mut ui, "Frankfurter");
@@ -416,7 +408,8 @@ fn at_x_large_the_pane_shows_the_source_and_activity_keeps_each_outcome(app: &mu
         "Fetching CoinGecko into My-Personal-Ledger.pldb"
     );
     assert!(
-        !visible_toasts(&mut ui).contains(&"Fetching prices from CoinGecko\u{2026}".to_string()),
+        !ui.toast_texts()
+            .contains(&"Fetching prices from CoinGecko\u{2026}".to_string()),
         "docked, ACTIVITY says it"
     );
 }
@@ -500,25 +493,25 @@ fn source_names(ui: &mut Harness<'_>) -> Vec<String> {
 fn a_custom_price_source_is_added_by_typing_tab_and_left_right(app: &mut TestAppContext) {
     let mut ui = on_sources(app);
     ui.press("n");
-    type_word(&mut ui, "broker");
+    ui.type_word("broker");
     ui.press("tab");
     assert_eq!(ui.dialog_value("field").as_deref(), Some("Updates"));
     ui.press("left");
     assert_eq!(ui.dialog_value("updates").as_deref(), Some("Hourly"));
     ui.press("tab");
-    type_word(&mut ui, "https://b.example");
+    ui.type_word("https://b.example");
     ui.press("tab");
-    type_word(&mut ui, "/p");
+    ui.type_word("/p");
     ui.press("tab");
-    type_word(&mut ui, "/v");
+    ui.type_word("/v");
     ui.press("tab");
     assert_eq!(ui.dialog_value("field").as_deref(), Some("Headers"));
     ui.press("tab right");
     assert_eq!(ui.dialog_value("auth").as_deref(), Some("API key"));
     ui.press("tab");
-    type_word(&mut ui, "key");
+    ui.type_word("key");
     ui.press("tab");
-    type_word(&mut ui, "secret");
+    ui.type_word("secret");
     assert_eq!(
         ui.dialog_value("api_key").as_deref(),
         Some("\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}"),
@@ -567,17 +560,17 @@ fn api_key_fact(ui: &mut Harness<'_>) -> Option<String> {
 /// it.
 fn add_keyed_source(ui: &mut Harness<'_>, name: &str, key: &str) {
     ui.press("n");
-    type_word(ui, name);
+    ui.type_word(name);
     ui.press("tab tab");
-    type_word(ui, "https://b.example");
+    ui.type_word("https://b.example");
     ui.press("tab");
-    type_word(ui, "/p");
+    ui.type_word("/p");
     ui.press("tab");
-    type_word(ui, "/v");
+    ui.type_word("/v");
     ui.press("tab tab right tab");
-    type_word(ui, "apikey");
+    ui.type_word("apikey");
     ui.press("tab");
-    type_word(ui, key);
+    ui.type_word(key);
     ui.press("enter");
     assert_eq!(ui.dialog(), None);
     ui.press("G");
@@ -656,7 +649,7 @@ fn blank_keeps_a_saved_key_and_typed_text_replaces_it_masked(app: &mut TestAppCo
 
     ui.press("e tab tab tab tab tab tab tab");
     assert_eq!(ui.dialog_value("field").as_deref(), Some("ApiKey"));
-    type_word(&mut ui, "n3w");
+    ui.type_word("n3w");
     assert_eq!(
         ui.dialog_value("api_key").as_deref(),
         Some("\u{2022}\u{2022}\u{2022}")
@@ -696,7 +689,7 @@ fn coingeckos_edit_dialog_takes_its_optional_demo_key(app: &mut TestAppContext) 
     );
     ui.press("tab tab");
     assert_eq!(ui.dialog_value("field").as_deref(), Some("ApiKey"));
-    type_word(&mut ui, "CG-demo");
+    ui.type_word("CG-demo");
     ui.press("enter");
 
     assert_eq!(ui.dialog(), None);
@@ -776,7 +769,7 @@ fn a_source_a_file_above_the_users_sets_says_so_and_refuses_edit_and_delete(
     assert_eq!(selected(&mut ui), "Site");
     ui.press("d");
     assert_eq!(ui.dialog(), Some("DeletePriceSource"));
-    type_word(&mut ui, "Site");
+    ui.type_word("Site");
     ui.press("enter");
     assert_eq!(ui.dialog(), Some("DeletePriceSource"), "Delete is refused");
     let refusal = ui.dialog_value("refusal").unwrap_or_default();
@@ -794,13 +787,13 @@ fn a_source_a_file_above_the_users_sets_says_so_and_refuses_edit_and_delete(
 fn a_custom_source_is_deleted_once_its_name_is_typed_back(app: &mut TestAppContext) {
     let mut ui = on_sources(app);
     ui.press("n");
-    type_word(&mut ui, "broker");
+    ui.type_word("broker");
     ui.press("tab tab");
-    type_word(&mut ui, "h");
+    ui.type_word("h");
     ui.press("tab");
-    type_word(&mut ui, "r");
+    ui.type_word("r");
     ui.press("tab");
-    type_word(&mut ui, "p");
+    ui.type_word("p");
     ui.press("enter");
     assert_eq!(ui.dialog(), None);
     ui.press("G");
@@ -816,7 +809,7 @@ fn a_custom_source_is_deleted_once_its_name_is_typed_back(app: &mut TestAppConte
     assert_eq!(ui.dialog(), Some("DeletePriceSource"));
     ui.press("enter");
     assert_eq!(ui.dialog(), Some("DeletePriceSource"), "not yet typed back");
-    type_word(&mut ui, "broker");
+    ui.type_word("broker");
     ui.press("enter");
     assert_eq!(ui.dialog(), None);
     assert_ne!(selected(&mut ui), "broker");
@@ -841,13 +834,13 @@ fn test_tests_an_unsaved_custom_source_and_opens_its_response_on_no_price(
     ui.resize_to(WindowSize::Large);
     to_price_sources(&mut ui);
     ui.press("n");
-    type_word(&mut ui, "broker");
+    ui.type_word("broker");
     ui.press("tab tab");
-    type_word(&mut ui, "https://b.example");
+    ui.type_word("https://b.example");
     ui.press("tab");
-    type_word(&mut ui, "/q");
+    ui.type_word("/q");
     ui.press("tab");
-    type_word(&mut ui, "/last");
+    ui.type_word("/last");
     assert_eq!(
         ui.dialog_value("test_help").as_deref(),
         Some("Type a symbol to test.")
@@ -861,7 +854,7 @@ fn test_tests_an_unsaved_custom_source_and_opens_its_response_on_no_price(
     // Past Headers, Authentication and the History section.
     ui.press("tab tab tab tab tab tab tab tab");
     assert_eq!(ui.dialog_value("field").as_deref(), Some("Symbol"));
-    type_word(&mut ui, "abc");
+    ui.type_word("abc");
     assert_eq!(
         ui.dialog_value("test_help").as_deref(),
         Some("Quoted in AUD, the base unit.")
@@ -962,16 +955,16 @@ fn a_custom_sources_history_request_is_typed_and_tested_after_its_price(app: &mu
     ui.resize_to(WindowSize::Large);
     to_price_sources(&mut ui);
     ui.press("n");
-    type_word(&mut ui, "broker");
+    ui.type_word("broker");
     ui.press("tab tab");
-    type_word(&mut ui, "https://b.example");
+    ui.type_word("https://b.example");
     ui.press("tab");
-    type_word(&mut ui, "/q");
+    ui.type_word("/q");
     ui.press("tab");
-    type_word(&mut ui, "/last");
+    ui.type_word("/last");
     ui.press("tab tab tab");
     assert_eq!(ui.dialog_value("field").as_deref(), Some("HistoryRequest"));
-    type_word(&mut ui, "/h?f={from}");
+    ui.type_word("/h?f={from}");
     assert_eq!(
         ui.dialog_value("test_help").as_deref(),
         Some("Fill in Date path to test.")
@@ -983,13 +976,13 @@ fn a_custom_sources_history_request_is_typed_and_tested_after_its_price(app: &mu
         Some("Keyed by date")
     );
     ui.press("left tab");
-    type_word(&mut ui, "/data");
+    ui.type_word("/data");
     ui.press("tab");
-    type_word(&mut ui, "/d");
+    ui.type_word("/d");
     ui.press("tab");
-    type_word(&mut ui, "/c");
+    ui.type_word("/c");
     ui.press("tab");
-    type_word(&mut ui, "abc");
+    ui.type_word("abc");
     ui.press("tab enter");
     transport.answer_last(200, r#"{"last":12.5}"#);
     ui.advance_clock(bin_desktop::shell::router::PRICE_RESPONSE_POLL);
@@ -1045,19 +1038,19 @@ fn an_empty_history_opens_the_test_response_by_itself(app: &mut TestAppContext) 
     ui.resize_to(WindowSize::Large);
     to_price_sources(&mut ui);
     ui.press("n");
-    type_word(&mut ui, "broker");
+    ui.type_word("broker");
     ui.press("tab tab");
-    type_word(&mut ui, "https://b.example");
+    ui.type_word("https://b.example");
     ui.press("tab");
-    type_word(&mut ui, "/q");
+    ui.type_word("/q");
     ui.press("tab");
-    type_word(&mut ui, "/last");
+    ui.type_word("/last");
     ui.press("tab tab tab");
-    type_word(&mut ui, "/h");
+    ui.type_word("/h");
     ui.press("tab right tab tab tab");
-    type_word(&mut ui, "/c");
+    ui.type_word("/c");
     ui.press("tab");
-    type_word(&mut ui, "abc");
+    ui.type_word("abc");
     ui.press("tab enter");
     transport.answer_last(200, r#"{"last":12.5}"#);
     ui.advance_clock(bin_desktop::shell::router::PRICE_RESPONSE_POLL);
@@ -1138,7 +1131,7 @@ fn a_pasted_trailing_newline_is_dropped_and_does_not_save_the_dialog(app: &mut T
 #[gpui::test]
 fn a_copy_of_the_hidden_key_leaves_the_clipboard_and_says_why(app: &mut TestAppContext) {
     let mut ui = on_coingeckos_key(app);
-    type_word(&mut ui, "secret");
+    ui.type_word("secret");
     seed_clipboard(&mut ui, "before");
 
     ui.press("ctrl-a");
@@ -1164,7 +1157,7 @@ fn a_copy_of_the_hidden_key_leaves_the_clipboard_and_says_why(app: &mut TestAppC
 #[gpui::test]
 fn left_right_and_shift_left_move_the_caret_and_select_among_the_dots(app: &mut TestAppContext) {
     let mut ui = on_coingeckos_key(app);
-    type_word(&mut ui, "abc");
+    ui.type_word("abc");
     assert_eq!(ui.dialog_value("api_key_caret").as_deref(), Some("3"));
 
     ui.press("left left");
@@ -1204,7 +1197,7 @@ fn ctrl_v_with_no_text_field_focused_does_what_it_did(app: &mut TestAppContext) 
 #[gpui::test]
 fn space_on_the_eye_shows_the_typed_key_to_copy_and_tab_away_hides_it(app: &mut TestAppContext) {
     let mut ui = on_coingeckos_key(app);
-    type_word(&mut ui, "secret");
+    ui.type_word("secret");
     ui.press("tab");
     assert_eq!(ui.dialog_value("field").as_deref(), Some("ShowKey"));
     assert_eq!(
@@ -1242,13 +1235,13 @@ fn space_on_the_eye_shows_the_typed_key_to_copy_and_tab_away_hides_it(app: &mut 
 fn a_pasted_name_turns_delete_price_source_on_capitals_included(app: &mut TestAppContext) {
     let mut ui = on_sources(app);
     ui.press("n");
-    type_word(&mut ui, "Broker");
+    ui.type_word("Broker");
     ui.press("tab tab");
-    type_word(&mut ui, "h");
+    ui.type_word("h");
     ui.press("tab");
-    type_word(&mut ui, "r");
+    ui.type_word("r");
     ui.press("tab");
-    type_word(&mut ui, "p");
+    ui.type_word("p");
     ui.press("enter");
     ui.press("G");
     for _ in 0..5 {
@@ -1322,7 +1315,7 @@ fn a_scheduled_round_that_fails_shows_its_reason_in_last_updated_and_flags_the_r
     ui.advance_clock(bin_desktop::shell::router::PRICE_RESPONSE_POLL);
 
     assert!(
-        visible_toasts(&mut ui).is_empty(),
+        ui.toast_texts().is_empty(),
         "a scheduled failure raises no Toast"
     );
     let rows = page(&mut ui).rows;

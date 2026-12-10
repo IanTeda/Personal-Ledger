@@ -107,6 +107,16 @@ fn texts(calls: &[RouterCall]) -> Vec<String> {
         .collect()
 }
 
+fn toasts(calls: &[RouterCall]) -> Vec<(ToastKind, String)> {
+    calls
+        .iter()
+        .filter_map(|call| match call {
+            RouterCall::Notice(Notice::Toast(kind, text)) => Some((*kind, text.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
 #[test]
 fn every_source_is_listed_by_name_with_the_heading_note_and_the_note() {
     let page = Page::closed();
@@ -429,15 +439,8 @@ fn new_from_units_toasts_its_save_even_docked_and_logs_it() {
         key_stored: None,
     };
     let calls = page.send(PriceSourcesPageEvent::DialogClosed(Some(saved)));
-    let toasts: Vec<_> = calls
-        .iter()
-        .filter_map(|call| match call {
-            RouterCall::Notice(Notice::Toast(kind, text)) => Some((*kind, text.clone())),
-            _ => None,
-        })
-        .collect();
     assert_eq!(
-        toasts,
+        toasts(&calls),
         [(ToastKind::Success, "Saved price source Broker".to_string())]
     );
     assert_eq!(activity(&page), ["Saved price source Broker"]);
@@ -453,12 +456,8 @@ fn new_docked_saves_without_a_toast_and_logs_it() {
         key_stored: None,
     };
     let calls = page.send(PriceSourcesPageEvent::DialogClosed(Some(saved)));
-    assert!(
-        !calls
-            .iter()
-            .any(|call| matches!(call, RouterCall::Notice(Notice::Toast(..)))),
-        "docked, ACTIVITY says it"
-    );
+    assert!(toasts(&calls).is_empty(), "docked, ACTIVITY says it");
+    assert!(texts(&calls).is_empty(), "docked, no Status line either");
     assert_eq!(activity(&page), ["Saved price source Broker"]);
 }
 
