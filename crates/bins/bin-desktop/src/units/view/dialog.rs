@@ -7,8 +7,6 @@
 //! Delete unit is the Unit Deletion module's Dialog (`crate::unit_deletion`), which the page's
 //! Router opens instead, since it writes the Institutions too.
 
-mod delete_price_source;
-mod price_source_form;
 mod set_base_unit;
 mod set_price;
 mod unit_form;

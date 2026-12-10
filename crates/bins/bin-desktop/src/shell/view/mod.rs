@@ -15,6 +15,7 @@ pub(crate) mod page_router;
 pub(crate) mod palette;
 pub(crate) mod rail;
 pub(crate) mod statusline;
+pub(crate) mod table;
 pub(crate) mod text_fit;
 pub(crate) mod toast;
 pub(crate) mod topbar;

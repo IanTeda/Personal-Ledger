@@ -14,6 +14,7 @@ use lib_prices::presenter::{
     PriceSourcesPageEvent, PriceSourcesPagePresenter, PriceSourcesPageViewModel,
 };
 
+mod dialog;
 mod table;
 
 use super::router::Router;

@@ -33,11 +33,12 @@ use lib_viper::dialog::DialogInput;
 use lib_viper::text_field::TextEdit;
 use lib_viper::view::{Choice, SecretView, SelectView, TextFieldView};
 
-use super::{help, refusal};
 use crate::assets::icon::DesktopIcon;
 use crate::form::caret;
 use crate::form::text_box::editable;
+use crate::form::viper::chosen_label;
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
+use crate::units::{help, refusal};
 use crate::{
     dialog,
     form::fields::{editable_text_field, field_label, segmented_labelled, text_field},
@@ -929,10 +930,7 @@ fn readback(view: &PriceSourceFormViewModel) -> Vec<(&'static str, String)> {
         |field: Option<&TextFieldView>| field.map(|field| field.text.clone()).unwrap_or_default();
     vec![
         ("name", view.name.text.clone()),
-        (
-            "updates",
-            super::chosen_label(&view.updates).unwrap_or_default(),
-        ),
+        ("updates", chosen_label(&view.updates).unwrap_or_default()),
         ("address", text(endpoint.map(|e| &e.address))),
         ("request", text(endpoint.map(|e| &e.request))),
         ("price_path", text(endpoint.map(|e| &e.price_path))),
@@ -940,7 +938,7 @@ fn readback(view: &PriceSourceFormViewModel) -> Vec<(&'static str, String)> {
         (
             "auth",
             endpoint
-                .and_then(|e| super::chosen_label(&e.auth))
+                .and_then(|e| chosen_label(&e.auth))
                 .unwrap_or_default(),
         ),
         (
@@ -954,7 +952,7 @@ fn readback(view: &PriceSourceFormViewModel) -> Vec<(&'static str, String)> {
         (
             "series_shape",
             endpoint
-                .and_then(|e| super::chosen_label(&e.history.shape))
+                .and_then(|e| chosen_label(&e.history.shape))
                 .unwrap_or_default(),
         ),
         (
