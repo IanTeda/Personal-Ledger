@@ -2,9 +2,9 @@
 //! and the Ledger (`lib-assistant`, `lib-database`), and a Custom Price Source's (`lib-prices`,
 //! `lib-units`), so each pair can't drift.
 
-/// The key an Assistant's or Custom Price Source's name is matched by, in the conf and in the Ledger alike: the
-/// name trimmed, then lowercased by Unicode's rules, so " claude code " is "Claude Code" and
-/// "ölbot" is "Ölbot".
+/// The key an Assistant's or Custom Price Source's name is matched by, in the conf and in the
+/// Ledger alike: the name trimmed, then lowercased by Unicode's rules, so " claude code " is
+/// "Claude Code" and "ölbot" is "Ölbot".
 pub fn name_key(name: &str) -> String {
     name.trim().to_lowercase()
 }

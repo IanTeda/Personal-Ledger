@@ -2,10 +2,10 @@
 //! [`ModulePage`](crate::shell::view::module_page::ModulePage) (#1100), and
 //! [`SettingsPageHandle`], the one hosting trait `Root` reaches the active View through (#1101)
 //! with the Settings body's own verbs on top (#1129), is its surface over the `Entity`, so
-//! [`SettingsPages::get`] hands the Settings View the open page as one `dyn` handle and `get` is the
-//! only match on the page. Each page is framed in the Window Size as it is built and as the Window
-//! Size changes, and nothing else: the Window Size is the whole frame, and Display measures its own
-//! Colour Theme grid as it paints (#1222).
+//! [`SettingsPages::get`] hands the Settings View the open page as one `dyn` handle and `get` is
+//! the only match on the page. Each page is framed in the Window Size as it is built and as the
+//! Window Size changes, and nothing else: the Window Size is the whole frame, and Display measures
+//! its own Colour Theme grid as it paints (#1222).
 
 use gpui::{App, AppContext as _, Context, Entity, Subscription};
 
@@ -207,7 +207,8 @@ impl LedgerPages {
 impl SettingsPages {
     /// The This device pages, with no Ledger open, General and Display writing to `device` and
     /// showing `snapshot`, what it read as the window opened, Logs reading local time through
-    /// `clock`, Price Sources over the device's `sources` testing through `tests`, their keys built from `config`, each framed in `window_size`.
+    /// `clock`, Price Sources over the device's `sources` testing through `tests`, their keys built
+    /// from `config`, each framed in `window_size`.
     pub fn new(
         device: DevicePorts,
         snapshot: &DeviceSnapshot,
@@ -265,8 +266,8 @@ impl SettingsPages {
         }
     }
 
-    /// The page's handle, `None` for a This Ledger page with no Ledger open and for a page not built. The one match on the
-    /// page: a new page fails to compile here.
+    /// The page's handle, `None` for a This Ledger page with no Ledger open and for a page not
+    /// built. The one match on the page: a new page fails to compile here.
     pub fn get(&self, page: SettingsPage) -> Option<&dyn SettingsPageHandle> {
         let ledger = self.ledger.as_ref();
         match page {

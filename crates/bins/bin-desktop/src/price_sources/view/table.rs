@@ -1,6 +1,7 @@
 //! Settings › Price Sources' table (DESKTOP-211): the page's rows, its refused files and its note,
 //! drawn from the `lib-prices` page Presenter's view model. The row, its header and its menu are
-//! the shared table widgets' ([`crate::shell::view::table`]), so this file shares them rather than copying them.
+//! the shared table widgets' ([`crate::shell::view::table`]), so this file shares them rather than
+//! copying them.
 
 use gpui::{AnyElement, App, Pixels, Point, SharedString, div, prelude::*, px};
 use lib_prices::presenter::{

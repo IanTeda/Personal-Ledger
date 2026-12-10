@@ -1,6 +1,7 @@
 //! Where each Open Ledger gets its price transport (ADR-0062): the composition root installs how
-//! to build one (and, for the device's Price Source tests, one of their own), `lib-price-feed`'s over the app's Tokio runtime, and a UI test a fake. Each Ledger
-//! builds its own, so a response for a closed Ledger's request never reaches the next one.
+//! to build one (and, for the device's Price Source tests, one of their own), `lib-prices-fetch`'s
+//! over the app's Tokio runtime, and a UI test a fake. Each Ledger builds its own, so a response
+//! for a closed Ledger's request never reaches the next one.
 //! With none installed, nothing is fetched and `f` is offered nowhere.
 
 use std::rc::Rc;
@@ -41,7 +42,7 @@ pub(crate) fn feed(cx: &App) -> Option<Feed> {
     feeds()
 }
 
-/// The feed the app fetches through: `lib-price-feed`'s on `runtime`, `main`'s Tokio runtime.
+/// The feed the app fetches through: `lib-prices-fetch`'s on `runtime`, `main`'s Tokio runtime.
 pub(crate) fn http(runtime: tokio::runtime::Handle) -> impl Fn() -> Option<Feed> {
     move || lib_prices_fetch::open(runtime.clone())
 }
