@@ -16,7 +16,7 @@ const BIN_PREFIXES: [&str; 2] = ["desktop-", "tui-"];
 
 /// Prefixes a feature crate's own layer claims, which the shared layer must not use. Add a
 /// feature crate's prefix here when it gets a catalogue.
-const FEATURE_PREFIXES: [&str; 1] = ["units-"];
+const FEATURE_PREFIXES: [&str; 2] = ["units-", "prices-"];
 
 /// One Message value or attribute, as an accessor sees it.
 #[derive(Debug, Clone)]

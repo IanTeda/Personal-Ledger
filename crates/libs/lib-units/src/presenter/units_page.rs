@@ -47,6 +47,11 @@ impl UnitsRow {
 
 /// An action a row offers, in its menu and through its keys: a Unit's on the Units table, a Price
 /// Source's on the Price Sources table.
+///
+/// The three source variants (`TestSource`, `EditSource`, `DeleteSource`) stay here, though only
+/// `lib-prices` acts on them: `MenuEntry`, `RowMenu` and the detail pane's buttons are the
+/// row-menu vocabulary both tables and both Clients' renderers draw, so the variants move with
+/// that vocabulary (#1874).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuAction {
     /// Opens the Unit prices view.

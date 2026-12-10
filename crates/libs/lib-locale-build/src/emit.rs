@@ -345,6 +345,14 @@ mod tests {
     }
 
     #[test]
+    fn refuses_the_prices_prefix_in_the_shared_layer() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "en-US", "a.ftl", "prices-title = Prices\n");
+        assert!(failure(&options(dir.path(), None)).contains("feature-crate prefix"));
+        assert!(generate(&options(dir.path(), Some("prices-"))).is_ok());
+    }
+
+    #[test]
     fn rejects_pseudo_locale_files_and_missing_source() {
         let dir = tempfile::tempdir().unwrap();
         write(dir.path(), "en-XA", "a.ftl", "one = One\n");
