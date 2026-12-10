@@ -35,7 +35,9 @@ use crate::shell::view::window_size::WindowSize;
 use crate::units::{UnitsPage, UnitsSetup};
 
 pub use pane::detail_pane;
-pub(crate) use render::price_sources_page as render_price_sources_page;
+pub(crate) use render::{
+    RowClicks, Selection, header_cell, header_row, row_frame, row_menu, table_frame, table_title,
+};
 pub use tables::UnitsView;
 
 impl PageView for UnitsPagePresenter {

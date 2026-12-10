@@ -37,7 +37,10 @@ use lib_units::{SharedPorts, UnitPricing};
 pub use router::units_page;
 pub(crate) use view::dialog::{help, refusal};
 pub use view::page::UnitsView;
-pub(crate) use view::page::{detail_pane, render_price_sources_page};
+pub(crate) use view::page::{
+    RowClicks, Selection, detail_pane, header_cell, header_row, row_frame, row_menu, table_frame,
+    table_title,
+};
 
 use crate::settings::snapshot::PageSnapshot;
 use crate::shell::view::module_page::ModulePage;

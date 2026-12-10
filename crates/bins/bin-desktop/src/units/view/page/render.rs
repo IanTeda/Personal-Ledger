@@ -2,7 +2,7 @@
 //! Presenter's view model: a UNITS title with a square **+** over ◆ (the base unit) ·
 //! CODE · NAME · TYPE · PRICE SOURCE and the `◆ base unit` legend ([`page`]). [`UnitsView`] puts
 //! PRICE HISTORY below it, below X-Large, where the docked pane holds it (`history.rs`). Settings
-//! › Price Sources' table ([`price_sources_page`]) shares its row and menu.
+//! › Price Sources' table (`price_sources/view/table.rs`) shares its row and menu.
 //!
 //! Rows carry no buttons: a click selects, a double-click edits and a right-click opens the row's
 //! menu at the pointer. Every click is an event to its table's Presenter, sent through
@@ -14,16 +14,11 @@ use gpui::{
     AnyElement, App, BoxShadow, ClickEvent, MouseButton, MouseDownEvent, Pixels, Point,
     SharedString, Window, div, point, prelude::*, px,
 };
-use lib_prices::presenter::{
-    PriceSourcesPageEvent, PriceSourcesPageViewModel, SourceKind, SourceLine,
-};
 use lib_toast::ToastKind;
 use lib_units::presenter::{
-    MenuAction, MenuEntry, NOT_FETCHED_GLYPH, UnitColumns, UnitLine, UnitsPageEvent,
-    UnitsPageViewModel, UnitsRow,
+    MenuAction, MenuEntry, UnitColumns, UnitLine, UnitsPageEvent, UnitsPageViewModel, UnitsRow,
 };
 
-use crate::price_sources::PriceSourcesPage as SettingsPriceSourcesPage;
 use crate::shell::view::page_clicks::PresenterPage;
 use crate::units::UnitsPage;
 use crate::{settings::SettingsPage, shell::view::page_clicks::PageClicks, theme::color};
@@ -43,10 +38,6 @@ const CODE_WIDTH: Pixels = px(100.0);
 const TYPE_WIDTH: Pixels = px(90.0);
 const SOURCE_WIDTH: Pixels = px(130.0);
 const LAST_WIDTH: Pixels = px(130.0);
-const PRICE_SOURCE_NAME_WIDTH: Pixels = px(130.0);
-const PRICE_SOURCE_LAST_UPDATED_WIDTH: Pixels = px(130.0);
-/// Settings › Price Sources' VALUES column (`120px`).
-const PRICE_SOURCE_VALUES_WIDTH: Pixels = px(120.0);
 
 /// The Units table under its title and over its legend, and the row menu where the pointer
 /// opened it; the selection inverted while the table has `focused`.
@@ -88,106 +79,8 @@ pub(super) fn page(
         .into_any_element()
 }
 
-/// Settings › Price Sources (DESKTOP-211): its kicker and **+** over NAME · SOURCE · VALUES ·
-/// LAST UPDATED, any configuration file whose sources weren't read, the note under the table, and
-/// the row menu where the pointer opened it; the selection inverted while the page has `focused`.
-pub(crate) fn price_sources_page(
-    view: &PriceSourcesPageViewModel,
-    clicks: &PageClicks<SettingsPriceSourcesPage>,
-    menu_at: Point<Pixels>,
-    focused: bool,
-    cx: &App,
-) -> AnyElement {
-    let PriceSourcesPageViewModel {
-        columns,
-        rows,
-        note,
-        sources_refused,
-        menu,
-        ..
-    } = view;
-    let last = rows.len().saturating_sub(1);
-    let table = table_frame("settings-price-sources-page-table", cx)
-        .child(
-            header_row(cx)
-                .child(header_cell(
-                    Some(PRICE_SOURCE_NAME_WIDTH),
-                    Some(&columns.name),
-                ))
-                .child(header_cell(None, Some(&columns.source)))
-                .child(header_cell(
-                    Some(PRICE_SOURCE_VALUES_WIDTH),
-                    Some(&columns.values),
-                ))
-                .child(header_cell(
-                    Some(PRICE_SOURCE_LAST_UPDATED_WIDTH),
-                    Some(&columns.last_updated),
-                )),
-        )
-        .children(rows.iter().enumerate().map(|(index, row)| {
-            let id = row.line.id;
-            source_row(
-                &row.line,
-                Some(&row.values),
-                (index, index == last),
-                RowClicks {
-                    activate: PriceSourcesPageEvent::Activate(id),
-                    select: PriceSourcesPageEvent::Select(id),
-                    open_menu: PriceSourcesPageEvent::OpenMenu(id),
-                },
-                clicks,
-                focused,
-                cx,
-            )
-        }));
-    div()
-        .flex()
-        .flex_col()
-        .child(table_title(
-            lib_locale::format::upper(&lib_units::msg::units_price_sources_heading()),
-            "settings-add-price-source",
-            clicks.send(PriceSourcesPageEvent::New),
-            cx,
-        ))
-        .child(table)
-        .children(
-            sources_refused
-                .iter()
-                .enumerate()
-                .map(|(index, line)| refused_file(line, index, cx)),
-        )
-        .child(
-            div()
-                .debug_selector(|| "price-sources-note".to_string())
-                .max_w(px(640.0))
-                .text_size(px(11.5))
-                .text_color(color::muted(cx))
-                .child(note.clone()),
-        )
-        .children(menu.clone().map(|menu| {
-            row_menu(
-                menu.entries,
-                menu_at,
-                clicks,
-                PriceSourcesPageEvent::Menu,
-                PriceSourcesPageEvent::CloseMenu,
-                cx,
-            )
-        }))
-        .into_any_element()
-}
-
-/// A configuration file whose Price Sources weren't read: its path and fix, in the warning colour.
-fn refused_file(line: &str, index: usize, cx: &App) -> impl IntoElement {
-    div()
-        .debug_selector(move || format!("price-sources-refused-{index}"))
-        .mt(px(8.0))
-        .text_color(color::toast_mark(ToastKind::Warning, cx))
-        .child(line.to_string())
-}
-
 /// A table's caps title sharing its row with a square **+** at the table's right edge.
-fn table_title(
+pub(crate) fn table_title(
     text: String,
     id: &'static str,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
@@ -241,7 +134,7 @@ fn legend(text: String, cx: &App) -> impl IntoElement {
         )
 }
 
-fn header_cell(width: Option<Pixels>, text: Option<&str>) -> impl IntoElement {
+pub(crate) fn header_cell(width: Option<Pixels>, text: Option<&str>) -> impl IntoElement {
     let cell = div();
     let cell = match width {
         Some(width) => cell.w(width).flex_none(),
@@ -250,7 +143,7 @@ fn header_cell(width: Option<Pixels>, text: Option<&str>) -> impl IntoElement {
     cell.children(text.map(lib_locale::format::upper))
 }
 
-fn header_row(cx: &App) -> gpui::Div {
+pub(crate) fn header_row(cx: &App) -> gpui::Div {
     div()
         .flex()
         .items_center()
@@ -264,7 +157,7 @@ fn header_row(cx: &App) -> gpui::Div {
         .text_color(color::muted(cx))
 }
 
-fn table_frame(selector: &'static str, cx: &App) -> gpui::Div {
+pub(crate) fn table_frame(selector: &'static str, cx: &App) -> gpui::Div {
     div()
         .debug_selector(move || selector.to_string())
         .min_w(TABLE_MIN_WIDTH)
@@ -277,22 +170,22 @@ fn table_frame(selector: &'static str, cx: &App) -> gpui::Div {
 
 /// A row's three clicks: a double-click activates it, a single click selects it and a
 /// right-click opens its menu.
-struct RowClicks<E> {
-    activate: E,
-    select: E,
-    open_menu: E,
+pub(crate) struct RowClicks<E> {
+    pub(crate) activate: E,
+    pub(crate) select: E,
+    pub(crate) open_menu: E,
 }
 
 /// How a selected row is drawn: inverted while its table has focus, tinted while the other has.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Selection {
+pub(crate) enum Selection {
     None,
     Focused,
     Unfocused,
 }
 
 impl Selection {
-    fn of(selected: bool, focused: bool) -> Self {
+    pub(crate) fn of(selected: bool, focused: bool) -> Self {
         match (selected, focused) {
             (false, _) => Self::None,
             (true, true) => Self::Focused,
@@ -300,14 +193,14 @@ impl Selection {
         }
     }
 
-    fn inverted(self) -> bool {
+    pub(crate) fn inverted(self) -> bool {
         self == Self::Focused
     }
 }
 
 /// A row's frame: `padding:12px 16px`, a hairline under every row but the last, the selection
 /// treatment, and its `row` clicks.
-fn row_frame<P, E>(
+pub(crate) fn row_frame<P, E>(
     id: SharedString,
     last: bool,
     selection: Selection,
@@ -500,103 +393,9 @@ fn unit_row(
     )
 }
 
-/// One Price Sources row: its name, the address it fetches from (a muted — for Manual entry), the
-/// file that sets it when one above the user's does, and when it last did (a muted ✗ before the
-/// first fetch).
-fn source_row<P, E>(
-    source: &SourceLine,
-    values: Option<&str>,
-    (index, last): (usize, bool),
-    row: RowClicks<E>,
-    clicks: &PageClicks<P>,
-    focused: bool,
-    cx: &App,
-) -> impl IntoElement
-where
-    P: PresenterPage<E>,
-    E: Clone + 'static,
-{
-    let selection = Selection::of(source.selected, focused);
-    let inverted = selection.inverted();
-    let muted = if inverted {
-        color::selection_muted(cx)
-    } else {
-        color::muted(cx)
-    };
-    let manual = source.kind == SourceKind::ManualEntry;
-    let last_updated = if source.failed {
-        // The round's reason, in place of the age until the next success.
-        div()
-            .debug_selector(move || format!("price-source-failed-{index}"))
-            .text_color(color::toast_mark(ToastKind::Warning, cx))
-            .child(source.last_updated.clone())
-    } else if source.not_fetched {
-        div()
-            .flex()
-            .gap(px(4.0))
-            .text_color(muted)
-            .child(NOT_FETCHED_GLYPH)
-            .child(source.last_updated.clone())
-    } else if manual {
-        div().text_color(muted).child(source.last_updated.clone())
-    } else {
-        div()
-            .text_color(if inverted {
-                color::selection_muted(cx)
-            } else {
-                color::faint_text(cx)
-            })
-            .child(source.last_updated.clone())
-    };
-    row_frame(
-        SharedString::from(format!("price-source-row-{index}")),
-        last,
-        selection,
-        row,
-        clicks,
-        cx,
-    )
-    .child(
-        div()
-            .w(PRICE_SOURCE_NAME_WIDTH)
-            .flex_none()
-            .font_weight(gpui::FontWeight::EXTRA_BOLD)
-            .child(source.name.clone()),
-    )
-    .child(
-        div()
-            .flex_1()
-            .min_w(px(0.0))
-            .flex()
-            .flex_col()
-            .child(
-                div()
-                    .when(manual, |this| this.text_color(muted))
-                    .child(source.address.clone()),
-            )
-            // A source a configuration file above the user's sets, which can't be edited here.
-            .children(source.overridden.clone().map(|overridden| {
-                div()
-                    .debug_selector(move || format!("price-source-overridden-{index}"))
-                    .text_color(muted)
-                    .child(overridden)
-            })),
-    )
-    // VALUES, on Settings › Price Sources only: the codes of the open Ledger's Units on it.
-    .children(values.map(|values| {
-        div()
-            .debug_selector(move || format!("price-source-values-{index}"))
-            .w(PRICE_SOURCE_VALUES_WIDTH)
-            .flex_none()
-            .text_color(muted)
-            .child(values.to_string())
-    }))
-    .child(last_updated.w(PRICE_SOURCE_LAST_UPDATED_WIDTH).flex_none())
-}
-
 /// The row's context menu at the pointer: `190px`, `border:2px solid`, the dialog shadow, the
 /// destructive entry last in red below a 1px rule. A press anywhere outside it closes it.
-fn row_menu<P, E>(
+pub(crate) fn row_menu<P, E>(
     entries: Vec<MenuEntry>,
     at: Point<Pixels>,
     clicks: &PageClicks<P>,

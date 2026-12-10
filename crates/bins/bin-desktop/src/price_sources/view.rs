@@ -14,6 +14,8 @@ use lib_prices::presenter::{
     PriceSourcesPageEvent, PriceSourcesPagePresenter, PriceSourcesPageViewModel,
 };
 
+mod table;
+
 use super::router::Router;
 use super::{PriceSourcesPage, PriceSourcesSetup};
 use crate::settings::SettingsPage;
@@ -63,7 +65,7 @@ impl PageView for PriceSourcesPagePresenter {
         _window: &mut Window,
         cx: &mut Context<'_, PriceSourcesPage>,
     ) -> AnyElement {
-        crate::units::render_price_sources_page(view, page.clicks, *page.widgets, page.focused, cx)
+        table::price_sources_page(view, page.clicks, *page.widgets, page.focused, cx)
     }
 
     /// The Presenter's legend, rebound keys included; a This device page names the configuration

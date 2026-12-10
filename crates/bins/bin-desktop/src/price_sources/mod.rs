@@ -4,9 +4,9 @@
 //! open, and `Root` tells it each Ledger opened or closed ([`PageLedger`](lib_prices::presenter::PageLedger)).
 //!
 //! - `view.rs` is the page Presenter's `PageView`, hosted in the generic `ModulePage` as a This
-//!   device page. Its table is drawn beside the Units page's Price Sources table, in
-//!   `units/view/page/render.rs`, whose row and menu it shares. The Dialogs' Views are the Units
-//!   module's (`units/view/dialog/`), the same Presenters hosted whichever page opens them.
+//!   device page. `view/table.rs` draws its table, sharing the row and menu of the Units table in
+//!   `units/view/page/render.rs`. The Dialogs' Views are the Units module's (`units/view/dialog/`),
+//!   the same Presenters hosted whichever page opens them.
 //! - `router.rs` is the Router and the module's entry point ([`price_sources_page`]).
 
 mod router;
