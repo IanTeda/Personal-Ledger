@@ -37,8 +37,8 @@ use crate::assets::icon::DesktopIcon;
 use crate::form::caret;
 use crate::form::text_box::editable;
 use crate::form::viper::chosen_label;
+use crate::form::viper::{help, refusal};
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
-use crate::units::{help, refusal};
 use crate::{
     dialog,
     form::fields::{editable_text_field, field_label, segmented_labelled, text_field},

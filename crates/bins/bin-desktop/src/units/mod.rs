@@ -31,7 +31,6 @@ use lib_prices::presenter::{DevicePricing, LedgerPricing};
 use lib_units::presenter::UnitsPagePresenter;
 use lib_units::{SharedPorts, UnitPricing};
 pub use router::units_page;
-pub(crate) use view::dialog::{help, refusal};
 pub use view::page::UnitsView;
 pub(crate) use view::page::detail_pane;
 

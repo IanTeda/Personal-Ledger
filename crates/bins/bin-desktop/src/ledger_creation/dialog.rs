@@ -18,10 +18,10 @@ use crate::form::dialog_fields::{
     editable_stepper_field, editable_text_field, label, optional_label, two_up,
 };
 use crate::form::select_field::SelectField;
+use crate::form::viper::help;
 use crate::form::viper::{chosen_label, joined_labels};
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks};
 use crate::theme::color;
-use crate::units::help;
 
 type Clicks = ModuleDialogClicks<CreateLedgerPresenter>;
 

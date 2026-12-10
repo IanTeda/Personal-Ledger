@@ -123,12 +123,12 @@ fn the_menus_test_runs_through_the_devices_feed_and_offers_no_fetch_without_a_le
     let coingecko = row(&mut ui, "CoinGecko");
 
     ui.right_click(&coingecko);
-    assert!(ui.is_drawn("settings-units-menu"));
+    assert!(ui.is_drawn("settings-price-sources-menu"));
     assert!(
-        !ui.is_drawn("settings-units-menu-fetch-now"),
+        !ui.is_drawn("settings-price-sources-menu-fetch-now"),
         "Fetch now needs a Ledger"
     );
-    ui.click("settings-units-menu-test-source");
+    ui.click("settings-price-sources-menu-test-source");
 
     assert_eq!(ui.dialog(), None, "it tests in the background");
     assert_eq!(device.urls().len(), 1);
@@ -156,7 +156,7 @@ fn the_menus_fetch_now_fetches_the_open_ledgers_units(app: &mut TestAppContext) 
     let coingecko = row(&mut ui, "CoinGecko");
 
     ui.right_click(&coingecko);
-    ui.click("settings-units-menu-fetch-now");
+    ui.click("settings-price-sources-menu-fetch-now");
 
     assert_eq!(ledger.requests().len(), 1, "BTC is asked");
     assert!(device.requests().is_empty());
@@ -177,8 +177,8 @@ fn the_menus_delete_is_offered_on_a_custom_source_only(app: &mut TestAppContext)
 
     let coingecko = row(&mut ui, "CoinGecko");
     ui.right_click(&coingecko);
-    assert!(ui.is_drawn("settings-units-menu-edit-source"));
-    assert!(!ui.is_drawn("settings-units-menu-delete-source"));
+    assert!(ui.is_drawn("settings-price-sources-menu-edit-source"));
+    assert!(!ui.is_drawn("settings-price-sources-menu-delete-source"));
 }
 
 #[gpui::test]
@@ -261,7 +261,7 @@ fn the_menus_test_entry_tests_the_source_and_its_edit_dialogs_button_tests_inlin
     );
     let row = row(&mut ui, "CoinGecko");
     ui.right_click(&row);
-    ui.click("settings-units-menu-test-source");
+    ui.click("settings-price-sources-menu-test-source");
     assert_eq!(ui.dialog(), None, "it tests in the background");
     assert_eq!(
         transport.urls(),
@@ -278,7 +278,7 @@ fn the_menus_test_entry_tests_the_source_and_its_edit_dialogs_button_tests_inlin
     );
 
     ui.right_click(&row);
-    ui.click("settings-units-menu-edit-source");
+    ui.click("settings-price-sources-menu-edit-source");
     assert_eq!(ui.dialog(), Some("EditBuiltInPriceSource"));
     scroll_form_down(&mut ui);
     ui.click("price-source-test");

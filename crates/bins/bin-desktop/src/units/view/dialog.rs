@@ -16,28 +16,6 @@ use gpui::{AnyElement, App, div, prelude::*, px};
 use crate::form::viper::{chosen_label, joined_labels};
 use crate::theme::color;
 
-/// Why the last confirm was refused, in the danger colour under the fields.
-pub(crate) fn refusal(text: Option<String>, cx: &App) -> Option<AnyElement> {
-    text.map(|text| {
-        div()
-            .debug_selector(|| "units-dialog-refusal".to_string())
-            .text_size(px(12.0))
-            .text_color(color::accent_text(cx))
-            .child(text)
-            .into_any_element()
-    })
-}
-
-/// A field's 11.5px muted help line under it.
-pub(crate) fn help(text: String, cx: &App) -> AnyElement {
-    div()
-        .mt(px(6.0))
-        .text_size(px(11.5))
-        .text_color(color::muted(cx))
-        .child(text)
-        .into_any_element()
-}
-
 /// A test button that has nothing behind it yet: drawn disabled beside its note.
 fn test_not_built(id: &'static str, label: String, note: String, cx: &App) -> AnyElement {
     div()

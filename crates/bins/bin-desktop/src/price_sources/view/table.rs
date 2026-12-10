@@ -99,6 +99,7 @@ pub(super) fn price_sources_page(
         )
         .children(menu.clone().map(|menu| {
             row_menu(
+                "settings-price-sources-menu",
                 menu.entries,
                 menu_at,
                 clicks,

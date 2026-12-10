@@ -58,6 +58,7 @@ pub(super) fn page(
         .child(legend(base_legend.clone(), cx))
         .children(menu.clone().map(|menu| {
             row_menu(
+                "settings-units-menu",
                 menu.entries,
                 menu_at,
                 clicks,

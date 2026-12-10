@@ -6,7 +6,7 @@ use lib_shell::Hint;
 use lib_units::presenter::{SetPriceEvent, SetPriceField, SetPricePresenter, SetPriceViewModel};
 use lib_viper::view::TextFieldView;
 
-use super::{help, refusal};
+use crate::form::viper::{help, refusal};
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
 use crate::{
     dialog,

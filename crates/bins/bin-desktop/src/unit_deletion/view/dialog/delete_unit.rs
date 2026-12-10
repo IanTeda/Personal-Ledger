@@ -24,9 +24,9 @@ use crate::dialog;
 use crate::form::fields::editable_text_field;
 use crate::form::select_field::{OnSelect, SelectField};
 use crate::form::viper::{chosen_label, joined_labels};
+use crate::form::viper::{help, refusal};
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks};
 use crate::theme::color;
-use crate::units::{help, refusal};
 
 /// The open Delete Dialog's clicks.
 type Clicks = ModuleDialogClicks<DeleteUnitPresenter>;

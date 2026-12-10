@@ -6,7 +6,7 @@ use gpui::{AnyElement, App, div, prelude::*};
 use lib_shell::Hint;
 use lib_units::presenter::{SetBaseUnitEvent, SetBaseUnitPresenter, SetBaseUnitViewModel};
 
-use super::refusal;
+use crate::form::viper::refusal;
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
 use crate::{dialog, form::select_field::SelectField};
 

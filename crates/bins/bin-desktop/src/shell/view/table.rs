@@ -177,8 +177,10 @@ where
 }
 
 /// The row's context menu at the pointer: `190px`, `border:2px solid`, the dialog shadow, the
-/// destructive entry last in red below a 1px rule. A press anywhere outside it closes it.
+/// destructive entry last in red below a 1px rule. A press anywhere outside it closes it. The menu
+/// draws `id` and each entry `<id>-<slug>`.
 pub(crate) fn row_menu<P, E>(
+    id: &'static str,
     entries: Vec<MenuEntry>,
     at: Point<Pixels>,
     clicks: &PageClicks<P>,
@@ -198,7 +200,7 @@ where
              destructive,
          }| {
             let on_click = clicks.send(entry(action));
-            let id = SharedString::from(format!("settings-units-menu-{}", action.slug()));
+            let id = SharedString::from(format!("{id}-{}", action.slug()));
             let item = div()
                 .debug_selector({
                     let id = id.clone();
@@ -233,8 +235,8 @@ where
     gpui::deferred(
         gpui::anchored().position(at).snap_to_window().child(
             div()
-                .debug_selector(|| "settings-units-menu".to_string())
-                .id("settings-units-menu")
+                .debug_selector(|| id.to_string())
+                .id(id)
                 .occlude()
                 .w(px(MENU_WIDTH))
                 .flex()

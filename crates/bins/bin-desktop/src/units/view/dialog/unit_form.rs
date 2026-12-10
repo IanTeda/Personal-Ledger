@@ -8,8 +8,9 @@ use lib_units::PrecisionStep;
 use lib_units::presenter::{UnitField, UnitFormEvent, UnitFormPresenter, UnitFormViewModel};
 use lib_viper::view::{SelectList, SelectView, TextFieldView};
 
-use super::{help, refusal, test_not_built};
+use super::test_not_built;
 use crate::form::text_box::editable;
+use crate::form::viper::{help, refusal};
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
 use crate::{
     dialog,
