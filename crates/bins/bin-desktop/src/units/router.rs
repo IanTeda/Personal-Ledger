@@ -88,7 +88,7 @@ impl PriceSourcesRouter for PageRouter<'_, '_, PriceSourcesTablePresenter> {
         let sources = setup.sources.clone();
         match dialog {
             PriceSourcesDialog::AddPriceSource => {
-                let form = PriceSourceFormPresenter::add(ports, sources, keys);
+                let form = PriceSourceFormPresenter::add(Some(ports), sources, keys);
                 self.open(testing(form, setup));
             }
             PriceSourcesDialog::AddPriceSourceFor(unit) => {
@@ -99,7 +99,8 @@ impl PriceSourcesRouter for PageRouter<'_, '_, PriceSourcesTablePresenter> {
                 self.open(testing(form, setup));
             }
             PriceSourcesDialog::EditPriceSource(id) => {
-                let Some(form) = PriceSourceFormPresenter::edit(ports, sources, id, keys) else {
+                let Some(form) = PriceSourceFormPresenter::edit(Some(ports), sources, id, keys)
+                else {
                     return false;
                 };
                 self.open(testing(form, setup));

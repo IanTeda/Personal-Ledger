@@ -479,7 +479,7 @@ mod tests {
                 source_name: "Frankfurter".into(),
                 endpoint,
                 symbol: "EUR".into(),
-                quote: UnitId::SEED_AUD,
+                quote: Some(UnitId::SEED_AUD),
                 quote_code: "AUD".into(),
                 key: None,
                 toast: false,
@@ -500,7 +500,7 @@ mod tests {
             assert!(client.notices().is_empty());
             assert_eq!(*client.ports().borrow(), before);
             assert!(
-                form.view(&*client.ports().borrow(), None).is_some(),
+                form.view(Some(&*client.ports().borrow()), None).is_some(),
                 "held for the form"
             );
         }

@@ -2407,7 +2407,7 @@ fn t_on_a_price_source_row_tests_its_first_unit_with_one_toast_writing_nothing(
 }
 
 #[gpui::test]
-fn test_with_symbol_tests_an_unsaved_custom_source_and_opens_its_response_on_no_price(
+fn test_tests_an_unsaved_custom_source_and_opens_its_response_on_no_price(
     app: &mut TestAppContext,
 ) {
     let (transport, responses) = lib_prices::fake::FakeTransport::channel();
@@ -2471,26 +2471,31 @@ fn test_with_symbol_tests_an_unsaved_custom_source_and_opens_its_response_on_no_
 }
 
 #[gpui::test]
-fn a_built_ins_edit_dialog_tests_the_first_unit_it_values(app: &mut TestAppContext) {
+fn a_built_ins_edit_dialog_tests_its_symbol_field(app: &mut TestAppContext) {
     let (transport, responses) = lib_prices::fake::FakeTransport::channel();
     let mut ui = Harness::fetching(app, (transport.clone(), responses), eur_on_frankfurter);
     ui.resize_to(WindowSize::Large);
     to_units(&mut ui);
     ui.press("tab j e");
     assert_eq!(ui.dialog(), Some("EditBuiltInPriceSource"));
+    assert_eq!(ui.dialog_value("test").as_deref(), Some("Test"));
     assert_eq!(
-        ui.dialog_value("test").as_deref(),
-        Some("Test price source")
+        ui.dialog_value("symbol").as_deref(),
+        Some("USD"),
+        "Frankfurter's popular symbol, not a Unit it values"
     );
     assert_eq!(
         ui.dialog_value("test_help").as_deref(),
-        Some("Prices EUR, the first unit it values.")
+        Some("Quoted in AUD, the base unit.")
     );
 
-    ui.press("tab tab enter");
+    // Past Updates and the Symbol to Test.
+    ui.press("tab tab tab");
+    assert_eq!(ui.dialog_value("field").as_deref(), Some("Test"));
+    ui.press("enter");
     assert_eq!(
         transport.urls(),
-        ["https://api.frankfurter.dev/v2/rate/EUR/AUD"]
+        ["https://api.frankfurter.dev/v2/rate/USD/AUD"]
     );
     transport.answer_last(429, "");
     ui.advance_clock(bin_desktop::shell::router::PRICE_RESPONSE_POLL);

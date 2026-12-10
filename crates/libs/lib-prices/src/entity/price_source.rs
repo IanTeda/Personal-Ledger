@@ -211,6 +211,20 @@ pub struct BuiltInSource {
     pub attribution_everywhere: bool,
     /// How to get its API key, shown under the key field; `None` for a source that takes none.
     pub key_help: Option<KeyHelp>,
+    /// Popular symbols a test of the source starts on, the first one that isn't the quote: a
+    /// currency can't be priced in itself.
+    pub test_symbols: &'static [&'static str],
+}
+
+impl BuiltInSource {
+    /// The symbol the Test field starts on when the test is quoted in `quote`, a Unit's code.
+    pub fn test_symbol(&self, quote: &str) -> &'static str {
+        self.test_symbols
+            .iter()
+            .copied()
+            .find(|symbol| !symbol.eq_ignore_ascii_case(quote))
+            .unwrap_or_default()
+    }
 }
 
 /// How a person gets a built-in source's API key: the steps, and the provider's page to take them
@@ -251,6 +265,7 @@ impl PartialEq for BuiltInSource {
             && self.attribution.map(|text| text()) == other.attribution.map(|text| text())
             && self.attribution_everywhere == other.attribution_everywhere
             && self.key_help == other.key_help
+            && self.test_symbols == other.test_symbols
     }
 }
 
@@ -318,6 +333,7 @@ pub const BUILT_IN_SOURCES: &[BuiltInSource] = &[
             link: crate::msg::prices_price_source_coingecko_key_link,
             url: "https://www.coingecko.com/en/developers/dashboard",
         }),
+        test_symbols: &["bitcoin"],
     },
     BuiltInSource {
         id: YAHOO_FINANCE,
@@ -375,6 +391,7 @@ pub const BUILT_IN_SOURCES: &[BuiltInSource] = &[
         attribution: Some(crate::msg::prices_pane_yahoo_unofficial),
         attribution_everywhere: false,
         key_help: None,
+        test_symbols: &["AAPL"],
     },
     BuiltInSource {
         id: FRANKFURTER,
@@ -410,6 +427,7 @@ pub const BUILT_IN_SOURCES: &[BuiltInSource] = &[
         attribution: None,
         attribution_everywhere: false,
         key_help: None,
+        test_symbols: &["USD", "EUR"],
     },
 ];
 

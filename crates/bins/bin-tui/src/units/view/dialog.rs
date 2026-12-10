@@ -138,7 +138,7 @@ impl Dialog {
         let keys = DialogKeys::default();
         Some(match which {
             PriceSourcesDialog::AddPriceSource => Self::PriceSourceForm(Box::new(testing(
-                PriceSourceFormPresenter::add(ports, sources, keys),
+                PriceSourceFormPresenter::add(Some(ports), sources, keys),
             ))),
             PriceSourcesDialog::AddPriceSourceFor(unit) => {
                 Self::PriceSourceForm(Box::new(testing(PriceSourceFormPresenter::add_for(
@@ -146,7 +146,7 @@ impl Dialog {
                 )?)))
             }
             PriceSourcesDialog::EditPriceSource(id) => Self::PriceSourceForm(Box::new(testing(
-                PriceSourceFormPresenter::edit(ports, sources, id, keys)?,
+                PriceSourceFormPresenter::edit(Some(ports), sources, id, keys)?,
             ))),
             PriceSourcesDialog::DeletePriceSource(id) => {
                 Self::DeletePriceSource(DeletePriceSourcePresenter::new(ports, sources, id, keys)?)
@@ -410,10 +410,10 @@ impl Dialog {
     }
 }
 
-/// The test: a Custom source's Symbol, the button and what it prices or why it is off, the last
+/// The test: the Symbol, the button and what it prices or why it is off, the last
 /// result, its Response as indented text while open, and that a test writes nothing.
 fn test_items(test: TestView, items: &mut Vec<Item>) {
-    items.extend(test.symbol.map(Item::Text));
+    items.push(Item::Text(test.symbol));
     items.push(Item::Button {
         label: test.button,
         focused: test.focused,
@@ -511,7 +511,7 @@ fn price_source_event(
     if matches!(form, Some(FormKey::Confirm))
         && let Some(test) = &view.test
     {
-        let on_symbol = test.symbol.as_ref().is_some_and(|symbol| symbol.focused);
+        let on_symbol = test.symbol.focused;
         if test.focused || on_symbol {
             return Some(PriceSourceFormEvent::Test);
         }

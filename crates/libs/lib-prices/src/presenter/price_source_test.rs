@@ -7,7 +7,7 @@
 //! results on each repaint, never pushed, so `LedgerPrices` keeps no registry of open forms.
 
 use lib_core::Clock;
-use lib_locale::format::format_time_minutes;
+use lib_locale::format::{AmountStyle, format_amount, format_time_minutes};
 use lib_toast::{Notice, ToastKind};
 use lib_viper::view::count;
 
@@ -174,9 +174,10 @@ impl PriceSourceTest {
 
     /// *Testing…* while the last test is out, else how it went once it landed, with `response`
     /// under it: the form shows a Custom source's, and a built-in's none.
+    /// `ports` are the Open Ledger's, `None` with none open.
     pub(crate) fn view(
         &self,
-        ports: &dyn UnitsPorts,
+        ports: Option<&dyn UnitsPorts>,
         response: Option<ResponseView>,
     ) -> Option<TestResultView> {
         if self.testing() {
@@ -190,7 +191,7 @@ impl PriceSourceTest {
             });
         }
         let result = self.result()?;
-        let quote = ports.units().unit(result.asked.quote);
+        let quote = ports.and_then(|ports| quote_unit(ports, &result));
         let (heading, detail) = test_lines(&result, quote.as_ref(), &self.clock);
         Some(TestResultView {
             state: match result.outcome {
@@ -236,7 +237,7 @@ impl PriceSourceTest {
             source_name: source.name.to_string(),
             endpoint: endpoint.clone(),
             symbol: unit.link.symbol.clone(),
-            quote: quote.id,
+            quote: Some(quote.id),
             quote_code: quote.code.clone(),
             key: catalogue.key(source.id),
             toast: true,
@@ -258,7 +259,7 @@ impl PriceSourceTest {
     /// The one Toast a test sent by [`Self::in_background`] answers with as it lands: Info on a
     /// price, Warning naming the reason.
     pub(crate) fn landed_toast(result: &TestResult, ports: &dyn UnitsPorts) -> Notice {
-        let quote = ports.units().unit(result.asked.quote);
+        let quote = quote_unit(ports, result);
         let source = &result.asked.source_name;
         match &result.outcome {
             TestOutcome::Priced(price) => Notice::Toast(
@@ -266,13 +267,32 @@ impl PriceSourceTest {
                 msg::prices_toast_test_found(
                     source,
                     &result.asked.symbol,
-                    &amount(price, quote.as_ref()),
+                    &quoted(price, quote.as_ref(), result),
                     &millis(result),
                 ),
             ),
             TestOutcome::Failed(reason) => test_failed_toast(*reason, source, test_asked(result)),
         }
     }
+}
+
+/// The Unit a test was quoted in, `None` for one sent with no Ledger open.
+fn quote_unit(ports: &dyn UnitsPorts, result: &TestResult) -> Option<UnitRow> {
+    ports.units().unit(result.asked.quote?)
+}
+
+/// `price` in the quote Unit's places and code; with no Ledger open the quote is the Locale's
+/// Currency, which no Unit holds, so it takes a currency's places.
+fn quoted(price: &lib_core::Money, quote: Option<&UnitRow>, result: &TestResult) -> String {
+    if quote.is_some() {
+        return amount(price, quote);
+    }
+    let places = lib_units::Precision::of_kind(lib_core::UnitKind::Currency).places();
+    format!(
+        "{} {}",
+        format_amount(price, AmountStyle::fixed(places)).text,
+        result.asked.quote_code
+    )
 }
 
 /// How long a test's answer took, in whole milliseconds.
@@ -297,7 +317,7 @@ fn test_lines(result: &TestResult, quote: Option<&UnitRow>, clock: &Clock) -> (S
             msg::prices_price_source_test_found(&millis(result)),
             msg::prices_price_source_test_found_detail(
                 &result.asked.symbol,
-                &amount(price, quote),
+                &quoted(price, quote, result),
                 &format_time_minutes(clock.local_time(result.at).time()),
             ),
         ),
@@ -349,7 +369,7 @@ fn history_view(
             text: msg::prices_price_source_test_history_found(
                 count(*points),
                 &lib_locale::format::format_date(*newest, None),
-                &amount(close, quote),
+                &quoted(close, quote, result),
             ),
         },
         HistoryTestOutcome::Failed(reason) => {
@@ -414,7 +434,7 @@ mod tests {
             source_name: "Alpha Vantage".into(),
             endpoint,
             symbol: "VAS.AX".into(),
-            quote: UnitId::SEED_AUD,
+            quote: Some(UnitId::SEED_AUD),
             quote_code: "AUD".into(),
             key: key.map(SecretString::from),
             toast: false,
@@ -428,7 +448,7 @@ mod tests {
 
     /// The result as a Custom source's form shows it, its response included.
     fn shown(on: &LedgerPricesFixture, test: &PriceSourceTest) -> TestResultView {
-        test.view(&*on.ports().borrow(), test.response(false))
+        test.view(Some(&*on.ports().borrow()), test.response(false))
             .expect("a test was sent")
     }
 
@@ -438,12 +458,12 @@ mod tests {
     fn a_forms_test_shows_testing_then_the_price_it_found_raising_no_toast() {
         let mut on = prices();
         let mut test = form(&on);
-        assert_eq!(test.view(&*on.ports().borrow(), None), None);
+        assert_eq!(test.view(Some(&*on.ports().borrow()), None), None);
 
         test.run(vas(alpha(false, false), None));
         assert!(test.testing());
         assert_eq!(
-            test.view(&*on.ports().borrow(), None)
+            test.view(Some(&*on.ports().borrow()), None)
                 .map(|result| (result.state, result.heading)),
             Some((TestState::Testing, "Testing…".to_string()))
         );
@@ -638,7 +658,7 @@ mod tests {
             source_name: "CoinGecko".into(),
             endpoint,
             symbol: "bitcoin".into(),
-            quote: UnitId::SEED_AUD,
+            quote: Some(UnitId::SEED_AUD),
             quote_code: "AUD".into(),
             key: None,
             toast: false,
@@ -657,7 +677,7 @@ mod tests {
         );
 
         assert_eq!(
-            test.view(&*on.ports().borrow(), None)
+            test.view(Some(&*on.ports().borrow()), None)
                 .and_then(|result| result.history)
                 .map(|history| history.text)
                 .as_deref(),
@@ -675,7 +695,7 @@ mod tests {
         on.land(first);
         assert!(test.testing(), "the first answer is no one's");
         assert_eq!(
-            test.view(&*on.ports().borrow(), None)
+            test.view(Some(&*on.ports().borrow()), None)
                 .map(|result| result.state),
             Some(TestState::Testing)
         );

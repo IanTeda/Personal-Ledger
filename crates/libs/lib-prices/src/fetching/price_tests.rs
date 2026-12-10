@@ -22,7 +22,8 @@ pub(crate) struct TestAsk {
     pub source_name: String,
     pub endpoint: Endpoint,
     pub symbol: String,
-    pub quote: UnitId,
+    /// `None` with no Ledger open.
+    pub quote: Option<UnitId>,
     pub quote_code: String,
     /// The typed key, else the stored one.
     pub key: Option<SecretString>,
@@ -79,7 +80,8 @@ pub(crate) struct TestInFlight {
     /// The name its Toast and detail give it.
     pub source_name: String,
     pub symbol: String,
-    pub quote: UnitId,
+    /// `None` with no Ledger open.
+    pub quote: Option<UnitId>,
     pub quote_code: String,
     pub price_path: String,
     /// The key sent, so its echo in the response can be masked.

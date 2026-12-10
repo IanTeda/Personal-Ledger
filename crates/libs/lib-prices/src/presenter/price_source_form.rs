@@ -7,11 +7,14 @@
 //! and Remove key clears it, written in the Save's commit through the [`crate::PriceSourceKeys`]
 //! port, which `lib-database` encrypts (ADR-0043).
 //!
-//! With the Client's fetching, the form tests its source inline (#1393): a Custom form asks its
-//! Symbol, quoted in the base Unit, with the fields as they stand, saved or not; a built-in's
-//! prices the first Unit (by code) it values. The result shows under the button, a Custom
-//! source's response in a disclosure that opens by itself where it helps fix the Price path. A
-//! test writes nothing, and closing the form drops one still out.
+//! With the Client's fetching, the form tests its source inline (#1393, #1857): Test prices the
+//! Symbol field with the fields as they stand, saved or not, and reads no Units, so it runs with no
+//! Ledger open. A built-in's Symbol starts on a popular one from its table, a Custom source's
+//! empty; a typed symbol is for the test only and never saved. A test is quoted in the Open
+//! Ledger's base Unit, or with no Ledger open in the Locale's Currency, as a new Ledger's base Unit
+//! is picked. The result shows under the button, a Custom source's response in a disclosure that
+//! opens by itself where it helps fix the Price path. A test writes nothing, and closing the form
+//! drops one still out.
 //!
 //! A Custom source's form has a History section under the price request (ADR-0043's amendment "a
 //! Custom source's history request"): an optional request, the shape of its series (a list of
@@ -86,9 +89,9 @@ pub enum PriceSourceField {
     DatePath,
     /// Relative to each point, its close.
     HistoryPricePath,
-    /// A Custom source's symbol to test with.
+    /// The symbol Test prices, never saved.
     Symbol,
-    /// Test with symbol, or a built-in's Test price source, while it can run.
+    /// Test, while it can run.
     Test,
     /// A Custom source's test response disclosure, once one came back.
     Response,
@@ -175,12 +178,13 @@ impl PriceSourceField {
         Self::Test,
         Self::Response,
     ];
-    const BUILT_IN_ORDER: [Self; 6] = [
+    const BUILT_IN_ORDER: [Self; 7] = [
         Self::Name,
         Self::Updates,
         Self::ApiKey,
         Self::ShowKey,
         Self::RemoveKey,
+        Self::Symbol,
         Self::Test,
     ];
 }
@@ -205,7 +209,7 @@ pub enum PriceSourceFormEvent {
     NextField,
     PrevField,
     Focus(PriceSourceField),
-    /// Test with symbol, or Test price source: sends the test while it can run.
+    /// Test: prices the Symbol field while it can run.
     Test,
     /// Opens or closes the test's Response.
     ToggleResponse,
@@ -229,7 +233,7 @@ pub struct PriceSourceFormViewModel {
     pub built_in_facts: Vec<(String, String)>,
     /// A built-in's note that its address isn't edited here.
     pub built_in_help: Option<String>,
-    /// For an edit: `Values 1 unit: btc.`
+    /// For an edit with a Ledger open: `Values 1 unit: BTC.`, its active Units only.
     pub usage: Option<String>,
     /// The API key field: a Custom source's with API key authentication, or a built-in's that takes
     /// a key.
@@ -252,7 +256,7 @@ impl PriceSourceFormViewModel {
         let endpoint = self.endpoint.as_ref();
         match field {
             PriceSourceField::Name => Some(&self.name),
-            PriceSourceField::Symbol => self.test.as_ref()?.symbol.as_ref(),
+            PriceSourceField::Symbol => Some(&self.test.as_ref()?.symbol),
             PriceSourceField::Address => Some(&endpoint?.address),
             PriceSourceField::Request => Some(&endpoint?.request),
             PriceSourceField::PricePath => Some(&endpoint?.price_path),
@@ -345,7 +349,7 @@ pub struct KeyHelpView {
     pub url: &'static str,
 }
 
-/// Test with symbol, or a built-in's Test price source, and what the last test came to.
+/// Test, the Symbol it prices, and what the last test came to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TestView {
     /// The button's label: *Testing…* while one is out.
@@ -353,9 +357,9 @@ pub struct TestView {
     /// Off while one is out, or the form lacks what a test needs.
     pub enabled: bool,
     pub focused: bool,
-    /// A Custom source's symbol to test with; `None` for a built-in, which tests its first Unit.
-    pub symbol: Option<TextFieldView>,
-    /// What it prices (`Quoted in AUD, the base unit.`), or why it is off.
+    /// The symbol to test with, for this test only.
+    pub symbol: TextFieldView,
+    /// What it is quoted in (`Quoted in AUD, the base unit.`), or why it is off.
     pub help: String,
     pub result: Option<TestResultView>,
     /// *A test writes nothing.*, for the footer.
@@ -372,8 +376,6 @@ enum TestOff {
     /// No Client fetching to send through.
     NoFeed,
     Testing,
-    /// A built-in that values no Unit has nothing to price.
-    NoUnits,
     NeedsField(PriceSourceField),
     FixField(PriceSourceField),
     NeedsSymbol,
@@ -407,7 +409,8 @@ impl Mode {
 }
 
 pub struct PriceSourceFormPresenter {
-    ports: SharedPorts,
+    /// The Open Ledger's Units, `None` with no Ledger open.
+    ports: Option<SharedPorts>,
     sources: SharedPriceSources,
     keys: DialogKeys,
     mode: Mode,
@@ -453,9 +456,9 @@ pub struct PriceSourceFormPresenter {
 
 impl PriceSourceFormPresenter {
     /// An empty Add price source form, for a Custom source: the built-ins are always listed, so
-    /// there is none to add.
+    /// there is none to add. `ports` are the Open Ledger's, `None` with none open.
     /// `keys` are the Dialog keymap's chords, which its hints show.
-    pub fn add(ports: SharedPorts, sources: SharedPriceSources, keys: DialogKeys) -> Self {
+    pub fn add(ports: Option<SharedPorts>, sources: SharedPriceSources, keys: DialogKeys) -> Self {
         Self {
             ports,
             sources,
@@ -505,7 +508,7 @@ impl PriceSourceFormPresenter {
             }
             unit.link.source
         };
-        let mut form = Self::add(ports, sources, keys);
+        let mut form = Self::add(Some(ports), sources, keys);
         form.name.set_text(name);
         form.name_given = true;
         form.focused = PriceSourceField::Updates;
@@ -521,10 +524,11 @@ impl PriceSourceFormPresenter {
     }
 
     /// The Edit form for source `id`: a built-in's name, Updates and any key it takes, or a Custom
-    /// source's every field, its key only as whether one is saved. `None` for Manual entry, which
-    /// has nothing to edit, or a source that is gone.
+    /// source's every field, its key only as whether one is saved. `ports` are the Open Ledger's,
+    /// `None` with none open. `None` for Manual entry, which has nothing to edit, or a source that
+    /// is gone.
     pub fn edit(
-        ports: SharedPorts,
+        ports: Option<SharedPorts>,
         sources: SharedPriceSources,
         id: PriceSourceId,
         keys: DialogKeys,
@@ -541,7 +545,12 @@ impl PriceSourceFormPresenter {
         form.keys_writable = form.overridden_by.is_none();
         match source.origin {
             SourceOrigin::ManualEntry => return None,
-            SourceOrigin::BuiltIn(_) => form.mode = Mode::EditBuiltIn(id),
+            SourceOrigin::BuiltIn(built_in) => {
+                form.mode = Mode::EditBuiltIn(id);
+                let (_, quote) = form.quote();
+                form.symbol
+                    .set_text(built_in.test_symbol(&quote).to_string());
+            }
             SourceOrigin::Custom(custom) => {
                 let endpoint = &custom.endpoint;
                 form.mode = Mode::EditCustom(id);
@@ -727,7 +736,7 @@ impl DialogPresenter for PriceSourceFormPresenter {
         let slot = TextSlot::of(self.focused)?;
         let shown = match slot {
             TextSlot::Name => !self.name_fixed(),
-            TextSlot::Symbol => self.test.is_some() && self.is_custom(),
+            TextSlot::Symbol => self.test.is_some(),
             TextSlot::KeyParam => self.is_custom() && self.auth == AuthChoice::ApiKey,
             TextSlot::Address
             | TextSlot::Request
@@ -1260,10 +1269,20 @@ impl PriceSourceFormPresenter {
         ]
     }
 
-    /// The Units an edited source values, by code.
+    /// The Open Ledger's active Units an edited source values, by code; `None` with no Ledger
+    /// open.
     fn usage(&self) -> Option<String> {
         let id = self.mode.id()?;
-        let codes = super::linked_codes(&*self.ports.borrow(), &self.sources.catalogue(), id);
+        let ports = self.ports.as_ref()?.borrow();
+        let catalogue = self.sources.catalogue();
+        let source = catalogue.source(id)?;
+        let codes: Vec<String> = ports
+            .units()
+            .units()
+            .into_iter()
+            .filter(|unit| unit.is_active && source.is_named_by(&unit.link.source))
+            .map(|unit| unit.code)
+            .collect();
         Some(msg::prices_price_source_usage(
             count(codes.len()),
             &codes.join(", "),
@@ -1282,8 +1301,26 @@ impl PriceSourceFormPresenter {
             .flatten()
     }
 
+    /// What a test is quoted in: the Open Ledger's base Unit, or with no Ledger open the Locale's
+    /// Currency, which no Unit holds.
+    fn quote(&self) -> (Option<UnitId>, String) {
+        match &self.ports {
+            Some(ports) => {
+                let ports = ports.borrow();
+                let base = ports.base_unit().base_unit();
+                let code = ports
+                    .units()
+                    .unit(base)
+                    .map(|unit| unit.code)
+                    .unwrap_or_default();
+                (Some(base), code)
+            }
+            None => (None, lib_locale::locale().currency().code().to_string()),
+        }
+    }
+
     /// The test the form would send now, or why it can't: what it lacks, in the order the fields
-    /// show.
+    /// show. It prices the Symbol field and reads no Units.
     fn readiness(&self) -> Readiness {
         let Some(test) = &self.test else {
             return Readiness::Off(TestOff::NoFeed);
@@ -1291,49 +1328,29 @@ impl PriceSourceFormPresenter {
         if test.testing() {
             return Readiness::Off(TestOff::Testing);
         }
-        let ports = self.ports.borrow();
-        let catalogue = self.sources.catalogue();
-        let blank = |text: &TextField| text.text().trim().is_empty();
-        let (source, endpoint, symbol, quote) = match self.mode {
+        let (source, endpoint) = match self.mode {
             Mode::EditBuiltIn(id) => {
                 let Some(built_in) = crate::built_in(id) else {
-                    return Readiness::Off(TestOff::NoUnits);
+                    return Readiness::Off(TestOff::NoFeed);
                 };
-                let Some(first) = super::first_linked(&*ports, &catalogue, id) else {
-                    return Readiness::Off(TestOff::NoUnits);
-                };
-                (
-                    Some(id),
-                    built_in.endpoint.clone(),
-                    first.link.symbol,
-                    first.link.quote,
-                )
+                (Some(id), built_in.endpoint.clone())
             }
             Mode::AddCustom | Mode::EditCustom(_) => {
                 if let Some(off) = self.endpoint_problem() {
                     return Readiness::Off(off);
                 }
-                if blank(&self.symbol) {
-                    return Readiness::Off(TestOff::NeedsSymbol);
-                }
-                let source = match self.mode {
-                    Mode::EditCustom(id) => Some(id),
-                    Mode::AddCustom | Mode::EditBuiltIn(_) => None,
-                };
-                (
-                    source,
-                    self.endpoint(),
-                    self.symbol.text().trim().to_string(),
-                    ports.base_unit().base_unit(),
-                )
+                (self.mode.id(), self.endpoint())
             }
         };
-        drop(ports);
+        let symbol = self.symbol.text().trim();
+        if symbol.is_empty() {
+            return Readiness::Off(TestOff::NeedsSymbol);
+        }
         let key = self.test_key();
         if endpoint.needs_key() && key.is_none() {
             return Readiness::Off(TestOff::NeedsKey);
         }
-        let quote_code = self.unit_code(quote);
+        let (quote, quote_code) = self.quote();
         let unsaved = self
             .opened
             .as_ref()
@@ -1342,22 +1359,13 @@ impl PriceSourceFormPresenter {
             source,
             source_name: self.source_name(),
             endpoint,
-            symbol,
+            symbol: symbol.to_string(),
             quote,
             quote_code,
             key,
             toast: false,
             unsaved,
         }))
-    }
-
-    fn unit_code(&self, id: UnitId) -> String {
-        self.ports
-            .borrow()
-            .units()
-            .unit(id)
-            .map(|unit| unit.code)
-            .unwrap_or_default()
     }
 
     /// The name a failure's detail gives the source: its Name, or its Address while that is blank.
@@ -1380,11 +1388,7 @@ impl PriceSourceFormPresenter {
         };
         test.run(*ready);
         if !self.focusable(self.focused) {
-            self.focused = if self.is_custom() {
-                PriceSourceField::Symbol
-            } else {
-                PriceSourceField::Name
-            };
+            self.focused = PriceSourceField::Symbol;
         }
     }
 
@@ -1422,25 +1426,14 @@ impl PriceSourceFormPresenter {
             }
             _ => msg::prices_price_source_field_key_param(),
         };
-        let ready_help = || match self.mode {
-            Mode::AddCustom | Mode::EditCustom(_) => {
-                let base = self.ports.borrow().base_unit().base_unit();
-                msg::prices_price_source_test_quoted(&self.unit_code(base))
-            }
-            Mode::EditBuiltIn(id) => {
-                let first =
-                    super::first_linked(&*self.ports.borrow(), &self.sources.catalogue(), id)
-                        .map(|unit| unit.code)
-                        .unwrap_or_default();
-                msg::prices_price_source_test_first_unit(&first)
-            }
-        };
         let help = match &readiness {
             Readiness::Ready(_) | Readiness::Off(TestOff::Testing | TestOff::NoFeed) => {
-                ready_help()
-            }
-            Readiness::Off(TestOff::NoUnits) => {
-                msg::prices_price_source_test_no_units(self.name.text().trim())
+                let (quote, code) = self.quote();
+                if quote.is_some() {
+                    msg::prices_price_source_test_quoted(&code)
+                } else {
+                    msg::prices_price_source_test_quoted_locale(&code)
+                }
             }
             Readiness::Off(TestOff::NeedsField(field)) => {
                 msg::prices_price_source_test_needs_field(&label(*field))
@@ -1453,17 +1446,16 @@ impl PriceSourceFormPresenter {
         };
         let button = if testing {
             msg::prices_price_source_testing()
-        } else if self.is_custom() {
-            msg::prices_price_source_test_with_symbol()
         } else {
             msg::prices_price_source_test()
         };
-        let result: Option<TestResultView> = test.view(&*self.ports.borrow(), self.response());
+        let ports = self.ports.as_ref().map(|ports| ports.borrow());
+        let result: Option<TestResultView> = test.view(ports.as_deref(), self.response());
         Some(TestView {
             button,
             enabled: matches!(readiness, Readiness::Ready(_)),
             focused: self.focused == PriceSourceField::Test,
-            symbol: self.is_custom().then(|| self.slot_view(TextSlot::Symbol)),
+            symbol: self.slot_view(TextSlot::Symbol),
             help,
             result,
             note: msg::prices_price_source_test_writes_nothing(),
@@ -1644,7 +1636,7 @@ mod tests {
     fn a_custom_source_needs_its_name_address_request_and_price_path_and_saves_trimmed() {
         let (_ports, shared, sources) = sourced();
         let mut form =
-            PriceSourceFormPresenter::add(shared, sources.clone(), DialogKeys::default());
+            PriceSourceFormPresenter::add(Some(shared), sources.clone(), DialogKeys::default());
         assert!(!form.view_model().frame.can_confirm);
         assert_eq!(form.view_model().frame.title, "Add price source");
 
@@ -1680,8 +1672,11 @@ mod tests {
     #[test]
     fn a_name_another_source_has_or_a_built_ins_is_refused_as_text_and_nothing_is_added() {
         let (_ports, shared, sources) = sourced();
-        let mut first =
-            PriceSourceFormPresenter::add(shared.clone(), sources.clone(), DialogKeys::default());
+        let mut first = PriceSourceFormPresenter::add(
+            Some(shared.clone()),
+            sources.clone(),
+            DialogKeys::default(),
+        );
         let mut events = filled();
         events.push(PriceSourceFormEvent::Confirm);
         send(&mut first, events);
@@ -1697,7 +1692,7 @@ mod tests {
             ),
         ] {
             let mut form = PriceSourceFormPresenter::add(
-                shared.clone(),
+                Some(shared.clone()),
                 sources.clone(),
                 DialogKeys::default(),
             );
@@ -1760,8 +1755,11 @@ mod tests {
     #[test]
     fn a_custom_sources_headers_are_saved_as_entered_and_prefill_its_edit_form() {
         let (_ports, shared, sources) = sourced();
-        let mut form =
-            PriceSourceFormPresenter::add(shared.clone(), sources.clone(), DialogKeys::default());
+        let mut form = PriceSourceFormPresenter::add(
+            Some(shared.clone()),
+            sources.clone(),
+            DialogKeys::default(),
+        );
         let mut events = filled();
         events.extend(typed(
             PriceSourceField::Headers,
@@ -1785,7 +1783,7 @@ mod tests {
         );
 
         let edit = PriceSourceFormPresenter::edit(
-            shared,
+            Some(shared),
             sources.clone(),
             saved[0].id,
             DialogKeys::default(),
@@ -1800,8 +1798,11 @@ mod tests {
     #[test]
     fn a_custom_sources_history_request_is_optional_and_saves_either_shape() {
         let (_ports, shared, sources) = sourced();
-        let mut form =
-            PriceSourceFormPresenter::add(shared.clone(), sources.clone(), DialogKeys::default());
+        let mut form = PriceSourceFormPresenter::add(
+            Some(shared.clone()),
+            sources.clone(),
+            DialogKeys::default(),
+        );
         send(&mut form, filled());
         assert!(form.view_model().frame.can_confirm, "history is optional");
         let history = form.view_model().endpoint.expect("custom").history;
@@ -1855,7 +1856,7 @@ mod tests {
         );
 
         let mut edit = PriceSourceFormPresenter::edit(
-            shared.clone(),
+            Some(shared.clone()),
             sources.clone(),
             saved[0].id,
             DialogKeys::default(),
@@ -1885,7 +1886,7 @@ mod tests {
         );
 
         let mut edit = PriceSourceFormPresenter::edit(
-            shared,
+            Some(shared),
             sources.clone(),
             saved[0].id,
             DialogKeys::default(),
@@ -1909,7 +1910,8 @@ mod tests {
     #[test]
     fn tab_walks_the_history_section_after_the_price_request() {
         let (_, shared, sources) = sourced();
-        let form = PriceSourceFormPresenter::add(shared, sources.clone(), DialogKeys::default());
+        let form =
+            PriceSourceFormPresenter::add(Some(shared), sources.clone(), DialogKeys::default());
         let fields = form.view_model().fields;
         let at = |field| fields.iter().position(|f| *f == field).expect("shown");
         assert!(at(PriceSourceField::Auth) < at(PriceSourceField::HistoryRequest));
@@ -1929,7 +1931,7 @@ mod tests {
     fn a_header_with_no_name_or_no_colon_keeps_the_form_from_saving() {
         let (_, shared, sources) = sourced();
         let mut form =
-            PriceSourceFormPresenter::add(shared, sources.clone(), DialogKeys::default());
+            PriceSourceFormPresenter::add(Some(shared), sources.clone(), DialogKeys::default());
         send(&mut form, filled());
         assert!(form.view_model().frame.can_confirm, "headers are optional");
 
@@ -1943,7 +1945,7 @@ mod tests {
     fn api_key_authentication_shows_the_key_fields_and_needs_them_on_a_new_source() {
         let (_ports, shared, sources) = sourced();
         let mut form =
-            PriceSourceFormPresenter::add(shared, sources.clone(), DialogKeys::default());
+            PriceSourceFormPresenter::add(Some(shared), sources.clone(), DialogKeys::default());
         send(&mut form, filled());
         assert!(form.view_model().endpoint.unwrap().key_param.is_none());
 
@@ -1986,7 +1988,7 @@ mod tests {
     fn tab_skips_the_hidden_key_fields_and_choosing_none_moves_focus_off_them() {
         let (_, shared, sources) = sourced();
         let mut form =
-            PriceSourceFormPresenter::add(shared, sources.clone(), DialogKeys::default());
+            PriceSourceFormPresenter::add(Some(shared), sources.clone(), DialogKeys::default());
         send(
             &mut form,
             vec![PriceSourceFormEvent::Focus(PriceSourceField::Auth)],
@@ -2018,7 +2020,7 @@ mod tests {
         let (ports, shared, sources) = sourced();
         ports.borrow_mut().units.units[1].link.source = "coingecko".into();
         let mut form = PriceSourceFormPresenter::edit(
-            shared,
+            Some(shared),
             sources.clone(),
             COINGECKO,
             DialogKeys::default(),
@@ -2067,8 +2069,11 @@ mod tests {
     fn editing_a_keyed_custom_source_shows_its_saved_key_only_as_the_placeholder_and_blank_keeps_it()
      {
         let (_ports, shared, sources) = sourced();
-        let mut add =
-            PriceSourceFormPresenter::add(shared.clone(), sources.clone(), DialogKeys::default());
+        let mut add = PriceSourceFormPresenter::add(
+            Some(shared.clone()),
+            sources.clone(),
+            DialogKeys::default(),
+        );
         let mut events = filled();
         events.extend(
             [
@@ -2082,9 +2087,13 @@ mod tests {
         send(&mut add, events);
         let id = custom_records(&sources)[0].id;
 
-        let mut edit =
-            PriceSourceFormPresenter::edit(shared, sources.clone(), id, DialogKeys::default())
-                .unwrap();
+        let mut edit = PriceSourceFormPresenter::edit(
+            Some(shared),
+            sources.clone(),
+            id,
+            DialogKeys::default(),
+        )
+        .unwrap();
         let view = edit.view_model();
         let endpoint = view.endpoint.unwrap();
         assert_eq!(endpoint.address.text, "https://www.alphavantage.co");
@@ -2125,8 +2134,11 @@ mod tests {
 
     /// A Custom source on API key authentication with key `k3y` saved, and its id.
     fn keyed_source(sources: &Rc<InMemoryPriceSourcesFile>, shared: &SharedPorts) -> PriceSourceId {
-        let mut add =
-            PriceSourceFormPresenter::add(shared.clone(), sources.clone(), DialogKeys::default());
+        let mut add = PriceSourceFormPresenter::add(
+            Some(shared.clone()),
+            sources.clone(),
+            DialogKeys::default(),
+        );
         let mut events = filled();
         events.extend(
             [
@@ -2145,9 +2157,13 @@ mod tests {
     fn typed_text_replaces_a_saved_key_on_save_and_says_a_key_was_stored() {
         let (_ports, shared, sources) = sourced();
         let id = keyed_source(&sources, &shared);
-        let mut edit =
-            PriceSourceFormPresenter::edit(shared, sources.clone(), id, DialogKeys::default())
-                .unwrap();
+        let mut edit = PriceSourceFormPresenter::edit(
+            Some(shared),
+            sources.clone(),
+            id,
+            DialogKeys::default(),
+        )
+        .unwrap();
 
         let calls = send(
             &mut edit,
@@ -2170,9 +2186,13 @@ mod tests {
     fn remove_key_empties_the_field_and_save_removes_the_key() {
         let (_ports, shared, sources) = sourced();
         let id = keyed_source(&sources, &shared);
-        let mut edit =
-            PriceSourceFormPresenter::edit(shared, sources.clone(), id, DialogKeys::default())
-                .unwrap();
+        let mut edit = PriceSourceFormPresenter::edit(
+            Some(shared),
+            sources.clone(),
+            id,
+            DialogKeys::default(),
+        )
+        .unwrap();
         send(
             &mut edit,
             vec![
@@ -2195,9 +2215,13 @@ mod tests {
     fn switching_a_custom_source_to_no_authentication_removes_its_key_on_save() {
         let (_ports, shared, sources) = sourced();
         let id = keyed_source(&sources, &shared);
-        let mut edit =
-            PriceSourceFormPresenter::edit(shared, sources.clone(), id, DialogKeys::default())
-                .unwrap();
+        let mut edit = PriceSourceFormPresenter::edit(
+            Some(shared),
+            sources.clone(),
+            id,
+            DialogKeys::default(),
+        )
+        .unwrap();
 
         send(
             &mut edit,
@@ -2218,7 +2242,7 @@ mod tests {
     fn coingeckos_edit_dialog_takes_its_optional_demo_key() {
         let (_ports, shared, sources) = sourced();
         let mut form = PriceSourceFormPresenter::edit(
-            shared.clone(),
+            Some(shared.clone()),
             sources.clone(),
             COINGECKO,
             DialogKeys::default(),
@@ -2267,7 +2291,7 @@ mod tests {
         );
         assert_eq!(sources.exposed()[&COINGECKO], "CG-1");
         let reopened = PriceSourceFormPresenter::edit(
-            shared,
+            Some(shared),
             sources.clone(),
             COINGECKO,
             DialogKeys::default(),
@@ -2280,7 +2304,7 @@ mod tests {
         );
         assert!(
             PriceSourceFormPresenter::edit(
-                sourced().1,
+                Some(sourced().1),
                 sourced().2,
                 crate::YAHOO_FINANCE,
                 DialogKeys::default()
@@ -2303,7 +2327,7 @@ mod tests {
         });
         sources.override_with(coins.clone(), "/etc/personal-ledger/personal-ledger.conf");
         let mut form = PriceSourceFormPresenter::edit(
-            shared,
+            Some(shared),
             sources.clone(),
             COINGECKO,
             DialogKeys::default(),
@@ -2349,7 +2373,7 @@ mod tests {
             ..InMemoryPriceSourcesFile::default()
         });
         let mut add =
-            PriceSourceFormPresenter::add(shared.clone(), unwritable, DialogKeys::default());
+            PriceSourceFormPresenter::add(Some(shared.clone()), unwritable, DialogKeys::default());
         let mut events = filled();
         events.extend(
             [
@@ -2367,7 +2391,8 @@ mod tests {
             Some("Nothing was saved: this device's personal-ledger.conf couldn't be written.")
         );
 
-        let mut add = PriceSourceFormPresenter::add(shared, sources.clone(), DialogKeys::default());
+        let mut add =
+            PriceSourceFormPresenter::add(Some(shared), sources.clone(), DialogKeys::default());
         let calls = send(&mut add, events);
         assert_eq!(calls.len(), 1, "saved");
         assert_eq!(custom_records(&sources).len(), 1);
@@ -2385,7 +2410,7 @@ mod tests {
         let (_ports, shared, sources) = sourced();
         assert!(
             PriceSourceFormPresenter::edit(
-                shared.clone(),
+                Some(shared.clone()),
                 sources.clone(),
                 MANUAL_ENTRY,
                 DialogKeys::default()
@@ -2393,15 +2418,22 @@ mod tests {
             .is_none()
         );
 
-        let mut add =
-            PriceSourceFormPresenter::add(shared.clone(), sources.clone(), DialogKeys::default());
+        let mut add = PriceSourceFormPresenter::add(
+            Some(shared.clone()),
+            sources.clone(),
+            DialogKeys::default(),
+        );
         let mut events = filled();
         events.push(PriceSourceFormEvent::Confirm);
         send(&mut add, events);
         let id = custom_records(&sources)[0].id;
-        let mut edit =
-            PriceSourceFormPresenter::edit(shared, sources.clone(), id, DialogKeys::default())
-                .unwrap();
+        let mut edit = PriceSourceFormPresenter::edit(
+            Some(shared),
+            sources.clone(),
+            id,
+            DialogKeys::default(),
+        )
+        .unwrap();
         sources.device.borrow_mut().sources.clear();
 
         assert_eq!(send(&mut edit, vec![PriceSourceFormEvent::Confirm]), []);
@@ -2414,8 +2446,9 @@ mod tests {
     #[test]
     fn the_form_takes_next_field_choose_and_cancel() {
         let (_, shared, sources) = sourced();
-        let view = PriceSourceFormPresenter::add(shared, sources.clone(), DialogKeys::default())
-            .view_model();
+        let view =
+            PriceSourceFormPresenter::add(Some(shared), sources.clone(), DialogKeys::default())
+                .view_model();
 
         assert_eq!(
             hints(&view.frame),
@@ -2431,7 +2464,7 @@ mod tests {
     fn dialog_input_types_into_a_text_field_and_left_right_step_updates_swallowing_typing() {
         let (_, shared, sources) = sourced();
         let mut form =
-            PriceSourceFormPresenter::add(shared, sources.clone(), DialogKeys::default());
+            PriceSourceFormPresenter::add(Some(shared), sources.clone(), DialogKeys::default());
         send(
             &mut form,
             vec![
@@ -2457,7 +2490,7 @@ mod tests {
     fn a_typed_api_key_is_held_and_saved_but_never_shown() {
         let (_ports, shared, sources) = sourced();
         let mut form =
-            PriceSourceFormPresenter::add(shared, sources.clone(), DialogKeys::default());
+            PriceSourceFormPresenter::add(Some(shared), sources.clone(), DialogKeys::default());
         let mut events = filled();
         events.push(PriceSourceFormEvent::Auth(AuthChoice::ApiKey));
         events.extend(typed(PriceSourceField::KeyParam, "apikey"));
@@ -2488,7 +2521,7 @@ mod tests {
     fn coingecko_key_focused() -> (Rc<InMemoryPriceSourcesFile>, PriceSourceFormPresenter) {
         let (_, shared, sources) = sourced();
         let mut form = PriceSourceFormPresenter::edit(
-            shared,
+            Some(shared),
             sources.clone(),
             COINGECKO,
             DialogKeys::default(),
@@ -2613,7 +2646,7 @@ mod tests {
     fn its_text_field_is_the_focused_one_as_drawn_on_every_field_of_both_forms() {
         let (_, shared, sources) = sourced();
         let mut custom =
-            PriceSourceFormPresenter::add(shared, sources.clone(), DialogKeys::default());
+            PriceSourceFormPresenter::add(Some(shared), sources.clone(), DialogKeys::default());
         send(
             &mut custom,
             vec![PriceSourceFormEvent::Auth(AuthChoice::ApiKey)],
@@ -2634,7 +2667,7 @@ mod tests {
     fn its_text_field_names_the_focused_field_and_none_for_a_select() {
         let (_, shared, sources) = sourced();
         let mut form =
-            PriceSourceFormPresenter::add(shared, sources.clone(), DialogKeys::default());
+            PriceSourceFormPresenter::add(Some(shared), sources.clone(), DialogKeys::default());
         let field = form.text_field().expect("the name opens focused");
         assert_eq!(field.label, "Name");
         assert!(field.focused);
@@ -2675,7 +2708,7 @@ mod tests {
 
         let (_, shared, sources) = sourced();
         let mut custom =
-            PriceSourceFormPresenter::add(shared, sources.clone(), DialogKeys::default());
+            PriceSourceFormPresenter::add(Some(shared), sources.clone(), DialogKeys::default());
         send(
             &mut custom,
             vec![
@@ -2959,7 +2992,7 @@ mod tests {
         impl Tested for LedgerPricesFixture {
             fn add(&self) -> PriceSourceFormPresenter {
                 PriceSourceFormPresenter::add(
-                    self.shared(),
+                    Some(self.shared()),
                     self.shared_sources(),
                     DialogKeys::default(),
                 )
@@ -2968,7 +3001,7 @@ mod tests {
 
             fn edit(&self, id: PriceSourceId) -> PriceSourceFormPresenter {
                 PriceSourceFormPresenter::edit(
-                    self.shared(),
+                    Some(self.shared()),
                     self.shared_sources(),
                     id,
                     DialogKeys::default(),
@@ -3013,7 +3046,7 @@ mod tests {
                 ],
             );
 
-            let symbol = test_view(&form).symbol.expect("a Custom form's symbol");
+            let symbol = test_view(&form).symbol;
             assert_eq!(symbol.text, "VAS.US");
             assert_eq!(symbol.caret, 6);
             assert!(
@@ -3023,11 +3056,15 @@ mod tests {
         }
 
         #[test]
-        fn test_with_symbol_waits_for_the_fields_it_needs_and_says_which() {
+        fn test_waits_for_the_fields_it_needs_and_says_which() {
             let on = prices();
             let mut form = on.add();
             let view = test_view(&form);
-            assert_eq!(view.button, "Test with symbol");
+            assert_eq!(view.button, "Test");
+            assert_eq!(
+                view.symbol.text, "",
+                "a Custom source's symbol starts empty"
+            );
             assert!(!view.enabled);
             assert_eq!(view.help, "Fill in Address to test.");
             assert_eq!(view.note, "A test writes nothing.");
@@ -3164,20 +3201,56 @@ mod tests {
             );
         }
 
+        /// Source `id`'s Edit form with no Ledger open, testing through the fixture's fetching.
+        fn edit_with_no_ledger(
+            on: &LedgerPricesFixture,
+            id: PriceSourceId,
+        ) -> PriceSourceFormPresenter {
+            PriceSourceFormPresenter::edit(None, on.shared_sources(), id, DialogKeys::default())
+                .expect("an editable source")
+                .with_testing(Some(on.fetching().clone()), on.clock())
+        }
+
         #[test]
-        fn a_built_ins_test_prices_the_first_unit_it_values_and_shows_no_response() {
+        fn each_built_ins_symbol_starts_on_a_popular_one_frankfurters_on_eur_when_quoted_in_usd() {
+            let on = prices();
+            let symbol = |form: &PriceSourceFormPresenter| test_view(form).symbol.text;
+
+            assert_eq!(symbol(&on.edit(COINGECKO)), "bitcoin");
+            assert_eq!(symbol(&on.edit(crate::YAHOO_FINANCE)), "AAPL");
+            assert_eq!(
+                symbol(&on.edit(crate::FRANKFURTER)),
+                "USD",
+                "quoted in the sample's AUD"
+            );
+            assert_eq!(
+                symbol(&edit_with_no_ledger(&on, crate::FRANKFURTER)),
+                "EUR",
+                "quoted in en-US's USD, which can't be priced in itself"
+            );
+        }
+
+        #[test]
+        fn a_built_ins_test_prices_its_symbol_field_in_the_base_unit_and_shows_no_response() {
             let mut on = prices();
             let mut form = on.edit(COINGECKO);
             let view = test_view(&form);
-            assert_eq!(view.button, "Test price source");
-            assert_eq!(view.symbol, None);
-            assert_eq!(view.help, "Prices BTC, the first unit it values.");
-            assert!(form.view_model().fields.contains(&PriceSourceField::Test));
+            assert_eq!(view.button, "Test");
+            assert_eq!(view.help, "Quoted in AUD, the base unit.");
+            let fields = form.view_model().fields;
+            assert!(fields.ends_with(&[PriceSourceField::Symbol, PriceSourceField::Test]));
 
-            send(&mut form, vec![PriceSourceFormEvent::Test]);
+            send(
+                &mut form,
+                [
+                    typed(PriceSourceField::Symbol, " ethereum "),
+                    vec![PriceSourceFormEvent::Test],
+                ]
+                .concat(),
+            );
             assert_eq!(
                 on.transport().urls(),
-                ["https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=aud"]
+                ["https://api.coingecko.com/api/v3/simple/price?ids=ethereum&vs_currencies=aud"]
             );
             on.land(on.transport().answer_last(404, "{}"));
             let result = test_view(&form).result.expect("landed");
@@ -3186,18 +3259,99 @@ mod tests {
             assert!(on.wrote_nothing());
 
             let yahoo = test_view(&on.edit(crate::YAHOO_FINANCE));
-            assert!(!yahoo.enabled);
-            assert_eq!(
-                yahoo.help,
-                "Yahoo Finance values no unit, so there is nothing to test."
+            assert!(
+                yahoo.enabled,
+                "a test reads no Units, so one no Unit uses runs too"
             );
+        }
+
+        #[test]
+        fn test_is_off_while_the_symbol_is_empty() {
+            let on = prices();
+            let mut form = on.edit(COINGECKO);
+            send(&mut form, typed(PriceSourceField::Symbol, ""));
+            let view = test_view(&form);
+            assert!(!view.enabled);
+            assert_eq!(view.help, "Type a symbol to test.");
+            assert!(!form.view_model().fields.contains(&PriceSourceField::Test));
+        }
+
+        #[test]
+        fn with_no_ledger_open_a_test_is_quoted_in_the_locales_currency() {
+            let mut on = prices();
+            let mut form = edit_with_no_ledger(&on, COINGECKO);
+            assert_eq!(
+                test_view(&form).help,
+                "Quoted in USD, your locale's currency, with no ledger open."
+            );
+
+            send(&mut form, vec![PriceSourceFormEvent::Test]);
+            assert_eq!(
+                on.transport().urls(),
+                ["https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd"]
+            );
+            on.land(
+                on.transport()
+                    .answer_last(200, r#"{"bitcoin":{"usd":97000.5}}"#),
+            );
+            // A built-in with a history request asks it once the price passes.
+            on.land(on.transport().answer_last(200, r#"{"prices":[]}"#));
+            let result = test_view(&form).result.expect("landed");
+            assert_eq!(result.state, TestState::Found);
+            assert!(
+                result
+                    .detail
+                    .starts_with("bitcoin · 97,000.50 USD · tested "),
+                "{}",
+                result.detail
+            );
+            assert!(on.wrote_nothing());
+        }
+
+        #[test]
+        fn a_typed_symbol_is_never_saved() {
+            let on = prices();
+            let mut form = on.edit(COINGECKO);
+            let mut events = typed(PriceSourceField::Symbol, "ethereum");
+            events.push(PriceSourceFormEvent::Confirm);
+            let calls = send(&mut form, events);
+            assert!(
+                calls
+                    .iter()
+                    .any(|call| matches!(call, RouterCall::CloseDialog(Some(_)))),
+                "{calls:?}"
+            );
+
+            assert_eq!(test_view(&on.edit(COINGECKO)).symbol.text, "bitcoin");
+            assert!(
+                !format!("{:?}", on.sources().records()).contains("ethereum"),
+                "the symbol is no part of the saved source"
+            );
+        }
+
+        #[test]
+        fn the_usage_notice_counts_active_units_and_is_hidden_with_no_ledger_open() {
+            let on = prices();
+            assert_eq!(
+                on.edit(COINGECKO).view_model().usage.as_deref(),
+                Some("Values 1 unit: BTC.")
+            );
+            for unit in &mut on.ports().borrow_mut().units.units {
+                unit.is_active = unit.code != "BTC";
+            }
+            assert_eq!(
+                on.edit(COINGECKO).view_model().usage.as_deref(),
+                Some("No units use this source."),
+                "a deactivated Unit isn't counted"
+            );
+            assert_eq!(edit_with_no_ledger(&on, COINGECKO).view_model().usage, None);
         }
 
         #[test]
         fn without_the_clients_fetching_the_form_offers_no_test() {
             let (_, shared, sources) = sourced();
             let form =
-                PriceSourceFormPresenter::add(shared, sources.clone(), DialogKeys::default());
+                PriceSourceFormPresenter::add(Some(shared), sources.clone(), DialogKeys::default());
             assert_eq!(form.view_model().test, None);
         }
     }

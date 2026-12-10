@@ -930,20 +930,22 @@ fn t_on_a_price_source_row_tests_its_first_unit_and_answers_with_one_toast_writi
 }
 
 #[test]
-fn a_built_ins_edit_dialog_tests_its_first_unit_inline() {
+fn a_built_ins_edit_dialog_tests_its_symbol_field_inline() {
     let (transport, responses) = lib_prices::fake::FakeTransport::channel();
     let mut shell = common::fetching_shell(transport.clone(), responses);
     run_command(&mut shell, "settings units");
     press(&mut shell, "o");
     press(&mut shell, "Tab e");
     let open = screen(&mut shell);
-    assert!(open.contains("[ Test price source ]"), "{open}");
+    assert!(open.contains("[ Test ]"), "{open}");
     assert!(
-        open.contains("Prices BTC, the first unit it values."),
-        "{open}"
+        open.contains("bitcoin"),
+        "the Symbol starts on CoinGecko's:\n{open}"
     );
+    assert!(open.contains("Quoted in AUD, the base unit."), "{open}");
     assert!(open.contains("A test writes nothing."), "{open}");
 
+    // Past Updates and the API key to the Symbol, where Enter tests.
     press(&mut shell, "Tab Tab Tab Enter");
     assert_eq!(
         transport.urls(),
@@ -975,7 +977,7 @@ fn a_built_ins_edit_dialog_tests_its_first_unit_inline() {
 }
 
 #[test]
-fn test_with_symbol_on_an_unsaved_custom_source_shows_no_price_and_its_response_indented() {
+fn test_on_an_unsaved_custom_source_shows_no_price_and_its_response_indented() {
     let (transport, responses) = lib_prices::fake::FakeTransport::channel();
     let mut shell = common::fetching_shell(transport.clone(), responses);
     run_command(&mut shell, "settings units");

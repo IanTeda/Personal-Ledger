@@ -667,16 +667,14 @@ fn test_section(test: &TestView, actions: &Clicks, cx: &App) -> AnyElement {
         .flex()
         .items_end()
         .gap(px(12.0))
-        .children(test.symbol.as_ref().map(|symbol| {
-            div().w(px(180.0)).flex_none().child(text_box(
-                "price-source-symbol",
-                symbol,
-                PriceSourceField::Symbol,
-                true,
-                actions,
-                cx,
-            ))
-        }))
+        .child(div().w(px(180.0)).flex_none().child(text_box(
+            "price-source-symbol",
+            &test.symbol,
+            PriceSourceField::Symbol,
+            true,
+            actions,
+            cx,
+        )))
         .child(button)
         .child(
             div()
@@ -1064,13 +1062,7 @@ fn test_readback(test: Option<&TestView>) -> Vec<(&'static str, String)> {
         ("test", test.button.clone()),
         ("test_enabled", test.enabled.to_string()),
         ("test_help", test.help.clone()),
-        (
-            "symbol",
-            test.symbol
-                .as_ref()
-                .map(|symbol| symbol.text.clone())
-                .unwrap_or_default(),
-        ),
+        ("symbol", test.symbol.text.clone()),
         (
             "test_heading",
             result

@@ -17,7 +17,9 @@ pub struct TestPriceSource {
     pub source_name: String,
     pub endpoint: Endpoint,
     pub symbol: String,
-    pub quote: UnitId,
+    /// The Open Ledger's base Unit, `None` with no Ledger open: then `quote_code` is the Locale's
+    /// Currency, which no Unit holds.
+    pub quote: Option<UnitId>,
     pub quote_code: String,
     /// The typed key, else the stored one.
     pub key: Option<SecretString>,
@@ -119,7 +121,7 @@ mod tests {
             source_name: "Prices".into(),
             endpoint: keyed(),
             symbol: "ABC".into(),
-            quote: UnitId::SEED_AUD,
+            quote: Some(UnitId::SEED_AUD),
             quote_code: "AUD".into(),
             key: key.map(SecretString::from),
             toast: false,

@@ -850,7 +850,7 @@ mod tests {
             source_name: "Frankfurter".into(),
             endpoint: endpoint.clone(),
             symbol: "EUR".into(),
-            quote: UnitId::SEED_AUD,
+            quote: Some(UnitId::SEED_AUD),
             quote_code: "AUD".into(),
             key: None,
             toast,
