@@ -77,7 +77,7 @@ pub(super) fn price_sources_page(
         .flex()
         .flex_col()
         .child(table_title(
-            lib_locale::format::upper(&lib_units::msg::units_price_sources_heading()),
+            lib_locale::format::upper(&crate::settings::SettingsPage::PriceSources.label()),
             "settings-add-price-source",
             clicks.send(PriceSourcesPageEvent::New),
             cx,
