@@ -18,11 +18,11 @@ End-user documentation: [Units](../units.md), whose Price Sources section covers
 
 ## Dependencies
 
-`lib-prices` is in `viper_dependencies.rs`' `CROSS_DOMAIN`, writing `lib-units`, and depends on `lib-core`, `lib-list-cursor`, `lib-locale`, `lib-toast` and `lib-viper` besides. `lib-prices-fetch` is in `ADAPTER_CRATES` and may depend on no feature crate, reaching `lib-units`' types through `lib-prices`' re-exports. `deny.toml` lets only the two Clients and `lib-prices-fetch` depend on `lib-prices`, and only the two Clients on `lib-prices-fetch`; `lib-database` names neither.
+`lib-prices` is in `viper_dependencies.rs`' `CROSS_DOMAIN`, writing `lib-units`, and depends on `lib-core`, `lib-list-cursor`, `lib-locale`, `lib-toast` and `lib-viper` besides. `lib-prices-fetch` is in `ADAPTER_CRATES` and may depend on no feature crate, reaching `lib-units`' types through `lib-prices`' re-exports. `deny.toml` lets only the two Clients, `lib_commands` (its `:price-sources` keymap) and `lib-prices-fetch` depend on `lib-prices`, and only the two Clients on `lib-prices-fetch`; `lib-database` names neither.
 
 ## Clients
 
-Each Client builds the device's `SharedPriceSources` once and, per Open Ledger with a price feed, one `LedgerPrices` beside `LedgerPorts`, handing the Units Presenters `LedgerPrices::pricing()` (else `DevicePricing`). The TUI hosts `PriceSourcesTablePresenter` beside the Units page and answers the Units page's `UnitsRouter` hand-offs on it, a price source Dialog's outcome landing in the table's ACTIVITY. The Desktop answers them on Settings › Price Sources' `PriceSourcesPagePresenter` (#1878), whose outcomes from Units always Toast and are logged in the page's ACTIVITY; the two Presenters share the Unit hand-offs (`presenter/unit_hand_offs.rs`).
+Each Client builds the device's `SharedPriceSources` once and, per Open Ledger with a price feed, one `LedgerPrices` beside `LedgerPorts`, handing the Units Presenters `LedgerPrices::pricing()` (else `DevicePricing`). The Desktop also builds one `DevicePriceTests` (#1872) for the device's Price Source tests, which run with no Ledger open. The TUI hosts `PriceSourcesTablePresenter` beside the Units page and answers the Units page's `UnitsRouter` hand-offs on it, a price source Dialog's outcome landing in the table's ACTIVITY. The Desktop answers them on Settings › Price Sources' `PriceSourcesPagePresenter` (#1878), whose outcomes from Units always Toast and are logged in the page's ACTIVITY; the two Presenters share the Unit hand-offs (`presenter/unit_hand_offs.rs`).
 
 ## Tests
 

@@ -1,7 +1,7 @@
 //! Settings › Price Sources' default keys (#1858), built on `lib_viper`'s [`Keymap`]: the
 //! `:price-sources` Commands. Movement, `new`, `edit` and `delete` are the flat names every module
 //! shares; Test and Fetch now are the module's own, on `t` and `f`. There is no `Tab`: the page is
-//! one table. The Units page keeps its own keymap for the table beside it until #1859.
+//! one table. The TUI's Units page keeps its own keymap for the table beside it.
 
 use lib_core::configuration::KeyBindingConfig;
 use lib_list_cursor::Step;

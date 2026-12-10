@@ -78,7 +78,7 @@ Configuration sections group related settings together. The application currentl
 * [Display]: the keys Settings › Display shows: colour_theme, colour_appearance, date_style, row_density, status_glyphs, start_sidebar_minimised, hint_bar and terminal_colours.
 * [Logs]: the keys Settings › Logs shows: log and log_file_path. Read by all three binaries, the Sync Server included.
 * [AI-Assistants]: whether the Assistant server runs, enabled, which Settings › AI assistants switches, and the port it listens on, port. Read by both apps.
-* [Price-Source-*]: this device's Price Sources and their API keys, one section each, written by the Clients' Units page. Read by bin-tui and bin-desktop.
+* [Price-Source-*]: this device's Price Sources and their API keys, one section each, written by Settings › Price Sources in the Desktop app, and by the TUI's Units page until its redesign (#805). Read by bin-tui and bin-desktop.
 * [Keybindings]: Navigation and action keybindings.
 * [Theme]: Colour Role overrides laid over the chosen Colour Theme, with [Theme.Light] and [Theme.Dark] for one Colour Variant. Read by bin-tui and bin-desktop.
 * [Sync-Server]: Sync Server-specific settings (bind address). This is the Sync Server binary's own section, not Settings › Sync server, which is kept in the Ledger. Only bin-sync-server uses the configuration settings. Both bin-tui and bin-desktop Sync Server settings are dynamic and thus use settings pulled from the database.
@@ -358,7 +358,7 @@ port = 7421
 
 ### Price Source Sections
 
-Each of this device's Price Sources is a section of its own, written whole when you add one, edit it or save its API key: by Settings › Price sources in the Desktop app (see Price sources page below), and by the Units page in the TUI and, until it moves, in the Desktop app ([Units](units.md)). They are the device's, never the ledger's, and never travel with it: a unit names its source, and reads *Not on this device* on a device without it. Don't edit them while an app is running, since it rewrites them from what it holds.
+Each of this device's Price Sources is a section of its own, written whole when you add one, edit it or save its API key: by Settings › Price sources in the Desktop app (see Price sources page below), and, in the TUI only, by the Units page until its redesign (#805) ([Units](units.md)). They are the device's, never the ledger's, and never travel with it: a unit names its source, and reads *Not on this device* on a device without it. Don't edit them while an app is running, since it rewrites them from what it holds.
 
 A built-in source, CoinGecko, Yahoo Finance or Frankfurter, has a section only once you rename it, change its Updates or save its key, headed by its fixed key, such as `[Price-Source-coingecko]`, over `name`, `updates` (`every_15_minutes`, `hourly`, `daily` or `manual_only`) and an optional `api_key`. A custom source's section is headed by a slug of its name, such as `[Price-Source-my-feed]`, and adds its endpoint: `address`, `request`, `price_path`, `key_placement` (`param` or `header`) and `key_name` when it takes a key, `headers` (each `Name: value`, separated by `\n`), and a history request's five `history_` keys when it has one. A custom source is known by its name, ignoring case and spaces at either end, so the same name on two devices is the same source.
 
