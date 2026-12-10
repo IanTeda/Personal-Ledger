@@ -746,11 +746,14 @@ pub(super) fn refused_line(refused: &RefusedSourceFile) -> String {
 #[cfg(test)]
 mod tests {
     use lib_core::configuration::KeyBindingConfig;
+    use lib_core::{Date, TimeOfDay, Timestamp};
 
-    use super::super::test_support::{self, clock, sourced};
+    use super::super::test_support::{clock, sourced};
     use super::*;
-    use crate::fake::{InMemoryPorts, LedgerPricesFixture, RecordingRouter, RouterCall};
-    use crate::presenter::test_support::prices;
+    use crate::fake::{
+        InMemoryPorts, InMemoryPriceSourcesFile, LedgerPricesFixture, RecordingRouter, RouterCall,
+    };
+    use crate::presenter::test_support::{locale, now, prices};
     use std::rc::Rc;
 
     use lib_units::UnitsPorts as _;
@@ -769,7 +772,7 @@ mod tests {
     /// answers them.
     struct Page {
         ports: Rc<std::cell::RefCell<InMemoryPorts>>,
-        sources: Rc<crate::fake::InMemoryPriceSourcesFile>,
+        sources: Rc<InMemoryPriceSourcesFile>,
         presenter: PriceSourcesTablePresenter,
         units: UnitsPagePresenter,
         router: RecordingRouter,
@@ -1990,7 +1993,7 @@ mod tests {
         #[test]
         fn price_history_shows_a_fetch_nows_backfill_in_place_then_its_failure() {
             let mut on = fetching();
-            let today = test_support::now().date_utc();
+            let today = now().date_utc();
             on.page
                 .ports
                 .borrow_mut()
@@ -2306,19 +2309,6 @@ mod tests {
             }
         }
     }
-}
-
-#[cfg(test)]
-mod row_facts_tests {
-    use std::rc::Rc;
-
-    use lib_core::{Date, TimeOfDay, Timestamp};
-    use lib_units::UnitId;
-
-    use super::*;
-    use crate::fake::InMemoryPriceSourcesFile;
-    use crate::presenter::test_support::{locale, now, sourced};
-    use crate::{FRANKFURTER, MANUAL_ENTRY, Precision, PriceLink, UnitKind};
 
     fn eur_fetched_five_minutes_before_now() -> UnitRow {
         let at = Timestamp::at(Date::ymd(2026, 10, 21), TimeOfDay::hms(9, 25, 0));

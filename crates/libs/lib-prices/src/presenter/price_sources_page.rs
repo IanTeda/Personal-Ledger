@@ -15,7 +15,7 @@
 //! device's tests ([`super::DevicePriceTests`]), a Ledger open or not; Fetch now runs through the
 //! Open Ledger's fetching.
 
-use lib_core::{Clock, PriceSourceId, UnitId};
+use lib_core::{Clock, PriceSourceId, Timestamp, UnitId};
 use lib_list_cursor::{Step, resolve, step_id};
 use lib_toast::{Notice, Notify, ToastKind};
 use lib_viper::keymap::{DELETE, EDIT, KeyBindingConfig, Keymap, MOVE_DOWN, MOVE_UP, NEW};
@@ -33,8 +33,11 @@ use super::unit_hand_offs;
 use crate::fetching::SharedFetching;
 use crate::interactor::FetchSource;
 use crate::keymap::{FETCH, TEST, price_sources_page_keymap};
-use crate::protocols::{PriceSourcesDialog, PriceSourcesRouter, SharedPorts, SharedPriceSources};
+use crate::protocols::{
+    PriceSourcesDialog, PriceSourcesRouter, SharedPorts, SharedPriceSources, SourceCatalogue,
+};
 use crate::{PriceSource, SourceOrigin, UnitRow, msg};
+use lib_units::UnitsPorts;
 use lib_units::presenter::{ActivityLine, DetailPane, MenuAction, MenuEntry};
 
 /// What the page is told.
@@ -287,18 +290,9 @@ impl PriceSourcesPagePresenter {
             }
             PriceSourcesPageEvent::FetchUnit(id) => self.fetch_unit(id, router),
             PriceSourcesPageEvent::FetchAll => {
-                let Some((ledger, fetching)) = self.ledger_and_fetching() else {
-                    return;
-                };
-                let mut logged = Logged::new(router);
-                unit_hand_offs::fetch_all(
-                    &*ledger.ports.borrow(),
-                    &self.sources.catalogue(),
-                    &fetching,
-                    self.clock.now(),
-                    &mut logged,
-                );
-                self.log_all(logged.toasts);
+                self.fetch_logged(router, |ports, catalogue, fetching, now, logged| {
+                    unit_hand_offs::fetch_all(ports, catalogue, fetching, now, logged);
+                })
             }
         }
     }
@@ -310,22 +304,39 @@ impl PriceSourcesPagePresenter {
         Some((ledger, fetching))
     }
 
-    /// Units' `f` on Unit `id`: what it comes to Toasts and is logged in ACTIVITY, since the page
-    /// isn't showing whatever its docking.
-    fn fetch_unit(&mut self, id: UnitId, router: &mut dyn PriceSourcesRouter) {
+    /// Runs one of `unit_hand_offs`' fetches over the Open Ledger, what it says Toasted and logged
+    /// in ACTIVITY. With no Ledger open or no price feed, nothing runs.
+    fn fetch_logged(
+        &mut self,
+        router: &mut dyn PriceSourcesRouter,
+        run: impl FnOnce(
+            &dyn UnitsPorts,
+            &SourceCatalogue,
+            &SharedFetching,
+            Timestamp,
+            &mut Logged<'_, '_>,
+        ),
+    ) {
         let Some((ledger, fetching)) = self.ledger_and_fetching() else {
             return;
         };
         let mut logged = Logged::new(router);
-        unit_hand_offs::fetch_unit(
+        run(
             &*ledger.ports.borrow(),
             &self.sources.catalogue(),
             &fetching,
             self.clock.now(),
-            id,
             &mut logged,
         );
         self.log_all(logged.toasts);
+    }
+
+    /// Units' `f` on Unit `id`: what it comes to Toasts and is logged in ACTIVITY, since the page
+    /// isn't showing whatever its docking.
+    fn fetch_unit(&mut self, id: UnitId, router: &mut dyn PriceSourcesRouter) {
+        self.fetch_logged(router, |ports, catalogue, fetching, now, logged| {
+            unit_hand_offs::fetch_unit(ports, catalogue, fetching, now, id, logged);
+        });
     }
 
     /// Logs each of `texts` in ACTIVITY in turn, so the last is at the top.
