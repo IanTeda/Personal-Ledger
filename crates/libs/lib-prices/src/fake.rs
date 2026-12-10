@@ -37,7 +37,7 @@ use crate::{
 #[cfg(test)]
 use lib_core::UnitId;
 
-/// The device's Price Sources in plain memory: the configuration files are `lib-price-feed`'s, so a
+/// The device's Price Sources in plain memory: the configuration files are `lib-prices-fetch`'s, so a
 /// test sets each source's layer, key and the refused files directly. `no_file` stands for a
 /// device with no configuration folder, `refused` for a user's file that fails its check, and
 /// `unwritable` for a file that can't be written.
@@ -351,7 +351,7 @@ pub struct FakeTransport {
 }
 
 impl FakeTransport {
-    /// A transport whose answers also arrive on the returned channel, as `lib-price-feed`'s do.
+    /// A transport whose answers also arrive on the returned channel, as `lib-prices-fetch`'s do.
     pub fn channel() -> (Self, Receiver<PriceResponse>) {
         let (sender, receiver) = std::sync::mpsc::channel();
         let transport = Self {

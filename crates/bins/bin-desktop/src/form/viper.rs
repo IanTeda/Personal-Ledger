@@ -1,5 +1,5 @@
-//! The pieces a View of a VIPER module's form shares: a select's chosen label
-//! (`lib_viper::view::SelectView`).
+//! The pieces a View of a VIPER module's form shares: a select's chosen and joined labels
+//! (`lib_viper::view::SelectView`), a Dialog's refusal line and a field's help line.
 
 use gpui::{AnyElement, App, div, prelude::*, px};
 use lib_viper::view::SelectView;
@@ -27,7 +27,7 @@ pub(crate) fn joined_labels<T>(view: &SelectView<T>) -> String {
 pub(crate) fn refusal(text: Option<String>, cx: &App) -> Option<AnyElement> {
     text.map(|text| {
         div()
-            .debug_selector(|| "units-dialog-refusal".to_string())
+            .debug_selector(|| "dialog-refusal".to_string())
             .text_size(px(12.0))
             .text_color(color::accent_text(cx))
             .child(text)

@@ -105,7 +105,8 @@ pub use budget_period::{BudgetPeriod, BudgetPeriodError};
 mod url_slug;
 pub use url_slug::{UrlSlug, UrlSlugError};
 
-/// The key an AI Assistant's name is matched by in the conf and the Ledger alike (ADR-0076).
+/// The key an AI Assistant's or a Custom Price Source's name is matched by, in the conf and the
+/// Ledger alike (ADR-0076).
 pub mod name_key;
 
 /// Hexadecimal RGB colour type for validated colour values.

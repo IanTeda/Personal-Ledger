@@ -222,13 +222,13 @@ pub enum FineState {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn same_name_folds_unicode_and_trims_but_not_plurals() {
         assert!(same_name("Ölbot", " ölbot "));
         assert!(!same_name("Broker", "Brokers"));
     }
-
-    use super::*;
 
     #[test]
     fn z_cycles_week_day_hour_skipping_what_a_source_lacks() {
