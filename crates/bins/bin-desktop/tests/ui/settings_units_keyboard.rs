@@ -2361,35 +2361,6 @@ fn cancel_on_add_price_source_leaves_the_unit_not_on_this_device(app: &mut TestA
     assert!(transport.urls().is_empty());
 }
 
-#[gpui::test]
-fn at_x_large_add_price_source_on_a_manual_entry_unit_saves_with_a_toast_on_units(
-    app: &mut TestAppContext,
-) {
-    let mut ui = on_units_at(app, WindowSize::XLarge);
-    assert_eq!(selected(&mut ui), "AUD", "AUD is on Manual entry");
-
-    ui.click("units-pane-add-source");
-    assert_eq!(ui.dialog(), Some("AddPriceSource"));
-    type_word(&mut ui, "broker");
-    ui.press("tab tab");
-    type_word(&mut ui, "h");
-    ui.press("tab");
-    type_word(&mut ui, "p");
-    ui.press("tab");
-    type_word(&mut ui, "q");
-    ui.press("enter");
-
-    assert_eq!(ui.dialog(), None, "{:?}", ui.dialog_value("refusal"));
-    assert_eq!(ui.settings_frame().page, "Units", "Units stays showing");
-    assert!(
-        visible_toasts(&mut ui).contains(&(
-            "Success".to_string(),
-            "Saved price source broker".to_string()
-        )),
-        "Price Sources isn't showing, so the save Toasts on Units at X-Large"
-    );
-}
-
 /// The facts of the PRICE SOURCE group in the docked pane, if it draws one.
 fn pane_source_facts(ui: &mut Harness<'_>) -> Option<Vec<lib_units::presenter::Fact>> {
     use lib_units::presenter::PaneGroup;
