@@ -10,12 +10,14 @@
 //! - `view/dialog.rs` and `view/dialog/` are each Dialog Presenter's `DialogView`, hosted in a
 //!   generic `ModuleDialog` (ADR-0056).
 //! - `view/page/sources.rs` is the Price Sources table Presenter's `PageView`, a second
-//!   `ModulePage` ([`PriceSourcesPage`]) beside the Units page (#1869).
-//! - `view/page/tables.rs` is [`UnitsView`], the one Settings page hosting both: it holds which table has
-//!   focus, offers each key to that table's Presenter, crosses on `Tab` and draws the focused
-//!   table's pane.
-//! - `router.rs` is both tables' Routers, answering the Units page's hand-offs on the Price Sources
-//!   table, and the module's entry point ([`units_page`]).
+//!   `ModulePage` ([`PriceSourcesPage`]) held beside the Units page, never drawn or keyed: it
+//!   answers the Units page's Add price source… and fetch hand-offs (#1869). The Price Sources
+//!   themselves are Settings › Price Sources (`price_sources/`, #1859).
+//! - `view/page/tables.rs` is [`UnitsView`], the one Settings page hosting both: it offers each
+//!   key to the Units page and draws it with PRICE HISTORY.
+//! - `router.rs` is both Routers, answering the Units page's hand-offs on the hand-off table (Open
+//!   source is a Reveal of Settings › Price Sources), and the module's entry point
+//!   ([`units_page`]).
 //!
 //! The ports are `lib_units::SharedPorts`, which `LedgerPorts::units()` hands the page and its
 //! Dialogs with usage and holdings read from the other domains' stores (#1052, #1084), beside the
@@ -47,10 +49,6 @@ pub type UnitsPage = ModulePage<UnitsPagePresenter>;
 /// The Price Sources table beside the Units table: its Presenter in the generic page Entity.
 pub type PriceSourcesPage = ModulePage<PriceSourcesTablePresenter>;
 
-/// The Price Sources table as the UI tests read it: its view model.
-#[doc(hidden)]
-pub type SettingsPriceSourcesSnapshot = lib_prices::presenter::PriceSourcesTableViewModel;
-
 /// The Units page as the UI tests read it: its view model.
 #[doc(hidden)]
 pub type SettingsUnitsSnapshot = lib_units::presenter::UnitsPageViewModel;
@@ -63,28 +61,6 @@ impl PageSnapshot for SettingsUnitsSnapshot {
     type Presenter = UnitsPagePresenter;
 
     fn read(page: &UnitsPage, _cx: &App) -> Self {
-        page.view_model()
-    }
-}
-
-/// Whether the Price Sources table, rather than the Units table, has the keyboard, as the UI tests
-/// read it.
-#[doc(hidden)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PriceSourcesFocused(pub bool);
-
-impl PageSnapshot for PriceSourcesFocused {
-    type Presenter = PriceSourcesTablePresenter;
-
-    fn read(page: &PriceSourcesPage, _cx: &App) -> Self {
-        Self(page.page_focused())
-    }
-}
-
-impl PageSnapshot for SettingsPriceSourcesSnapshot {
-    type Presenter = PriceSourcesTablePresenter;
-
-    fn read(page: &PriceSourcesPage, _cx: &App) -> Self {
         page.view_model()
     }
 }
@@ -116,8 +92,8 @@ pub struct UnitsSetup {
     /// The Open Ledger's price fetching, which the price source forms test through; `None` with
     /// no price feed, when they offer no test.
     pub fetching: Option<lib_prices::SharedFetching>,
-    /// The Price Sources table beside the Units table, where the Units page's Router answers its
-    /// hand-offs (fetch, test, add or open a Unit's source); `None` until [`UnitsView`] hosts both.
+    /// The hand-off table beside the Units page, where its Router answers its hand-offs (fetch, add
+    /// a Unit's source); `None` until [`UnitsView`] hosts both.
     pub price_sources: Option<WeakEntity<PriceSourcesPage>>,
 }
 
@@ -142,7 +118,7 @@ impl UnitsSetup {
             None => Rc::new(DevicePricing::new(sources.clone())),
         };
         let presenter =
-            UnitsPagePresenter::new(ports.clone(), pricing.clone(), clock.clone(), config);
+            UnitsPagePresenter::for_settings(ports.clone(), pricing.clone(), clock.clone(), config);
         let setup = Self {
             ports,
             sources,

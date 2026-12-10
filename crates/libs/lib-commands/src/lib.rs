@@ -196,7 +196,7 @@ pub fn module_pages(config: &KeyBindingConfig) -> Vec<(ModulePage, Vec<PageBindi
         ),
         (
             ModulePage::Settings(SettingsPage::Units),
-            PageBinding::all_of(&lib_units::keymap::units_page_keymap(config)),
+            PageBinding::all_of(&lib_units::keymap::desktop_units_page_keymap(config)),
         ),
     ]
 }

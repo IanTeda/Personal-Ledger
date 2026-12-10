@@ -1,11 +1,11 @@
 //! `impl UnitsRouter` and `impl PriceSourcesRouter` for the Desktop: where the Units page's
-//! Presenter, its prices view included, and the Price Sources table's ask to go. A Dialog opens as
+//! Presenter, its prices view included, and the hand-off table's ask to go. A Dialog opens as
 //! an Entity in the Dialog host through the generic [`PageRouter`], built for each `handle` call
 //! (`PageView::with_router`), which queues a Notice for the input's `send` to drain. The Units
-//! page's pricing hand-offs are answered on the Price Sources table beside it, inside the same
-//! input (#1869).
+//! page's pricing hand-offs (Add price source…, fetch) are answered on the hand-off table beside
+//! it, inside the same input (#1869); Open source is a Reveal of Settings › Price Sources (#1859).
 
-use gpui::{AppContext as _, Entity, EventEmitter};
+use gpui::{AppContext as _, Entity};
 use lib_prices::presenter::{
     DeletePriceSourcePresenter, PriceSourceFormPresenter, PriceSourcesTableEvent,
     PriceSourcesTablePresenter,
@@ -14,19 +14,13 @@ use lib_prices::{PriceSourcesDialog, PriceSourcesRouter};
 use lib_units::presenter::{
     SetBaseUnitPresenter, SetPricePresenter, UnitFormPresenter, UnitsPagePresenter,
 };
-use lib_units::{UnitId, UnitsDialog, UnitsRouter};
+use lib_units::{MANUAL_ENTRY, UnitId, UnitsDialog, UnitsRouter};
 
 use super::{PriceSourcesPage, UnitsPage, UnitsSetup, UnitsView};
 use crate::announcer::Announcer;
 use crate::shell::view::module_page::ModulePage;
 use crate::shell::view::page_router::PageRouter;
-
-/// The Units page asked for its Unit's source to show: [`UnitsView`] gives the Price Sources table
-/// focus, which the page's Router has selected the source on.
-#[derive(Debug, Clone, Copy)]
-pub struct SourceOpened;
-
-impl EventEmitter<SourceOpened> for UnitsPage {}
+use crate::view::event::{Reveal, ViewEvent};
 
 impl UnitsRouter for PageRouter<'_, '_, UnitsPagePresenter> {
     /// Builds `dialog`'s Presenter on the shared ports, handed the Dialog keys, and hosts it as a
@@ -50,18 +44,39 @@ impl UnitsRouter for PageRouter<'_, '_, UnitsPagePresenter> {
         self.hand_off(PriceSourcesTableEvent::FetchAll);
     }
 
-    fn test_link(&mut self, unit: UnitId) {
-        self.hand_off(PriceSourcesTableEvent::TestLink(unit));
-    }
+    /// The Desktop's page has no `t`, so nothing asks; a source is tested on its own page.
+    fn test_link(&mut self, _unit: UnitId) {}
 
     fn add_linked_source(&mut self, unit: UnitId) {
         self.hand_off(PriceSourcesTableEvent::AddLinkedSource(unit));
     }
 
-    /// Selects the source on the Price Sources table, then has [`UnitsView`] focus that table.
+    /// Steps Settings to Price Sources with the Unit's source selected, as a Settings page step:
+    /// `Root` shows the page and its Presenter selects the source ([`Reveal::PriceSource`]), so
+    /// Back returns to Units with its row as left. Manual entry's is its own row.
     fn open_source(&mut self, unit: UnitId) {
-        self.hand_off(PriceSourcesTableEvent::ShowSourceOf(unit));
-        self.cx.emit(SourceOpened);
+        let Some(link) = self
+            .setup
+            .ports
+            .borrow()
+            .units()
+            .unit(unit)
+            .map(|unit| unit.link)
+        else {
+            return;
+        };
+        let source = if link.is_manual() {
+            Some(MANUAL_ENTRY)
+        } else {
+            self.setup
+                .sources
+                .catalogue()
+                .linked(&link)
+                .map(|source| source.id)
+        };
+        if let Some(source) = source {
+            self.cx.emit(ViewEvent::Reveal(Reveal::PriceSource(source)));
+        }
     }
 }
 

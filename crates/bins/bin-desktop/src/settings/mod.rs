@@ -116,6 +116,7 @@ pub fn for_reveal(reveal: &Reveal) -> Option<SettingsPage> {
     match reveal {
         Reveal::Account(_) => Some(SettingsPage::Accounts),
         Reveal::Payee(_) => Some(SettingsPage::Payees),
+        Reveal::PriceSource(_) => Some(SettingsPage::PriceSources),
         Reveal::BillEntry(_) | Reveal::BillPlan(_) | Reveal::BillsPeriod(_) => None,
     }
 }
@@ -540,6 +541,10 @@ mod tests {
         assert_eq!(
             for_reveal(&Reveal::Payee(lib_core::PayeeId::new())),
             Some(SettingsPage::Payees)
+        );
+        assert_eq!(
+            for_reveal(&Reveal::PriceSource(lib_core::PriceSourceId::new())),
+            Some(SettingsPage::PriceSources)
         );
         assert_eq!(
             for_reveal(&Reveal::BillPlan(lib_core::BillPlanId::new())),

@@ -1428,7 +1428,6 @@ fn the_accounts_institutions_and_units_tables_are_listed_as_the_reference_gives_
         ("units set-price", "units set-price [unit]", "p"),
         ("units fetch", "units fetch [unit]", "f"),
         ("units fetch-all", "units fetch-all", "\u{2014}"),
-        ("units test", "units test", "t"),
     ] {
         assert_eq!(
             signature(name),
@@ -1440,6 +1439,7 @@ fn the_accounts_institutions_and_units_tables_are_listed_as_the_reference_gives_
         "units",
         "institutions",
         "units test-source",
+        "units test",
         "units next-table",
         "accounts off",
         "accounts on",
@@ -1462,7 +1462,7 @@ fn a_renamed_units_command_runs_and_a_record_argument_runs_as_if_left_out(
     assert!(ui.dialog().is_some_and(|dialog| dialog.contains("Unit")));
     ui.press("escape");
 
-    run(&mut ui, "units test");
+    run(&mut ui, "units fetch");
     assert_eq!(ui.settings_frame().page, "Units");
 }
 

@@ -1,13 +1,12 @@
-//! Draws the Units page's two tables (`docs/ux/desktop-mockups/16-settings/README.md`'s 16g), each
-//! from its own Presenter's view model: a UNITS title with a square **+** over ◆ (the base unit) ·
-//! CODE · NAME · TYPE · PRICE SOURCE and the `◆ base unit` legend ([`page`]), then PRICE SOURCES
-//! with its own **+** over NAME · SOURCE · LAST UPDATED ([`sources`]). [`UnitsView`] stacks them,
-//! with PRICE HISTORY below X-Large, where the docked pane holds it (`history.rs`).
+//! Draws the Units table (`docs/ux/desktop-mockups/16-settings/README.md`'s 16g) from its
+//! Presenter's view model: a UNITS title with a square **+** over ◆ (the base unit) ·
+//! CODE · NAME · TYPE · PRICE SOURCE and the `◆ base unit` legend ([`page`]). [`UnitsView`] puts
+//! PRICE HISTORY below it, below X-Large, where the docked pane holds it (`history.rs`). Settings
+//! › Price Sources' table ([`price_sources_page`]) shares its row and menu.
 //!
 //! Rows carry no buttons: a click selects, a double-click edits and a right-click opens the row's
 //! menu at the pointer. Every click is an event to its table's Presenter, sent through
-//! [`PageClicks`]. The selection is inverted while its table has focus, and only tinted while the
-//! other table has it (#1869).
+//! [`PageClicks`]. The selection is inverted while its page has focus.
 //!
 //! [`UnitsView`]: super::UnitsView
 
@@ -16,8 +15,7 @@ use gpui::{
     SharedString, Window, div, point, prelude::*, px,
 };
 use lib_prices::presenter::{
-    PriceSourcesPageEvent, PriceSourcesPageViewModel, PriceSourcesTableEvent,
-    PriceSourcesTableViewModel, SourceColumns, SourceKind, SourceLine,
+    PriceSourcesPageEvent, PriceSourcesPageViewModel, SourceKind, SourceLine,
 };
 use lib_toast::ToastKind;
 use lib_units::presenter::{
@@ -27,7 +25,7 @@ use lib_units::presenter::{
 
 use crate::price_sources::PriceSourcesPage as SettingsPriceSourcesPage;
 use crate::shell::view::page_clicks::PresenterPage;
-use crate::units::{PriceSourcesPage, UnitsPage};
+use crate::units::UnitsPage;
 use crate::{settings::SettingsPage, shell::view::page_clicks::PageClicks, theme::color};
 
 /// The context menu's width (`width:190px`).
@@ -84,53 +82,6 @@ pub(super) fn page(
                 clicks,
                 UnitsPageEvent::Menu,
                 UnitsPageEvent::CloseMenu,
-                cx,
-            )
-        }))
-        .into_any_element()
-}
-
-/// The Price Sources table under its title, any configuration file whose sources weren't read, and
-/// the row menu where the pointer opened it; the selection inverted while the table has `focused`.
-pub(super) fn sources(
-    view: &PriceSourcesTableViewModel,
-    clicks: &PageClicks<PriceSourcesPage>,
-    menu_at: Point<Pixels>,
-    focused: bool,
-    cx: &App,
-) -> AnyElement {
-    let PriceSourcesTableViewModel {
-        heading,
-        columns,
-        sources,
-        sources_refused,
-        menu,
-        ..
-    } = view;
-    div()
-        .flex()
-        .flex_col()
-        .child(table_title(
-            lib_locale::format::upper(heading),
-            "settings-add-price-source",
-            clicks.send(PriceSourcesTableEvent::New),
-            cx,
-        ))
-        .child(sources_table(columns, sources, clicks, focused, cx))
-        // A configuration file whose sources weren't read, with its path and fix.
-        .children(
-            sources_refused
-                .iter()
-                .enumerate()
-                .map(|(index, line)| refused_file(line, index, cx)),
-        )
-        .children(menu.clone().map(|menu| {
-            row_menu(
-                menu.entries,
-                menu_at,
-                clicks,
-                PriceSourcesTableEvent::Menu,
-                PriceSourcesTableEvent::CloseMenu,
                 cx,
             )
         }))
@@ -547,44 +498,6 @@ fn unit_row(
                     .child(age)
             })),
     )
-}
-
-fn sources_table(
-    columns: &SourceColumns,
-    sources: &[SourceLine],
-    clicks: &PageClicks<PriceSourcesPage>,
-    focused: bool,
-    cx: &App,
-) -> impl IntoElement {
-    let last = sources.len().saturating_sub(1);
-    table_frame("settings-price-sources-table", cx)
-        .child(
-            header_row(cx)
-                .child(header_cell(
-                    Some(PRICE_SOURCE_NAME_WIDTH),
-                    Some(&columns.name),
-                ))
-                .child(header_cell(None, Some(&columns.source)))
-                .child(header_cell(
-                    Some(PRICE_SOURCE_LAST_UPDATED_WIDTH),
-                    Some(&columns.last_updated),
-                )),
-        )
-        .children(sources.iter().enumerate().map(|(index, source)| {
-            source_row(
-                source,
-                None,
-                (index, index == last),
-                RowClicks {
-                    activate: PriceSourcesTableEvent::Activate(source.id),
-                    select: PriceSourcesTableEvent::Select(source.id),
-                    open_menu: PriceSourcesTableEvent::OpenMenu(source.id),
-                },
-                clicks,
-                focused,
-                cx,
-            )
-        }))
 }
 
 /// One Price Sources row: its name, the address it fetches from (a muted — for Manual entry), the

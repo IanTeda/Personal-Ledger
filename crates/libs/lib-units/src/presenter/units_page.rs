@@ -13,7 +13,7 @@ use lib_locale::Label as _;
 use lib_locale::format::{ago, format_time_minutes};
 use lib_toast::{Notice, ToastKind};
 use lib_viper::keymap::{
-    DELETE, EDIT, KeyBindingConfig, KeyBound, Keymap, MOVE_DOWN, MOVE_UP, NEW,
+    Binding, DELETE, EDIT, KeyBindingConfig, KeyBound, Keymap, MOVE_DOWN, MOVE_UP, NEW,
 };
 use lib_viper::presenter::{PagePresenter, Presenter};
 use lib_viper::view::{Hint, count};
@@ -24,7 +24,10 @@ use super::unit_prices::{UnitPricesEvent, UnitPricesPresenter, UnitPricesViewMod
 use super::units_pane::{DetailPane, PaneInput, amount, unit_pane};
 use super::{UnitChange, UnitsOutcome, joined};
 use crate::interactor::ReactivateUnit;
-use crate::keymap::{FETCH_NOW, NEXT_TABLE, OPEN, SET_PRICE, TEST_SOURCE, unit_prices_keymap};
+use crate::keymap::{
+    DESKTOP_UNITS_PAGE_BINDINGS, FETCH_NOW, NEXT_TABLE, OPEN, SET_PRICE, TEST_SOURCE,
+    UNITS_PAGE_BINDINGS, unit_prices_keymap,
+};
 use crate::protocols::{SharedPorts, UnitPricing, UnitsDialog, UnitsRouter};
 use crate::{PricingSource, UnitBackfill, UnitRow, msg, units_by_code};
 
@@ -327,6 +330,8 @@ pub struct UnitsPagePresenter {
     /// What the page shows of pricing, and whether it offers fetching at all.
     pricing: Rc<dyn UnitPricing>,
     clock: Clock,
+    /// The bindings the keymap is built from, which a rebind builds again.
+    bindings: &'static [Binding<UnitsPageEvent>],
     keymap: Keymap<UnitsPageEvent>,
     /// It may name a row that is gone, so it is read through [`Self::selection`].
     selected: Option<UnitsRow>,
@@ -353,8 +358,30 @@ impl UnitsPagePresenter {
         clock: Clock,
         config: &KeyBindingConfig,
     ) -> Self {
-        let (keymap, prices_keymap, prices_keys) = Self::keymaps(config);
+        Self::over(ports, pricing, clock, UNITS_PAGE_BINDINGS, config)
+    }
+
+    /// The Desktop's page: [`Self::new`] without the Price Sources table's `t` and `tab`, since
+    /// Price Sources have a Settings page of their own (#1859).
+    pub fn for_settings(
+        ports: SharedPorts,
+        pricing: Rc<dyn UnitPricing>,
+        clock: Clock,
+        config: &KeyBindingConfig,
+    ) -> Self {
+        Self::over(ports, pricing, clock, DESKTOP_UNITS_PAGE_BINDINGS, config)
+    }
+
+    fn over(
+        ports: SharedPorts,
+        pricing: Rc<dyn UnitPricing>,
+        clock: Clock,
+        bindings: &'static [Binding<UnitsPageEvent>],
+        config: &KeyBindingConfig,
+    ) -> Self {
+        let (keymap, prices_keymap, prices_keys) = Self::keymaps(bindings, config);
         Self {
+            bindings,
             prices_keys,
             ports,
             pricing,
@@ -370,16 +397,17 @@ impl UnitsPagePresenter {
         }
     }
 
-    /// The page's keys, the prices view's, and the page's while the prices view shows, from
-    /// `config`.
+    /// The page's keys from `bindings`, the prices view's, and the page's while the prices view
+    /// shows, from `config`.
     fn keymaps(
+        bindings: &[Binding<UnitsPageEvent>],
         config: &KeyBindingConfig,
     ) -> (
         Keymap<UnitsPageEvent>,
         Keymap<UnitPricesEvent>,
         Keymap<UnitsPageEvent>,
     ) {
-        let keymap = crate::keymap::units_page_keymap(config);
+        let keymap = Keymap::new(bindings, config);
         let prices_keymap = unit_prices_keymap(config);
         let prices_keys = Self::prices_keys(&keymap, &prices_keymap);
         (keymap, prices_keymap, prices_keys)
@@ -712,7 +740,7 @@ impl PagePresenter for UnitsPagePresenter {
 
     /// The page's keys and the prices view's.
     fn rebind(&mut self, keys: &KeyBindingConfig) {
-        (self.keymap, self.prices_keymap, self.prices_keys) = Self::keymaps(keys);
+        (self.keymap, self.prices_keymap, self.prices_keys) = Self::keymaps(self.bindings, keys);
     }
 
     /// A page event while the prices view shows closes the view first, so a palette Command acts
@@ -851,14 +879,14 @@ impl UnitsPagePresenter {
             .is_some_and(|unit| self.pricing.linked(&unit.link).is_none())
     }
 
-    /// Whether Unit `id` is off Manual entry, on a source this device has: the one Open source
-    /// shows.
+    /// Whether Unit `id` is on Manual entry or on a source this device has: the one Open source
+    /// shows. A source this device lacks has Add price source… instead.
     fn on_device_source(&self, id: UnitId) -> bool {
         let ports = self.ports.borrow();
         ports
             .units()
             .unit(id)
-            .is_some_and(|unit| !unit.link.is_manual() && self.pricing.linked(&unit.link).is_some())
+            .is_some_and(|unit| unit.link.is_manual() || self.pricing.linked(&unit.link).is_some())
     }
 
     /// Add price source… for Unit `id`, while its link names a source this device lacks.
@@ -895,11 +923,16 @@ impl UnitsPagePresenter {
         if actions.contains(&MenuAction::FetchNow) {
             hints.push(Hint::new(chord(FETCH_NOW), msg::units_hint_fetch()));
         }
-        hints.push(Hint::new(chord(TEST_SOURCE), msg::units_hint_test_source()));
-        hints.push(Hint::new(
-            chord(NEXT_TABLE),
-            msg::units_hint_price_sources(),
-        ));
+        // The Price Sources table's keys, which the Desktop's page has not.
+        if self.keymap.chord(TEST_SOURCE).is_some() {
+            hints.push(Hint::new(chord(TEST_SOURCE), msg::units_hint_test_source()));
+        }
+        if self.keymap.chord(NEXT_TABLE).is_some() {
+            hints.push(Hint::new(
+                chord(NEXT_TABLE),
+                msg::units_hint_price_sources(),
+            ));
+        }
         hints
     }
 }
@@ -956,6 +989,22 @@ mod tests {
             Self {
                 ports,
                 presenter: UnitsPagePresenter::new(shared, pricing.clone(), clock(), &config),
+                pricing,
+                router: RecordingRouter::default(),
+            }
+        }
+
+        /// The Desktop's page, which has no Price Sources table.
+        fn settings() -> Self {
+            let (ports, shared, pricing) = sourced();
+            Self {
+                ports,
+                presenter: UnitsPagePresenter::for_settings(
+                    shared,
+                    pricing.clone(),
+                    clock(),
+                    &KeyBindingConfig::default(),
+                ),
                 pricing,
                 router: RecordingRouter::default(),
             }
@@ -1582,6 +1631,28 @@ mod tests {
         );
     }
 
+    #[test]
+    fn the_desktops_legend_and_keys_have_no_test_source_or_price_sources_table() {
+        let mut page = Page::settings();
+        page.send(UnitsPageEvent::Select(UnitsRow::Unit(UnitId::SEED_VAS)));
+
+        let actions: Vec<_> = page.view().hints.into_iter().map(|h| h.action).collect();
+        assert!(!actions.contains(&"test source".to_string()), "{actions:?}");
+        assert!(
+            !actions.contains(&"price sources".to_string()),
+            "{actions:?}"
+        );
+        assert_eq!(page.presenter.keymap().event("t"), None);
+        assert_eq!(page.presenter.keymap().event("tab"), None);
+
+        page.presenter.rebind(&KeyBindingConfig::default());
+        assert_eq!(
+            page.presenter.keymap().event("t"),
+            None,
+            "a rebind keeps the page's bindings"
+        );
+    }
+
     fn docked() -> Page {
         let mut page = Page::new();
         page.send(UnitsPageEvent::SetDocked(true));
@@ -2152,8 +2223,8 @@ mod tests {
                 .send(UnitsPageEvent::Select(UnitsRow::Unit(UnitId::SEED_VAS)));
             assert_eq!(
                 on.page.send(UnitsPageEvent::OpenSource(None)),
-                [],
-                "Manual entry adds a source rather than opening one"
+                [RouterCall::OpenSource(UnitId::SEED_VAS)],
+                "Manual entry's source is the Manual entry row"
             );
             btc_on(&on.page, "Broker");
             assert_eq!(

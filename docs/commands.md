@@ -199,17 +199,15 @@ Commands are named by one rule: every Command starts with its group's full plura
 | `:units reactivate [unit]` | `r` | bring back a deactivated Unit | yes |
 | `:units set-base [unit]` | `B` | make a Unit the base Unit | yes |
 | `:units set-price [unit]` | `p` | set a Unit's price by hand | yes |
-| `:units fetch [unit]` | `f` | fetch a Unit's price now, or every Unit on the selected Price Source | yes |
+| `:units fetch [unit]` | `f` | fetch a Unit's price now | yes |
 | `:units fetch-all` | — | fetch every Unit's price now | yes |
-| `:units test` | `t` | test the selected Price Source | yes |
-| — | `tab` | move between the Units and the Price Sources | yes |
 | — | `enter` | open the selected Unit's prices | yes |
 | — | `[` | look a month further back (in a Unit's prices) | yes |
 | — | `]` | come a month forward again (in a Unit's prices) | yes |
 | — | `z` | change the prices chart's grain (in a Unit's prices) | yes |
 | — | `esc` | back to the Units table (from a Unit's prices) | yes |
 
-**Naming rule:** the TUI's singular `unit` becomes `units`; `test-source` becomes `test`, the glossary's verb for a Price Source. `:units`, which both apps list today (the TUI's Units screen, `g u`), is dropped with its `g u`: Units live on Settings › Units, and `:settings units` is their one name. `:units next-table` is dropped to its `tab` key.
+**Naming rule:** the TUI's singular `unit` becomes `units`; `test-source` becomes `test`, the glossary's verb for a Price Source. `:units`, which both apps list today (the TUI's Units screen, `g u`), is dropped with its `g u`: Units live on Settings › Units, and `:settings units` is their one name. The Desktop's Units page has no Price Sources table, so it has no `:units test` and no `tab` between tables: Price Sources are tested and fetched on Settings › Price Sources (`:price-sources test`, `:price-sources fetch`). **TUI:** the TUI keeps its Price Sources table under Units until its redesign ([#805](https://github.com/IanTeda/Personal-Ledger/issues/805)), so there `:units test` (`t`, test the selected Price Source) and `tab` (move between the Units and the Price Sources) still work, and `f` on a Price Source row fetches every Unit on it.
 
 ## Categories
 

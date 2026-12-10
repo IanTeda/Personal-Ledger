@@ -22,6 +22,7 @@ use crate::shell::view::page_clicks::PageClicks;
 use crate::shell::view::statusline::{PageStatus, StatusRight};
 use crate::shell::view::window_size::WindowSize;
 use crate::theme::color;
+use crate::view::event::Reveal;
 
 impl PageView for PriceSourcesPagePresenter {
     type Setup = PriceSourcesSetup;
@@ -50,6 +51,8 @@ impl PageView for PriceSourcesPagePresenter {
             PageCue::Framed(window_size) => Some(PriceSourcesPageEvent::SetDocked(
                 window_size == WindowSize::XLarge,
             )),
+            // The Units page's Open source: its source, selected.
+            PageCue::Reveal(Reveal::PriceSource(id)) => Some(PriceSourcesPageEvent::Select(id)),
             _ => None,
         }
     }

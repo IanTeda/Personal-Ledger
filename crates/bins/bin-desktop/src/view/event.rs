@@ -2,7 +2,7 @@
 //! `cx.emit` and never holds a handle to `Root` (ADR-0032): `Root` subscribes to each View
 //! and handles every event in one place (`shell/router/view_events.rs`).
 
-use lib_core::{AccountId, BillPlanId, PayeeId};
+use lib_core::{AccountId, BillPlanId, PayeeId, PriceSourceId};
 use lib_toast::ToastKind;
 
 use crate::{
@@ -85,6 +85,8 @@ pub enum Reveal {
     Account(AccountId),
     /// A Payee, by id, selected on Settings › Payees.
     Payee(PayeeId),
+    /// A Price Source, by id, selected on Settings › Price Sources: the Units page's Open source.
+    PriceSource(PriceSourceId),
 }
 
 impl Reveal {
@@ -92,7 +94,7 @@ impl Reveal {
     pub fn noun(self) -> Noun {
         match self {
             Self::BillEntry(_) | Self::BillPlan(_) | Self::BillsPeriod(_) => Noun::Bills,
-            Self::Account(_) | Self::Payee(_) => Noun::Settings,
+            Self::Account(_) | Self::Payee(_) | Self::PriceSource(_) => Noun::Settings,
         }
     }
 }

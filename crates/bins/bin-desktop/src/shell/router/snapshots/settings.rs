@@ -31,9 +31,7 @@ use crate::shell::router::Root;
 #[doc(hidden)]
 pub use crate::tags::SettingsTagsSnapshot;
 #[doc(hidden)]
-pub use crate::units::{
-    PriceSourcesFocused, SettingsPriceSourcesSnapshot, SettingsUnitsSnapshot, UnitPricesSnapshot,
-};
+pub use crate::units::{SettingsUnitsSnapshot, UnitPricesSnapshot};
 
 pub use crate::categories::SettingsCategoriesSnapshot;
 

@@ -165,7 +165,7 @@ pub enum UnitsDialog {
 ///
 /// A Unit's pricing actions leave the page here, as Bills hands off Pay (ADR-0077's amendment
 /// "what lib-units sees of pricing"): the Units page asks, and the Client answers over
-/// `lib-prices`, whose Price Sources table it hosts beside it.
+/// `lib-prices`, whose Price Sources the Desktop hosts on their own Settings page.
 pub trait UnitsRouter: Notify {
     /// Builds `dialog`'s Presenter on the shared ports and hosts its View. Returns whether it
     /// opened: a Dialog on a row removed since it was asked for has no Presenter to build.
@@ -179,8 +179,8 @@ pub trait UnitsRouter: Notify {
     /// `p` or Add price source… on a Unit whose link names a source this device lacks: the Add
     /// price source Dialog with that name filled in, the Unit fetched once it is saved.
     fn add_linked_source(&mut self, unit: UnitId);
-    /// `o` or the pane's Open source on a Unit whose source this device has: that source, shown
-    /// where the Client lists the Price Sources.
+    /// `o` or the pane's Open source on a Unit on Manual entry or on a source this device has:
+    /// that source, shown where the Client lists the Price Sources, with it selected.
     fn open_source(&mut self, unit: UnitId);
     /// The pane's Add price source on a Unit on Manual entry: `lib-prices`' Add price source
     /// Dialog, whose save lands on the Price Sources table.

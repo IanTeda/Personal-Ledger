@@ -6,7 +6,7 @@
 
 use super::common;
 use bin_desktop::{
-    Started, WindowSize, persistence::PersistedState,
+    Started, WindowSize, WindowSizeExt, persistence::PersistedState,
     shell::router::SettingsPriceSourcesPageSnapshot,
 };
 use common::{Device, Harness, config_for, new_ledger};
@@ -49,6 +49,10 @@ fn select(ui: &mut Harness<'_>, name: &str) {
         ui.press("j");
     }
     assert_eq!(selected(ui), name);
+}
+
+fn status_message(ui: &mut Harness<'_>) -> Option<String> {
+    ui.read(|shell| shell.status_message())
 }
 
 fn type_word(ui: &mut Harness<'_>, word: &str) {
@@ -466,4 +470,887 @@ fn a_ledger_closing_and_opening_keeps_the_page_its_selection_and_activity(
             .map(|row| row.values.as_str()),
         Some("BTC")
     );
+}
+
+/// The page at Large with keyboard focus on it, no Ledger arrangement.
+fn on_sources(app: &mut TestAppContext) -> Harness<'_> {
+    on_sources_at(app, WindowSize::Large)
+}
+
+fn on_sources_at(app: &mut TestAppContext, size: WindowSize) -> Harness<'_> {
+    let mut ui = Harness::new(app);
+    ui.resize_to(size);
+    to_price_sources(&mut ui);
+    ui
+}
+
+/// Every source's name, in table order.
+fn source_names(ui: &mut Harness<'_>) -> Vec<String> {
+    page(ui).rows.into_iter().map(|row| row.line.name).collect()
+}
+
+// Ported from the Units page's tests (#1859): the Price Source Dialogs' Views, which the Units
+// page's table used to open, drawn by the same Presenters from this page.
+
+#[gpui::test]
+fn a_custom_price_source_is_added_by_typing_tab_and_left_right(app: &mut TestAppContext) {
+    let mut ui = on_sources(app);
+    ui.press("n");
+    type_word(&mut ui, "broker");
+    ui.press("tab");
+    assert_eq!(ui.dialog_value("field").as_deref(), Some("Updates"));
+    ui.press("left");
+    assert_eq!(ui.dialog_value("updates").as_deref(), Some("Hourly"));
+    ui.press("tab");
+    type_word(&mut ui, "https://b.example");
+    ui.press("tab");
+    type_word(&mut ui, "/p");
+    ui.press("tab");
+    type_word(&mut ui, "/v");
+    ui.press("tab");
+    assert_eq!(ui.dialog_value("field").as_deref(), Some("Headers"));
+    ui.press("tab right");
+    assert_eq!(ui.dialog_value("auth").as_deref(), Some("API key"));
+    ui.press("tab");
+    type_word(&mut ui, "key");
+    ui.press("tab");
+    type_word(&mut ui, "secret");
+    assert_eq!(
+        ui.dialog_value("api_key").as_deref(),
+        Some("\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}"),
+        "drawn masked"
+    );
+    ui.press("enter");
+
+    assert_eq!(ui.dialog(), None);
+    let names = source_names(&mut ui);
+    assert!(names.contains(&"broker".to_string()));
+}
+
+/// The X-Large pane's PRICE SOURCE facts for the selected row, as `(label, value)`.
+#[expect(
+    clippy::expect_used,
+    reason = "test helper: a pane missing at X-Large should fail the test loudly"
+)]
+fn source_facts(ui: &mut Harness<'_>) -> Vec<(String, String)> {
+    pane_source_facts(ui)
+        .expect("a PRICE SOURCE group in the docked pane")
+        .into_iter()
+        .map(|fact| (fact.label, fact.value))
+        .collect()
+}
+
+/// The facts of the PRICE SOURCE group in the docked pane, if it draws one.
+fn pane_source_facts(ui: &mut Harness<'_>) -> Option<Vec<lib_units::presenter::Fact>> {
+    use lib_units::presenter::PaneGroup;
+    page(ui)
+        .pane?
+        .groups
+        .into_iter()
+        .find_map(|group| match group {
+            PaneGroup::Source(source) => Some(source.facts),
+            _ => None,
+        })
+}
+
+fn api_key_fact(ui: &mut Harness<'_>) -> Option<String> {
+    source_facts(ui)
+        .into_iter()
+        .find_map(|(label, value)| (label == "API key").then_some(value))
+}
+
+/// Adds a Custom source named `name` taking an API key in a parameter, its key `key`, and selects
+/// it.
+fn add_keyed_source(ui: &mut Harness<'_>, name: &str, key: &str) {
+    ui.press("n");
+    type_word(ui, name);
+    ui.press("tab tab");
+    type_word(ui, "https://b.example");
+    ui.press("tab");
+    type_word(ui, "/p");
+    ui.press("tab");
+    type_word(ui, "/v");
+    ui.press("tab tab right tab");
+    type_word(ui, "apikey");
+    ui.press("tab");
+    type_word(ui, key);
+    ui.press("enter");
+    assert_eq!(ui.dialog(), None);
+    ui.press("G");
+    for _ in 0..5 {
+        if selected(ui) == name {
+            break;
+        }
+        ui.press("k");
+    }
+    assert_eq!(selected(ui), name);
+}
+
+#[gpui::test]
+fn a_saved_key_shows_only_as_the_placeholder_and_remove_key_clears_it_on_save(
+    app: &mut TestAppContext,
+) {
+    let mut ui = on_sources_at(app, WindowSize::XLarge);
+    add_keyed_source(&mut ui, "broker", "s3cret");
+    assert_eq!(api_key_fact(&mut ui).as_deref(), Some("Saved"));
+    assert!(
+        ui.conf()
+            .contains("[Price-Source-broker]\nname = \"broker\"\n"),
+        "the source lands in this device's file: {}",
+        ui.conf()
+    );
+    assert!(
+        ui.conf().contains("api_key = \"s3cret\"\n"),
+        "{}",
+        ui.conf()
+    );
+
+    ui.press("e");
+    assert_eq!(ui.dialog(), Some("EditPriceSource"));
+    assert_eq!(
+        ui.dialog_value("api_key").as_deref(),
+        Some(""),
+        "never shown"
+    );
+    assert_eq!(
+        ui.dialog_value("api_key_placeholder").as_deref(),
+        Some("Key saved · leave blank to keep it")
+    );
+    assert_eq!(ui.dialog_value("remove_key").as_deref(), Some("Remove key"));
+    // From Updates, Name being read-only, past the key box and its eye.
+    ui.press("tab tab tab tab tab tab tab tab tab");
+    assert_eq!(ui.dialog_value("field").as_deref(), Some("RemoveKey"));
+    ui.press("enter");
+    assert_eq!(
+        ui.dialog(),
+        Some("EditPriceSource"),
+        "Remove key waits for Save"
+    );
+    assert_eq!(ui.dialog_value("remove_key").as_deref(), Some(""));
+    assert_eq!(ui.dialog_value("api_key_placeholder").as_deref(), Some(""));
+    assert_eq!(ui.dialog_value("field").as_deref(), Some("ApiKey"));
+    ui.press("enter");
+
+    assert_eq!(ui.dialog(), None);
+    assert_eq!(api_key_fact(&mut ui).as_deref(), Some("Not set"));
+    assert!(ui.conf().contains("[Price-Source-broker]"), "{}", ui.conf());
+    assert!(!ui.conf().contains("api_key"), "{}", ui.conf());
+}
+
+#[gpui::test]
+fn blank_keeps_a_saved_key_and_typed_text_replaces_it_masked(app: &mut TestAppContext) {
+    let mut ui = on_sources_at(app, WindowSize::XLarge);
+    add_keyed_source(&mut ui, "broker", "s3cret");
+
+    ui.press("e enter");
+    assert_eq!(ui.dialog(), None);
+    assert_eq!(
+        api_key_fact(&mut ui).as_deref(),
+        Some("Saved"),
+        "blank keeps it"
+    );
+
+    ui.press("e tab tab tab tab tab tab tab");
+    assert_eq!(ui.dialog_value("field").as_deref(), Some("ApiKey"));
+    type_word(&mut ui, "n3w");
+    assert_eq!(
+        ui.dialog_value("api_key").as_deref(),
+        Some("\u{2022}\u{2022}\u{2022}")
+    );
+    ui.press("enter");
+    assert_eq!(ui.dialog(), None);
+    assert_eq!(api_key_fact(&mut ui).as_deref(), Some("Saved"));
+    assert!(ui.conf().contains("api_key = \"n3w\"\n"), "{}", ui.conf());
+    assert!(!ui.conf().contains("s3cret"), "replaced, not added");
+}
+
+#[gpui::test]
+fn coingeckos_edit_dialog_takes_its_optional_demo_key(app: &mut TestAppContext) {
+    let mut ui = on_sources_at(app, WindowSize::XLarge);
+    for _ in 0..5 {
+        if selected(&mut ui) == "CoinGecko" {
+            break;
+        }
+        ui.press("j");
+    }
+    assert_eq!(selected(&mut ui), "CoinGecko");
+    assert_eq!(api_key_fact(&mut ui).as_deref(), Some("Not set"));
+
+    ui.press("e");
+    assert_eq!(ui.dialog(), Some("EditBuiltInPriceSource"));
+    assert_eq!(
+        ui.dialog_value("key_note").as_deref(),
+        Some("Optional. Without a key CoinGecko is asked keyless, at a lower call limit.")
+    );
+    assert_eq!(
+        ui.dialog_value("key_help").as_deref(),
+        Some(
+            "To get a free Demo key, sign up at CoinGecko, open the Developer Dashboard, choose + \
+             Add New Key and paste the key here. Open CoinGecko's Developer Dashboard \
+             <https://www.coingecko.com/en/developers/dashboard>"
+        )
+    );
+    ui.press("tab tab");
+    assert_eq!(ui.dialog_value("field").as_deref(), Some("ApiKey"));
+    type_word(&mut ui, "CG-demo");
+    ui.press("enter");
+
+    assert_eq!(ui.dialog(), None);
+    assert_eq!(api_key_fact(&mut ui).as_deref(), Some("Saved"));
+    assert!(
+        ui.conf()
+            .contains("[Price-Source-coingecko]\nname = \"CoinGecko\"\nupdates = every_15_minutes\napi_key = \"CG-demo\"\n"),
+        "a built-in's first key gives it a section on its defaults: {}",
+        ui.conf()
+    );
+}
+
+/// The file above the user's that sets CoinGecko and a Custom source, Site, as an administrator's
+/// system file would.
+const ABOVE: &str = "[Price-Source-coingecko]\nname = \"Coins\"\nupdates = daily\napi_key = \"CG-site\"\n\n\
+                     [Price-Source-site]\nname = \"Site\"\nupdates = daily\n\
+                     address = \"https://site.example\"\nrequest = \"/{symbol}\"\nprice_path = \"/p\"\n";
+
+#[gpui::test]
+fn a_source_a_file_above_the_users_sets_says_so_and_refuses_edit_and_delete(
+    app: &mut TestAppContext,
+) {
+    let mut ui = Harness::on_device(
+        app,
+        Device {
+            above: ABOVE,
+            ..Device::default()
+        },
+    );
+    ui.resize_to(WindowSize::XLarge);
+    to_price_sources(&mut ui);
+    for _ in 0..5 {
+        if selected(&mut ui) == "Coins" {
+            break;
+        }
+        ui.press("j");
+    }
+    assert_eq!(selected(&mut ui), "Coins", "the file above names it");
+    assert_eq!(api_key_fact(&mut ui).as_deref(), Some("Saved"));
+    let line = page(&mut ui)
+        .rows
+        .into_iter()
+        .map(|row| row.line)
+        .find(|source| source.name == "Coins")
+        .expect("Coins is listed");
+    let set_by = line.overridden.expect("it says which file sets it");
+    assert!(
+        set_by.starts_with("set by ") && set_by.ends_with("etc/personal-ledger.conf"),
+        "{set_by}"
+    );
+    let above = format!(
+        "{} sets this price source, so it isn't changed here.",
+        set_by.trim_start_matches("set by ")
+    );
+
+    ui.press("e");
+    assert_eq!(ui.dialog(), Some("EditBuiltInPriceSource"));
+    assert_eq!(ui.dialog_value("api_key_enabled").as_deref(), Some("false"));
+    assert_eq!(ui.dialog_value("remove_key").as_deref(), Some(""));
+    assert_eq!(ui.dialog_value("key_note"), Some(above.clone()));
+    ui.press("enter");
+    assert_eq!(
+        ui.dialog(),
+        Some("EditBuiltInPriceSource"),
+        "Save is refused, naming the file"
+    );
+    assert_eq!(ui.dialog_value("refusal"), Some(above));
+    ui.press("escape");
+
+    ui.press("G");
+    for _ in 0..5 {
+        if selected(&mut ui) == "Site" {
+            break;
+        }
+        ui.press("k");
+    }
+    assert_eq!(selected(&mut ui), "Site");
+    ui.press("d");
+    assert_eq!(ui.dialog(), Some("DeletePriceSource"));
+    type_word(&mut ui, "Site");
+    ui.press("enter");
+    assert_eq!(ui.dialog(), Some("DeletePriceSource"), "Delete is refused");
+    let refusal = ui.dialog_value("refusal").unwrap_or_default();
+    assert!(
+        refusal.ends_with(
+            "etc/personal-ledger.conf sets this price source, so it isn't changed here."
+        ),
+        "{refusal}"
+    );
+    ui.press("escape");
+    assert_eq!(ui.conf(), "", "the user's file is never written");
+}
+
+#[gpui::test]
+fn a_custom_source_is_deleted_once_its_name_is_typed_back(app: &mut TestAppContext) {
+    let mut ui = on_sources(app);
+    ui.press("n");
+    type_word(&mut ui, "broker");
+    ui.press("tab tab");
+    type_word(&mut ui, "h");
+    ui.press("tab");
+    type_word(&mut ui, "r");
+    ui.press("tab");
+    type_word(&mut ui, "p");
+    ui.press("enter");
+    assert_eq!(ui.dialog(), None);
+    ui.press("G");
+    for _ in 0..5 {
+        if selected(&mut ui) == "broker" {
+            break;
+        }
+        ui.press("k");
+    }
+    assert_eq!(selected(&mut ui), "broker");
+
+    ui.press("d");
+    assert_eq!(ui.dialog(), Some("DeletePriceSource"));
+    ui.press("enter");
+    assert_eq!(ui.dialog(), Some("DeletePriceSource"), "not yet typed back");
+    type_word(&mut ui, "broker");
+    ui.press("enter");
+    assert_eq!(ui.dialog(), None);
+    assert_ne!(selected(&mut ui), "broker");
+    assert!(
+        !ui.conf().contains("[Price-Source-broker]"),
+        "its section leaves this device's file: {}",
+        ui.conf()
+    );
+}
+
+#[gpui::test]
+fn test_tests_an_unsaved_custom_source_and_opens_its_response_on_no_price(
+    app: &mut TestAppContext,
+) {
+    let (ledger, ledger_responses) = FakeTransport::channel();
+    let (transport, responses) = FakeTransport::channel();
+    let mut ui = on_ledger(
+        app,
+        (ledger, ledger_responses),
+        (transport.clone(), responses),
+    );
+    ui.resize_to(WindowSize::Large);
+    to_price_sources(&mut ui);
+    ui.press("n");
+    type_word(&mut ui, "broker");
+    ui.press("tab tab");
+    type_word(&mut ui, "https://b.example");
+    ui.press("tab");
+    type_word(&mut ui, "/q");
+    ui.press("tab");
+    type_word(&mut ui, "/last");
+    assert_eq!(
+        ui.dialog_value("test_help").as_deref(),
+        Some("Type a symbol to test.")
+    );
+    assert_eq!(ui.dialog_value("test_enabled").as_deref(), Some("false"));
+    assert_eq!(
+        ui.dialog_value("test_note").as_deref(),
+        Some("A test writes nothing.")
+    );
+
+    // Past Headers, Authentication and the History section.
+    ui.press("tab tab tab tab tab tab tab tab");
+    assert_eq!(ui.dialog_value("field").as_deref(), Some("Symbol"));
+    type_word(&mut ui, "abc");
+    assert_eq!(
+        ui.dialog_value("test_help").as_deref(),
+        Some("Quoted in AUD, the base unit.")
+    );
+    ui.press("tab enter");
+    assert_eq!(transport.urls(), ["https://b.example/q"]);
+    assert_eq!(ui.dialog_value("test").as_deref(), Some("Testing\u{2026}"));
+
+    transport.answer_last(200, r#"{"price":12.5}"#);
+    ui.advance_clock(bin_desktop::shell::router::PRICE_RESPONSE_POLL);
+
+    assert_eq!(ui.dialog(), Some("AddPriceSource"), "the form stays open");
+    assert_eq!(ui.dialog_value("test_heading").as_deref(), Some("No price"));
+    assert_eq!(
+        ui.dialog_value("response").as_deref(),
+        Some("Response \u{b7} HTTP 200")
+    );
+    assert_eq!(ui.dialog_value("response_open").as_deref(), Some("true"));
+    ui.press("tab tab");
+    assert_eq!(ui.dialog_value("field").as_deref(), Some("Response"));
+    ui.press("enter");
+    assert_eq!(ui.dialog_value("response_open").as_deref(), Some("false"));
+    let names = source_names(&mut ui);
+    assert!(
+        !names.contains(&"broker".to_string()),
+        "a test saves nothing"
+    );
+}
+
+#[gpui::test]
+fn a_built_ins_edit_dialog_tests_its_symbol_field(app: &mut TestAppContext) {
+    let (ledger, ledger_responses) = FakeTransport::channel();
+    let (transport, responses) = FakeTransport::channel();
+    let mut ui = on_ledger(
+        app,
+        (ledger, ledger_responses),
+        (transport.clone(), responses),
+    );
+    ui.resize_to(WindowSize::Large);
+    to_price_sources(&mut ui);
+    ui.press("j e");
+    assert_eq!(ui.dialog(), Some("EditBuiltInPriceSource"));
+    assert_eq!(ui.dialog_value("test").as_deref(), Some("Test"));
+    assert_eq!(
+        ui.dialog_value("symbol").as_deref(),
+        Some("USD"),
+        "Frankfurter's popular symbol, not a Unit it values"
+    );
+    assert_eq!(
+        ui.dialog_value("test_help").as_deref(),
+        Some("Quoted in AUD, the base unit.")
+    );
+
+    // Past Updates and the Symbol to Test.
+    ui.press("tab tab tab");
+    assert_eq!(ui.dialog_value("field").as_deref(), Some("Test"));
+    ui.press("enter");
+    assert_eq!(
+        transport.urls(),
+        ["https://api.frankfurter.dev/v2/rate/USD/AUD"]
+    );
+    transport.answer_last(429, "");
+    ui.advance_clock(bin_desktop::shell::router::PRICE_RESPONSE_POLL);
+
+    assert_eq!(
+        ui.dialog_value("test_heading").as_deref(),
+        Some("Rate limited")
+    );
+    assert_eq!(
+        ui.dialog_value("test_detail").as_deref(),
+        Some("Frankfurter asked to be called less often")
+    );
+    assert_eq!(
+        ui.dialog_value("response").as_deref(),
+        Some(""),
+        "a built-in shows none"
+    );
+    ui.press("escape");
+    assert!(
+        !page(&mut ui)
+            .rows
+            .iter()
+            .find(|row| row.line.name == "Frankfurter")
+            .is_some_and(|row| row.line.last_updated.contains("Rate limited")),
+        "a test holds no failure"
+    );
+}
+
+#[gpui::test]
+fn a_custom_sources_history_request_is_typed_and_tested_after_its_price(app: &mut TestAppContext) {
+    let (ledger, ledger_responses) = FakeTransport::channel();
+    let (transport, responses) = FakeTransport::channel();
+    let mut ui = on_ledger(
+        app,
+        (ledger, ledger_responses),
+        (transport.clone(), responses),
+    );
+    ui.resize_to(WindowSize::Large);
+    to_price_sources(&mut ui);
+    ui.press("n");
+    type_word(&mut ui, "broker");
+    ui.press("tab tab");
+    type_word(&mut ui, "https://b.example");
+    ui.press("tab");
+    type_word(&mut ui, "/q");
+    ui.press("tab");
+    type_word(&mut ui, "/last");
+    ui.press("tab tab tab");
+    assert_eq!(ui.dialog_value("field").as_deref(), Some("HistoryRequest"));
+    type_word(&mut ui, "/h?f={from}");
+    assert_eq!(
+        ui.dialog_value("test_help").as_deref(),
+        Some("Fill in Date path to test.")
+    );
+    assert!(ui.is_drawn("price-source-history"));
+    ui.press("tab right");
+    assert_eq!(
+        ui.dialog_value("series_shape").as_deref(),
+        Some("Keyed by date")
+    );
+    ui.press("left tab");
+    type_word(&mut ui, "/data");
+    ui.press("tab");
+    type_word(&mut ui, "/d");
+    ui.press("tab");
+    type_word(&mut ui, "/c");
+    ui.press("tab");
+    type_word(&mut ui, "abc");
+    ui.press("tab enter");
+    transport.answer_last(200, r#"{"last":12.5}"#);
+    ui.advance_clock(bin_desktop::shell::router::PRICE_RESPONSE_POLL);
+
+    assert_eq!(
+        transport.urls().last().map(String::as_str),
+        Some("https://b.example/h?f=2026-06-02"),
+        "the last 14 days, once the price passed"
+    );
+    assert_eq!(ui.dialog_value("test").as_deref(), Some("Testing\u{2026}"));
+    transport.answer_last(
+        200,
+        r#"{"data":[{"d":1780876800,"c":1.2},{"d":"2026-06-09T10:00:00Z","c":"1.2345"}]}"#,
+    );
+    ui.advance_clock(bin_desktop::shell::router::PRICE_RESPONSE_POLL);
+
+    assert_eq!(
+        ui.dialog_value("test_heading").as_deref(),
+        Some("Price found \u{b7} 0 ms")
+    );
+    assert_eq!(
+        ui.dialog_value("test_history").as_deref(),
+        Some("History \u{b7} 2 points \u{b7} newest Jun 9, 2026 \u{b7} 1.23 AUD")
+    );
+    assert_eq!(
+        ui.dialog_value("history_response").as_deref(),
+        Some("History response \u{b7} HTTP 200")
+    );
+    assert!(ui.is_drawn("price-source-test-history"));
+    assert_eq!(ui.dialog_value("response_open").as_deref(), Some("false"));
+
+    // The test left focus on Symbol; back one is the Close path, where Enter saves.
+    ui.press("shift-tab");
+    assert_eq!(
+        ui.dialog_value("field").as_deref(),
+        Some("HistoryPricePath")
+    );
+    ui.press("enter");
+    assert_eq!(ui.dialog(), None, "saved");
+    let names = source_names(&mut ui);
+    assert!(names.contains(&"broker".to_string()));
+}
+
+#[gpui::test]
+fn an_empty_history_opens_the_test_response_by_itself(app: &mut TestAppContext) {
+    let (ledger, ledger_responses) = FakeTransport::channel();
+    let (transport, responses) = FakeTransport::channel();
+    let mut ui = on_ledger(
+        app,
+        (ledger, ledger_responses),
+        (transport.clone(), responses),
+    );
+    ui.resize_to(WindowSize::Large);
+    to_price_sources(&mut ui);
+    ui.press("n");
+    type_word(&mut ui, "broker");
+    ui.press("tab tab");
+    type_word(&mut ui, "https://b.example");
+    ui.press("tab");
+    type_word(&mut ui, "/q");
+    ui.press("tab");
+    type_word(&mut ui, "/last");
+    ui.press("tab tab tab");
+    type_word(&mut ui, "/h");
+    ui.press("tab right tab tab tab");
+    type_word(&mut ui, "/c");
+    ui.press("tab");
+    type_word(&mut ui, "abc");
+    ui.press("tab enter");
+    transport.answer_last(200, r#"{"last":12.5}"#);
+    ui.advance_clock(bin_desktop::shell::router::PRICE_RESPONSE_POLL);
+    transport.answer_last(200, "{}");
+    ui.advance_clock(bin_desktop::shell::router::PRICE_RESPONSE_POLL);
+
+    assert_eq!(
+        ui.dialog_value("test_history").as_deref(),
+        Some("History \u{b7} No price \u{b7} broker gave no price for abc in AUD")
+    );
+    assert_eq!(ui.dialog_value("response_open").as_deref(), Some("true"));
+    assert!(ui.is_drawn("price-source-history-response-body"));
+}
+
+/// CoinGecko's Edit price source Dialog, its Demo key box focused.
+fn on_coingeckos_key(app: &mut TestAppContext) -> Harness<'_> {
+    let mut ui = on_sources_at(app, WindowSize::XLarge);
+    for _ in 0..5 {
+        if selected(&mut ui) == "CoinGecko" {
+            break;
+        }
+        ui.press("j");
+    }
+    ui.press("e tab tab");
+    assert_eq!(ui.dialog(), Some("EditBuiltInPriceSource"));
+    assert_eq!(ui.dialog_value("field").as_deref(), Some("ApiKey"));
+    ui
+}
+
+fn seed_clipboard(ui: &mut Harness<'_>, text: &str) {
+    ui.cx
+        .write_to_clipboard(gpui::ClipboardItem::new_string(text.to_string()));
+}
+
+fn clipboard(ui: &mut Harness<'_>) -> Option<String> {
+    ui.cx.read_from_clipboard().and_then(|item| item.text())
+}
+
+fn dots(count: usize) -> String {
+    "\u{2022}".repeat(count)
+}
+
+#[gpui::test]
+fn each_paste_chord_pastes_the_clipboard_into_the_hidden_key_box(app: &mut TestAppContext) {
+    let mut ui = on_coingeckos_key(app);
+    seed_clipboard(&mut ui, "CG");
+    for (chord, count) in [
+        ("ctrl-v", 2),
+        ("ctrl-shift-v", 4),
+        ("shift-insert", 6),
+        ("super-v", 8),
+    ] {
+        ui.press(chord);
+        assert_eq!(
+            ui.dialog_value("api_key").as_deref(),
+            Some(dots(count).as_str()),
+            "{chord} pastes, drawn as dots"
+        );
+    }
+    ui.press("enter");
+    assert_eq!(ui.dialog(), None);
+    assert_eq!(api_key_fact(&mut ui).as_deref(), Some("Saved"));
+}
+
+#[gpui::test]
+fn a_pasted_trailing_newline_is_dropped_and_does_not_save_the_dialog(app: &mut TestAppContext) {
+    let mut ui = on_coingeckos_key(app);
+    seed_clipboard(&mut ui, " CG-demo\n");
+    ui.press("ctrl-v");
+
+    assert_eq!(ui.dialog(), Some("EditBuiltInPriceSource"), "still open");
+    assert_eq!(
+        ui.dialog_value("api_key").as_deref(),
+        Some(dots(7).as_str())
+    );
+}
+
+#[gpui::test]
+fn a_copy_of_the_hidden_key_leaves_the_clipboard_and_says_why(app: &mut TestAppContext) {
+    let mut ui = on_coingeckos_key(app);
+    type_word(&mut ui, "secret");
+    seed_clipboard(&mut ui, "before");
+
+    ui.press("ctrl-a");
+    assert_eq!(
+        ui.dialog_value("api_key_selection").as_deref(),
+        Some("0..6")
+    );
+    ui.press("ctrl-c");
+    assert_eq!(clipboard(&mut ui).as_deref(), Some("before"));
+    assert_eq!(
+        status_message(&mut ui).as_deref(),
+        Some("The API key is hidden: show it to copy or cut.")
+    );
+    ui.press("ctrl-x");
+    assert_eq!(clipboard(&mut ui).as_deref(), Some("before"));
+    assert_eq!(
+        ui.dialog_value("api_key").as_deref(),
+        Some(dots(6).as_str()),
+        "a refused cut keeps the key"
+    );
+}
+
+#[gpui::test]
+fn left_right_and_shift_left_move_the_caret_and_select_among_the_dots(app: &mut TestAppContext) {
+    let mut ui = on_coingeckos_key(app);
+    type_word(&mut ui, "abc");
+    assert_eq!(ui.dialog_value("api_key_caret").as_deref(), Some("3"));
+
+    ui.press("left left");
+    assert_eq!(ui.dialog_value("api_key_caret").as_deref(), Some("1"));
+    ui.press("right");
+    assert_eq!(ui.dialog_value("api_key_caret").as_deref(), Some("2"));
+    ui.press("shift-left");
+    assert_eq!(
+        ui.dialog_value("api_key_selection").as_deref(),
+        Some("1..2")
+    );
+    ui.press("home");
+    assert_eq!(ui.dialog_value("api_key_caret").as_deref(), Some("0"));
+    assert_eq!(ui.dialog_value("api_key_selection").as_deref(), Some(""));
+    ui.press("delete");
+    assert_eq!(
+        ui.dialog_value("api_key").as_deref(),
+        Some(dots(2).as_str())
+    );
+    assert_eq!(ui.dialog(), Some("EditBuiltInPriceSource"));
+}
+
+#[gpui::test]
+fn ctrl_v_with_no_text_field_focused_does_what_it_did(app: &mut TestAppContext) {
+    let mut ui = on_coingeckos_key(app);
+    seed_clipboard(&mut ui, "pasted");
+    ui.press("shift-tab");
+    assert_eq!(ui.dialog_value("field").as_deref(), Some("Updates"));
+
+    ui.press("ctrl-v ctrl-a ctrl-c left");
+    assert_eq!(ui.dialog_value("name").as_deref(), Some("CoinGecko"));
+    assert_eq!(clipboard(&mut ui).as_deref(), Some("pasted"));
+    assert_eq!(ui.dialog_value("field").as_deref(), Some("Updates"));
+    assert_eq!(ui.dialog(), Some("EditBuiltInPriceSource"));
+}
+
+#[gpui::test]
+fn space_on_the_eye_shows_the_typed_key_to_copy_and_tab_away_hides_it(app: &mut TestAppContext) {
+    let mut ui = on_coingeckos_key(app);
+    type_word(&mut ui, "secret");
+    ui.press("tab");
+    assert_eq!(ui.dialog_value("field").as_deref(), Some("ShowKey"));
+    assert_eq!(
+        ui.status().map(|status| status.hints[0].clone()),
+        Some(("space".to_string(), "show key".to_string()))
+    );
+    assert_eq!(ui.dialog_value("show_key").as_deref(), Some("Show API key"));
+
+    ui.press("space");
+    assert_eq!(ui.dialog_value("api_key_shown").as_deref(), Some("true"));
+    assert_eq!(ui.dialog_value("api_key").as_deref(), Some("secret"));
+    assert_eq!(ui.dialog_value("show_key").as_deref(), Some("Hide API key"));
+    assert_eq!(
+        ui.dialog(),
+        Some("EditBuiltInPriceSource"),
+        "space saves nothing"
+    );
+
+    seed_clipboard(&mut ui, "before");
+    ui.press("shift-tab ctrl-a ctrl-c");
+    assert_eq!(ui.dialog_value("field").as_deref(), Some("ApiKey"));
+    assert_eq!(ui.dialog_value("api_key_shown").as_deref(), Some("true"));
+    assert_eq!(clipboard(&mut ui).as_deref(), Some("secret"));
+
+    ui.press("tab tab");
+    assert_ne!(ui.dialog_value("field").as_deref(), Some("ShowKey"));
+    assert_eq!(ui.dialog_value("api_key_shown").as_deref(), Some("false"));
+    assert_eq!(
+        ui.dialog_value("api_key").as_deref(),
+        Some(dots(6).as_str())
+    );
+}
+
+#[gpui::test]
+fn a_pasted_name_turns_delete_price_source_on_capitals_included(app: &mut TestAppContext) {
+    let mut ui = on_sources(app);
+    ui.press("n");
+    type_word(&mut ui, "Broker");
+    ui.press("tab tab");
+    type_word(&mut ui, "h");
+    ui.press("tab");
+    type_word(&mut ui, "r");
+    ui.press("tab");
+    type_word(&mut ui, "p");
+    ui.press("enter");
+    ui.press("G");
+    for _ in 0..5 {
+        if selected(&mut ui) == "Broker" {
+            break;
+        }
+        ui.press("k");
+    }
+    ui.press("d");
+    assert_eq!(ui.dialog(), Some("DeletePriceSource"));
+
+    seed_clipboard(&mut ui, "broker");
+    ui.press("ctrl-v");
+    assert_eq!(ui.dialog_value("confirm").as_deref(), Some("broker"));
+    assert_eq!(ui.dialog_value("can_confirm").as_deref(), Some("false"));
+    ui.press("ctrl-a");
+    seed_clipboard(&mut ui, "Broker\n");
+    ui.press("ctrl-v");
+    assert_eq!(ui.dialog_value("can_confirm").as_deref(), Some("true"));
+    ui.press("enter");
+    assert_eq!(ui.dialog(), None);
+    assert_ne!(selected(&mut ui), "Broker");
+}
+
+#[gpui::test]
+fn a_paste_into_a_custom_sources_address_draws_with_the_caret_after_it(app: &mut TestAppContext) {
+    let mut ui = on_sources(app);
+    ui.press("n tab tab");
+    assert_eq!(ui.dialog_value("field").as_deref(), Some("Address"));
+    seed_clipboard(&mut ui, "https://example.com\n");
+    ui.press("ctrl-v");
+    assert_eq!(
+        ui.dialog_value("address").as_deref(),
+        Some("https://example.com")
+    );
+    assert!(ui.is_drawn("price-source-address-text"));
+}
+
+#[gpui::test]
+fn a_scheduled_round_that_fails_shows_its_reason_in_last_updated_and_flags_the_row(
+    app: &mut TestAppContext,
+) {
+    let (ledger, ledger_responses) = FakeTransport::channel();
+    let (device, device_responses) = FakeTransport::channel();
+    Harness::install_feeds(
+        app,
+        vec![
+            (ledger.clone(), ledger_responses),
+            (device, device_responses),
+        ],
+    );
+    let mut ui = Harness::arrange(app, |fakes| {
+        fakes.units.units.units.push(lib_units::UnitRow::new(
+            "EUR".into(),
+            "Euro".into(),
+            lib_core::UnitKind::Currency,
+            lib_units::Precision::of_kind(lib_core::UnitKind::Currency),
+            lib_units::PriceLink {
+                source: "frankfurter".into(),
+                symbol: "EUR".into(),
+                quote: lib_core::UnitId::SEED_AUD,
+            },
+        ));
+    });
+    ui.resize_to(WindowSize::Large);
+    to_price_sources(&mut ui);
+
+    let (request, _) = ledger.requests()[0].clone();
+    ledger.answer(
+        request,
+        lib_prices::TransportOutcome::Failed(lib_prices::TransportError::Offline),
+    );
+    ui.advance_clock(bin_desktop::shell::router::PRICE_RESPONSE_POLL);
+
+    assert!(
+        visible_toasts(&mut ui).is_empty(),
+        "a scheduled failure raises no Toast"
+    );
+    let rows = page(&mut ui).rows;
+    let (index, frankfurter) = rows
+        .iter()
+        .enumerate()
+        .find(|(_, row)| row.line.name == "Frankfurter")
+        .map(|(index, row)| (index, row.line.clone()))
+        .expect("Frankfurter is listed");
+    assert_eq!(frankfurter.last_updated, "Offline");
+    assert!(frankfurter.failed);
+    assert!(ui.is_drawn(&format!("price-source-failed-{index}")));
+}
+
+/// The table fills the page from Medium's floor to X-Large, as the Units table does.
+#[gpui::test]
+fn the_table_fills_the_page_from_the_medium_floor_to_x_large(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    ui.resize_to(WindowSize::Medium);
+    to_price_sources(&mut ui);
+    const MIN_WIDTH: gpui::Pixels = gpui::px(610.0);
+    for size in [
+        gpui::size(gpui::px(720.0), gpui::px(800.0)),
+        WindowSize::Large.reference_frame(),
+        WindowSize::XLarge.reference_frame(),
+    ] {
+        ui.resize(size);
+        let page = ui.bounds("settings-page").size.width;
+        let width = ui.bounds("settings-price-sources-page-table").size.width;
+        assert_eq!(width, page, "the table fills the page");
+        assert!(width >= MIN_WIDTH, "the table keeps its minimum");
+    }
 }

@@ -22,7 +22,7 @@ pub const SET_PRICE: &str = "units.set_price";
 pub const FETCH_NOW: &str = "units.fetch_now";
 pub const FETCH_ALL: &str = "units.fetch_all";
 pub const OPEN: &str = "units.open";
-/// `o`: the selected Unit's Price Source, shown in the Price Sources table.
+/// `o`: the selected Unit's Price Source, shown on its page.
 pub const OPEN_SOURCE: &str = "units.open_source";
 pub const EARLIER: &str = "units.earlier";
 pub const LATER: &str = "units.later";
@@ -92,14 +92,6 @@ pub const UNITS_PAGE_BINDINGS: &[Binding<UnitsPageEvent>] = &[
         msg::units_command_reactivate,
         UNIT,
     ),
-    Binding::listed(
-        TEST_SOURCE,
-        "t",
-        UnitsPageEvent::Test,
-        "units test",
-        msg::units_command_test,
-    ),
-    Binding::hidden(NEXT_TABLE, "tab", UnitsPageEvent::NextTable),
     Binding::listed_with_argument(
         SET_BASE,
         "B",
@@ -137,7 +129,26 @@ pub const UNITS_PAGE_BINDINGS: &[Binding<UnitsPageEvent>] = &[
     ),
     Binding::hidden(OPEN, "enter", UnitsPageEvent::Open),
     Binding::hidden(OPEN_SOURCE, "o", UnitsPageEvent::OpenSource(None)),
+    // Last, so the Desktop's page, which has no Price Sources table of its own, keeps the bindings
+    // above ([`DESKTOP_UNITS_PAGE_BINDINGS`]).
+    Binding::listed(
+        TEST_SOURCE,
+        "t",
+        UnitsPageEvent::Test,
+        "units test",
+        msg::units_command_test,
+    ),
+    Binding::hidden(NEXT_TABLE, "tab", UnitsPageEvent::NextTable),
 ];
+
+/// How many of [`UNITS_PAGE_BINDINGS`] the Desktop keeps: the Price Sources table's `t` and `tab`
+/// are the last two, and the TUI keeps both until its redesign (#805).
+const DESKTOP_BINDINGS: usize = UNITS_PAGE_BINDINGS.len() - 2;
+
+/// The Desktop's Units page, whose Price Sources live on Settings › Price Sources (#1859): every
+/// binding but the table's `t` (`units test`) and `tab`.
+pub const DESKTOP_UNITS_PAGE_BINDINGS: &[Binding<UnitsPageEvent>] =
+    UNITS_PAGE_BINDINGS.split_at(DESKTOP_BINDINGS).0;
 
 /// `units new`'s: the new Unit's code. The palette can't hand it to the Add Dialog yet, so a code
 /// typed runs as if left out.
@@ -196,6 +207,12 @@ fn delete_named(_command: &'static str, arguments: &[ArgumentValue]) -> UnitsPag
 /// The Units page's keymap under `config`'s overrides.
 pub fn units_page_keymap(config: &KeyBindingConfig) -> Keymap<UnitsPageEvent> {
     Keymap::new(UNITS_PAGE_BINDINGS, config)
+}
+
+/// The Desktop's Units page's keymap under `config`'s overrides: [`units_page_keymap`] without the
+/// Price Sources table's `t` and `tab`.
+pub fn desktop_units_page_keymap(config: &KeyBindingConfig) -> Keymap<UnitsPageEvent> {
+    Keymap::new(DESKTOP_UNITS_PAGE_BINDINGS, config)
 }
 
 /// The Unit prices view's commands. The moves walk the weeks as the page's walk its rows, and
@@ -261,6 +278,23 @@ mod tests {
     }
 
     #[test]
+    fn the_tui_keeps_the_price_sources_tables_t_and_tab_which_the_desktops_keymap_drops() {
+        let config = KeyBindingConfig::default();
+        let tui = units_page_keymap(&config);
+        let desktop = desktop_units_page_keymap(&config);
+
+        assert_eq!(tui.event("t"), Some(UnitsPageEvent::Test));
+        assert_eq!(tui.event("tab"), Some(UnitsPageEvent::NextTable));
+        assert_eq!(desktop.event("t"), None);
+        assert_eq!(desktop.event("tab"), None);
+        let dropped: Vec<_> = UNITS_PAGE_BINDINGS[DESKTOP_BINDINGS..]
+            .iter()
+            .map(|binding| binding.command)
+            .collect();
+        assert_eq!(dropped, [TEST_SOURCE, NEXT_TABLE]);
+    }
+
+    #[test]
     fn the_unit_prices_keys_step_the_window_and_share_set_price_with_the_page() {
         let keymap = unit_prices_keymap(&KeyBindingConfig::default());
         assert_eq!(keymap.event("["), Some(UnitPricesEvent::Earlier));
@@ -300,8 +334,8 @@ mod tests {
     }
 
     #[test]
-    fn the_listed_commands_are_the_references_and_tab_is_a_key_only_row() {
-        let keymap = units_page_keymap(&KeyBindingConfig::default());
+    fn the_listed_commands_are_the_references_and_the_desktop_has_no_test_or_tab() {
+        let keymap = desktop_units_page_keymap(&KeyBindingConfig::default());
         let listed: Vec<_> = keymap
             .bindings()
             .filter_map(|bound| match bound.palette {
@@ -322,14 +356,15 @@ mod tests {
                 ("units edit", "e", vec!["unit"]),
                 ("units delete", "d", vec!["unit"]),
                 ("units reactivate", "r", vec!["unit"]),
-                ("units test", "t", vec![]),
                 ("units set-base", "B", vec!["unit"]),
                 ("units set-price", "p", vec!["unit"]),
                 ("units fetch", "f", vec!["unit"]),
                 ("units fetch-all", "", vec![]),
             ]
         );
-        assert_eq!(keymap.event("tab"), Some(UnitsPageEvent::NextTable));
+        assert_eq!(keymap.event("tab"), None);
+        assert_eq!(keymap.event("t"), None);
+        assert_eq!(keymap.event("o"), Some(UnitsPageEvent::OpenSource(None)));
         let vas = ArgumentValue::Record(UnitId::SEED_VAS.row_id());
         for (command, event) in [
             (SET_BASE, UnitsPageEvent::SetBase(Some(UnitId::SEED_VAS))),

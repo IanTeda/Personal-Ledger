@@ -172,20 +172,20 @@ fn a_ledger_opens_under_the_display_preferences(app: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_rebind_of_paste_replaces_all_its_keys_in_a_text_field(app: &mut TestAppContext) {
-    use bin_desktop::shell::router::SettingsPriceSourcesSnapshot;
+    use bin_desktop::shell::router::SettingsPriceSourcesPageSnapshot;
 
     let mut ui = Harness::new(app);
     ui.rebind(&KeyBindingConfig::overriding(
         lib_viper::keymap::PASTE,
         "alt+p",
     ));
-    ui.press("g s j j j j j j j l tab");
+    ui.press(": s e t t i n g s space p r i c e - s o u r c e s enter");
     for _ in 0..5 {
         let on_coingecko = ui
-            .settings::<SettingsPriceSourcesSnapshot>()
-            .sources
+            .settings::<SettingsPriceSourcesPageSnapshot>()
+            .rows
             .iter()
-            .any(|source| source.selected && source.name == "CoinGecko");
+            .any(|row| row.line.selected && row.line.name == "CoinGecko");
         if on_coingecko {
             break;
         }

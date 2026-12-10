@@ -897,7 +897,7 @@ mod tests {
             "backups create",
             "backups export",
             "accounts new",
-            "units test",
+            "units fetch",
             "categories new-child",
             "tags merge",
             "tags remove",

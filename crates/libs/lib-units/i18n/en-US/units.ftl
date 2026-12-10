@@ -113,7 +113,7 @@ units-precision-placeholder = 0 to { $max }
 units-precision-help = Decimal places its amounts, and prices quoted in it, show at.
 units-group-source = Price source
 units-field-source = Source
-units-source-help = From the Price Sources table. + on that table adds another.
+units-source-help = From Settings › Price Sources.
 units-field-symbol = Symbol
 units-symbol-placeholder = e.g. bitcoin
 units-symbol-help = { $source }'s id for this unit.
@@ -287,7 +287,7 @@ units-command-reactivate = bring back a deactivated Unit
 units-command-test = test the selected Price Source
 units-command-set-base = make a Unit the base Unit
 units-command-set-price = set a Unit's price by hand
-units-command-fetch = fetch a Unit's price now, or every Unit on the selected Price Source
+units-command-fetch = fetch a Unit's price now
 units-command-fetch-all = fetch every Unit's price now
 
 ## The palette status line's example of each Argument before one is typed: a new Unit's code, and a
