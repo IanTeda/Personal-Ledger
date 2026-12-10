@@ -159,7 +159,7 @@ impl PriceFetching {
     }
 
     /// The device's Price Sources as they read now.
-    pub(crate) fn catalogue(&self) -> SourceCatalogue {
+    pub(crate) fn catalogue(&self) -> Rc<SourceCatalogue> {
         self.sources.catalogue()
     }
 

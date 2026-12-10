@@ -6,6 +6,7 @@
 //! for Assistants.
 
 use std::cell::RefCell;
+use std::rc::Rc;
 
 use lib_config::{
     ConfBuiltIn, ConfCustomSource, ConfHistory, ConfHistoryShape, ConfKeyField, ConfKeyPlacement,
@@ -15,8 +16,8 @@ use lib_config::{
 use lib_prices::{
     BUILT_IN_SOURCES, BuiltInOverride, CustomSource, DeviceSource, DeviceSources, Endpoint,
     HistoryEndpoint, HistoryRef, KeyPlacement, PriceSourceAuth, PriceSourceId, PriceSourceRecord,
-    PriceSourcesFile, RefusedSourceFile, RequestHeader, SeriesShape, SourceFileRefusal,
-    SourceLayer, Updates, built_in, custom_source_id,
+    PriceSourcesFile, RefusedSourceFile, RequestHeader, SeriesShape, SourceCatalogue,
+    SourceFileRefusal, SourceLayer, Updates, built_in, custom_source_id,
 };
 use secrecy::SecretString;
 
@@ -24,12 +25,14 @@ use crate::Result;
 
 /// The device's Price Sources, as the configuration files `writer` reads give them, written to its
 /// target, the user's `personal-ledger.conf`. With no target, as on a device with no configuration
-/// folder, it reads none and refuses every write. A read is kept until this handle writes, so a
-/// page drawing every frame never reads the disk each time.
+/// folder, it reads none and refuses every write. A read, and the catalogue built from it, are
+/// kept until this handle writes, so a page drawing every frame never reads the disk or rebuilds
+/// the catalogue each time.
 #[derive(Debug, Default)]
 pub struct ConfPriceSourcesFile {
     writer: ConfigWriter,
     read: RefCell<Option<DeviceSources>>,
+    catalogue: RefCell<Option<Rc<SourceCatalogue>>>,
 }
 
 impl ConfPriceSourcesFile {
@@ -42,6 +45,7 @@ impl ConfPriceSourcesFile {
         Self {
             writer,
             read: RefCell::new(None),
+            catalogue: RefCell::new(None),
         }
     }
 
@@ -77,7 +81,7 @@ impl ConfPriceSourcesFile {
         Ok(device)
     }
 
-    /// Runs `write`, then forgets the kept read, whatever came of it.
+    /// Runs `write`, then forgets the kept read and catalogue, whatever came of it.
     fn write(
         &self,
         id: PriceSourceId,
@@ -85,6 +89,7 @@ impl ConfPriceSourcesFile {
     ) -> Result<()> {
         let outcome = self.writable(id).and_then(|device| write(&device));
         self.read.replace(None);
+        self.catalogue.replace(None);
         outcome
     }
 }
@@ -95,6 +100,15 @@ impl PriceSourcesFile for ConfPriceSourcesFile {
             .borrow_mut()
             .get_or_insert_with(|| self.read_files())
             .clone()
+    }
+
+    fn catalogue(&self) -> Rc<SourceCatalogue> {
+        if let Some(kept) = self.catalogue.borrow().as_ref() {
+            return Rc::clone(kept);
+        }
+        let built = Rc::new(SourceCatalogue::new(self.read()));
+        self.catalogue.replace(Some(Rc::clone(&built)));
+        built
     }
 
     fn add(&self, record: &PriceSourceRecord) -> lib_prices::Result<()> {
@@ -405,6 +419,8 @@ fn conf_updates(updates: Updates) -> ConfUpdates {
 mod tests {
     use std::path::PathBuf;
 
+    use lib_prices::KeyState;
+
     use lib_prices::contract::{self, PriceSourcesFileFactory};
 
     use super::*;
@@ -465,6 +481,26 @@ mod tests {
     #[test]
     fn the_conf_file_keeps_the_price_sources_file_contract() {
         contract::price_sources_file_run_all(&mut ConfFiles::new());
+    }
+
+    #[test]
+    fn the_catalogue_is_built_once_per_read_and_again_after_a_write() {
+        let mut files = ConfFiles::new();
+        let file = files.empty();
+
+        let first = file.catalogue();
+        let again = file.catalogue();
+        assert!(Rc::ptr_eq(&first, &again), "no write between: one build");
+
+        file.set_key(lib_prices::COINGECKO, "CG-1".to_string().into())
+            .expect("a built-in takes a key");
+        let after = file.catalogue();
+        assert!(
+            !Rc::ptr_eq(&first, &after),
+            "a write between: a second build"
+        );
+        assert_eq!(after.key_state(lib_prices::COINGECKO), KeyState::Saved);
+        assert_eq!(first.key_state(lib_prices::COINGECKO), KeyState::NotSet);
     }
 
     #[test]

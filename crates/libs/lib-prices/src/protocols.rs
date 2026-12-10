@@ -161,9 +161,11 @@ pub trait PriceSourcesFile {
             .collect()
     }
 
-    /// The sources as the Presenters list them, read once.
-    fn catalogue(&self) -> SourceCatalogue {
-        SourceCatalogue::new(self.read())
+    /// The sources as the Presenters list them, shared. A handle that keeps its read keeps this
+    /// too, so a page asking several times a key press and on every render builds it once per
+    /// read; this default builds it afresh.
+    fn catalogue(&self) -> Rc<SourceCatalogue> {
+        Rc::new(SourceCatalogue::new(self.read()))
     }
 }
 
@@ -220,7 +222,10 @@ impl SourceCatalogue {
     }
 
     pub fn key_state(&self, id: PriceSourceId) -> KeyState {
-        if self.key(id).is_some() {
+        if self
+            .device_source(id)
+            .is_some_and(|source| source.key.is_some())
+        {
             KeyState::Saved
         } else {
             KeyState::NotSet

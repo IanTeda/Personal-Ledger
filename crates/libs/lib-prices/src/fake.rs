@@ -143,7 +143,7 @@ impl InMemoryPriceSourcesFile {
     }
 
     /// The sources as the Presenters list them, without the trait in scope.
-    pub fn catalogue(&self) -> SourceCatalogue {
+    pub fn catalogue(&self) -> Rc<SourceCatalogue> {
         PriceSourcesFile::catalogue(self)
     }
 
