@@ -36,7 +36,10 @@ pub(crate) const SAMPLE_DAY: lib_core::Date = lib_core::Date::ymd(2026, 10, 21);
 pub struct UnitsSetup {
     pub ports: TuiPorts,
     /// The device's Price Sources and their API keys, in `personal-ledger.conf` (#1855).
-    pub sources: lib_units::SharedPriceSources,
+    pub sources: lib_prices::SharedPriceSources,
+    /// What the Units Presenters read of pricing (`lib-units`' `UnitPricing`): `lib-prices`'
+    /// `LedgerPricing` while the Ledger fetches, else `DevicePricing` over `sources`.
+    pub pricing: Rc<dyn lib_units::UnitPricing>,
     /// The stores beside the Units, whose rows Settings › Ledger and the base Unit guard count.
     pub stores: SharedStores,
     /// Settings › Ledger's reads and the Ledger's Preferences writes (`LedgerPorts::settings_ledger()`).
@@ -47,7 +50,7 @@ pub struct UnitsSetup {
     pub config: KeyBindingConfig,
     pub dialog_keymap: Keymap<DialogCommand>,
     /// The Open Ledger's price fetching, `None` with no price feed (ADR-0062).
-    pub fetching: Option<lib_units::SharedFetching>,
+    pub fetching: Option<lib_prices::SharedFetching>,
     /// The Open Ledger's Clock, which the Units View, its Router and its Dialogs read the day and
     /// the time from.
     pub clock: lib_core::Clock,
@@ -65,13 +68,14 @@ impl UnitsSetup {
         stores: Stores,
         clock: lib_core::Clock,
         config: &KeyBindingConfig,
-        sources: lib_units::SharedPriceSources,
+        sources: lib_prices::SharedPriceSources,
     ) -> (Self, LedgerPorts, mpsc::Receiver<WriteFailure>) {
         let shared = stores.share();
         let stores = shared.stores.clone();
         let (ledger, failures) = LedgerPorts::over(shared);
         let setup = Self {
             ports: ledger.units(),
+            pricing: Rc::new(lib_prices::presenter::DevicePricing::new(sources.clone())),
             sources,
             stores,
             settings: ledger.settings_ledger(),
@@ -92,7 +96,7 @@ impl UnitsSetup {
             stores,
             lib_core::Clock::fixed(SAMPLE_DAY),
             config,
-            lib_units::fake::no_sources(),
+            lib_prices::fake::no_sources(),
         )
         .0
     }

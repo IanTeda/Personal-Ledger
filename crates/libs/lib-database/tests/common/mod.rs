@@ -76,6 +76,7 @@ pub const CROSS_DOMAIN: &[(&str, &[&str])] = &[
         &["lib_accounts", "lib_transactions", "lib_bills"],
     ),
     ("lib_unit_deletion", &["lib_units", "lib_institutions"]),
+    ("lib_prices", &["lib_units"]),
     ("lib_tag_removal", &["lib_tags", "lib_transactions"]),
     (
         "lib_category_deletion",

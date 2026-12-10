@@ -9,7 +9,7 @@ use lib_core::{Date, FinancialYearStart, LedgerName, Owner, UnitId};
 use lib_locale::Currency;
 use lib_toast::{Notice, Notify, ToastKind};
 use lib_units::interactor::AddUnit;
-use lib_units::{Precision, PriceLink, UnitKind, UnitRow, price_source_exists};
+use lib_units::{Precision, PriceLink, UnitKind, UnitRow, is_fixed_key};
 
 use crate::error::{Error, Result};
 use crate::msg;
@@ -135,7 +135,7 @@ fn checked(draft: AddUnit) -> Result<UnitRow> {
     if name.is_empty() {
         return Err(Error::NameNeeded);
     }
-    if !price_source_exists(&[], &draft.link.source) {
+    if !is_fixed_key(&draft.link.source) {
         return Err(lib_units::Error::PriceSourceGone.into());
     }
     if draft.link.quote != draft.id {

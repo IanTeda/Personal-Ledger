@@ -1,24 +1,17 @@
 //! The Units Entities: a Unit, its link to a Price Source and its Weekly Prices, with the rules
-//! about themselves only. The Price Sources are in `price_source`.
+//! about themselves only. What they see of the Price Sources that price them is in `pricing`.
 
 mod precision;
-mod price_source;
+mod pricing;
 
 use bigdecimal::BigDecimal;
 use std::time::Duration;
 
 use lib_core::{Date, Money, TimeOfDay, Timestamp, UnitId, UnitKind};
 pub use precision::{Precision, PrecisionStep};
-#[cfg(test)]
-pub(crate) use price_source::LinkKeyOf;
-pub(crate) use price_source::same_name;
-pub use price_source::{
-    BUILT_IN_SOURCES, BatchRequest, BuiltInOverride, BuiltInSource, COINGECKO, CustomSource,
-    Endpoint, FRANKFURTER, HistoryEndpoint, HistoryRef, KeyHelp, KeyPlacement, MANUAL_ENTRY,
-    MANUAL_ENTRY_KEY, PriceSource, PriceSourceAuth, PriceSourceRecord, RequestHeader, SeriesShape,
-    SourceOrigin, Updates, YAHOO_FINANCE, add_custom_source, built_in, custom_name_refusal,
-    custom_source_id, edit_custom_source, last_fetched, linked_source, override_built_in,
-    price_source, price_source_exists, price_sources, remove_custom_source, sources_for_kind,
+pub use pricing::{
+    BUILT_IN_KEYS, FinePrice, FineState, Grain, LastFetched, MANUAL_ENTRY, MANUAL_ENTRY_KEY,
+    PricingSource, UnitBackfill, UnitFetch, Updates, is_fixed_key, same_name, window,
 };
 
 /// One Unit. Owned `String` fields, since the Add unit dialog stores what a person typed. `kind` is
@@ -130,7 +123,7 @@ impl UnitRow {
     /// `now` (`GLOSSARY.md`): written more than twice the interval ago. Never for Manual only, a
     /// Unit with no price or (with no `updates`) one on Manual entry. Worked out from the Ledger,
     /// so every Client agrees.
-    pub(crate) fn is_out_of_date(&self, updates: Option<Updates>, now: Timestamp) -> bool {
+    pub fn is_out_of_date(&self, updates: Option<Updates>, now: Timestamp) -> bool {
         let Some(interval) = updates.and_then(Updates::interval) else {
             return false;
         };
@@ -208,9 +201,9 @@ impl PriceLink {
     }
 
     /// A link to `source`, as the Source select names it.
-    pub fn to(source: &PriceSource<'_>, symbol: String, quote: UnitId) -> Self {
+    pub fn to(source: &PricingSource, symbol: String, quote: UnitId) -> Self {
         Self {
-            source: source.link_key().to_string(),
+            source: source.link_key.clone(),
             symbol,
             quote,
         }
@@ -222,7 +215,7 @@ impl PriceLink {
     }
 
     /// Whether it names `source`.
-    pub fn names(&self, source: &PriceSource<'_>) -> bool {
+    pub fn names(&self, source: &PricingSource) -> bool {
         source.is_named_by(&self.source)
     }
 }

@@ -1,4 +1,4 @@
-//! The Units Dialogs' View: whichever `lib-units` Dialog Presenter is open, the keys that drive
+//! The Units Dialogs' View: whichever `lib-units` or `lib-prices` Dialog Presenter is open, the keys that drive
 //! it and the floating window that draws its view model. Every rule and every piece of text is the
 //! Presenter's; what is the TUI's is the widget mechanics (a key types or backspaces, a select steps
 //! with `←`/`→`).
@@ -11,14 +11,19 @@
 
 use crossterm::event::{KeyCode, KeyEvent};
 use lib_shell::DialogCommand;
-use lib_units::presenter::{
-    DeletePriceSourceEvent, DeletePriceSourcePresenter, DeleteUnitEvent, DeleteUnitPresenter,
-    PriceSourceField, PriceSourceFormEvent, PriceSourceFormPresenter, SetBaseUnitEvent,
-    SetBaseUnitPresenter, SetPriceEvent, SetPricePresenter, TestState, TestView, UnitFormEvent,
-    UnitFormPresenter, UnitsOutcome,
+use std::rc::Rc;
+
+use lib_prices::presenter::{
+    DeletePriceSourceEvent, DeletePriceSourcePresenter, PriceSourceField, PriceSourceFormEvent,
+    PriceSourceFormPresenter, TestState, TestView,
 };
-use lib_units::{SharedFetching, SharedPorts, UnitsDialog as Which};
-use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
+use lib_prices::{PriceSourcesDialog, SharedFetching, SharedPriceSources};
+use lib_units::presenter::{
+    DeleteUnitEvent, DeleteUnitPresenter, SetBaseUnitEvent, SetBaseUnitPresenter, SetPriceEvent,
+    SetPricePresenter, UnitFormEvent, UnitFormPresenter,
+};
+use lib_units::{SharedPorts, UnitPricing, UnitsDialog};
+use lib_viper::dialog::{DialogInput, DialogKeys};
 use lib_viper::keymap::Keymap;
 use lib_viper::presenter::Presenter as _;
 use lib_viper::text_field::TextEdit;
@@ -34,6 +39,7 @@ use ratatui::{
 use crate::colours::Colours;
 use crate::keys::{chord, edited};
 use crate::popup::form::{self, POPUP_WIDTH, footer_line, popup_rect};
+use crate::units::router::Router;
 
 /// The field label column, wide enough for the longest English label with a gap.
 const LABEL_WIDTH: u16 = 18;
@@ -73,12 +79,55 @@ enum Item {
 }
 
 impl Dialog {
-    /// `which`'s Presenter on `ports` and the device's `sources`, or `None` when the row it names is gone. The price source
-    /// forms test through `fetching`, when the Ledger has a price feed.
-    pub fn open(
-        which: Which,
+    /// Unit Dialog `which`'s Presenter on `ports`, reading the sources a link can name through
+    /// `pricing`, or `None` when the row it names is gone.
+    pub fn unit(
+        which: UnitsDialog,
         ports: &SharedPorts,
-        sources: &lib_units::SharedPriceSources,
+        pricing: &Rc<dyn UnitPricing>,
+        clock: &lib_core::Clock,
+    ) -> Option<Self> {
+        let ports = ports.clone();
+        let pricing = pricing.clone();
+        // The TUI's footer reads its own hints from the keymap, so the Presenters' stay empty.
+        let keys = DialogKeys::default();
+        Some(match which {
+            UnitsDialog::AddUnit => Self::UnitForm(Box::new(UnitFormPresenter::add(
+                ports,
+                pricing,
+                clock.clone(),
+                keys,
+            ))),
+            UnitsDialog::EditUnit(id) => Self::UnitForm(Box::new(UnitFormPresenter::edit(
+                ports,
+                pricing,
+                clock.clone(),
+                id,
+                keys,
+            )?)),
+            UnitsDialog::DeleteUnit(id) => {
+                Self::DeleteUnit(DeleteUnitPresenter::new(ports, id, keys)?)
+            }
+            UnitsDialog::SetBaseUnit(chosen) => {
+                let dialog = SetBaseUnitPresenter::new(ports, keys);
+                Self::SetBaseUnit(match chosen {
+                    Some(id) => dialog.choosing(id),
+                    None => dialog,
+                })
+            }
+            UnitsDialog::SetPrice(id) => {
+                Self::SetPrice(SetPricePresenter::new(ports, clock.clone(), id, keys)?)
+            }
+        })
+    }
+
+    /// Price source Dialog `which`'s Presenter on `ports` and the device's `sources`, or `None`
+    /// when the row it names is gone. The forms test through `fetching`, when the Ledger has a
+    /// price feed.
+    pub fn source(
+        which: PriceSourcesDialog,
+        ports: &SharedPorts,
+        sources: &SharedPriceSources,
         clock: &lib_core::Clock,
         fetching: Option<&SharedFetching>,
     ) -> Option<Self> {
@@ -86,43 +135,20 @@ impl Dialog {
             |form: PriceSourceFormPresenter| form.with_testing(fetching.cloned(), clock.clone());
         let ports = ports.clone();
         let sources = sources.clone();
-        // The TUI's footer reads its own hints from the keymap, so the Presenters' stay empty.
         let keys = DialogKeys::default();
         Some(match which {
-            Which::AddUnit => Self::UnitForm(Box::new(UnitFormPresenter::add(
-                ports,
-                sources,
-                clock.clone(),
-                keys,
-            ))),
-            Which::EditUnit(id) => Self::UnitForm(Box::new(UnitFormPresenter::edit(
-                ports,
-                sources,
-                clock.clone(),
-                id,
-                keys,
-            )?)),
-            Which::DeleteUnit(id) => Self::DeleteUnit(DeleteUnitPresenter::new(ports, id, keys)?),
-            Which::SetBaseUnit(chosen) => {
-                let dialog = SetBaseUnitPresenter::new(ports, keys);
-                Self::SetBaseUnit(match chosen {
-                    Some(id) => dialog.choosing(id),
-                    None => dialog,
-                })
-            }
-            Which::SetPrice(id) => {
-                Self::SetPrice(SetPricePresenter::new(ports, clock.clone(), id, keys)?)
-            }
-            Which::AddPriceSource => Self::PriceSourceForm(Box::new(testing(
+            PriceSourcesDialog::AddPriceSource => Self::PriceSourceForm(Box::new(testing(
                 PriceSourceFormPresenter::add(ports, sources, keys),
             ))),
-            Which::AddPriceSourceFor(unit) => Self::PriceSourceForm(Box::new(testing(
-                PriceSourceFormPresenter::add_for(ports, sources, unit, keys)?,
-            ))),
-            Which::EditPriceSource(id) => Self::PriceSourceForm(Box::new(testing(
+            PriceSourcesDialog::AddPriceSourceFor(unit) => {
+                Self::PriceSourceForm(Box::new(testing(PriceSourceFormPresenter::add_for(
+                    ports, sources, unit, keys,
+                )?)))
+            }
+            PriceSourcesDialog::EditPriceSource(id) => Self::PriceSourceForm(Box::new(testing(
                 PriceSourceFormPresenter::edit(ports, sources, id, keys)?,
             ))),
-            Which::DeletePriceSource(id) => {
+            PriceSourcesDialog::DeletePriceSource(id) => {
                 Self::DeletePriceSource(DeletePriceSourcePresenter::new(ports, sources, id, keys)?)
             }
         })
@@ -134,7 +160,7 @@ impl Dialog {
         &mut self,
         key: KeyEvent,
         keymap: &Keymap<DialogCommand>,
-        router: &mut dyn DialogRouter<UnitsOutcome>,
+        router: &mut Router<'_>,
     ) {
         let form = chord(key)
             .and_then(|chord| keymap.event(&chord))

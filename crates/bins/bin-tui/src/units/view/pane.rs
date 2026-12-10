@@ -7,11 +7,11 @@
 //! selected row. A button no key reaches from the selection is left out, and a Unit's PRICE SOURCE
 //! names `tab` too, which moves to the Price Sources table.
 
+use lib_prices::presenter::PriceSourcesTableEvent;
 use lib_units::keymap::{FETCH_NOW, NEXT_TABLE, OPEN, OPEN_SOURCE, SET_PRICE, TEST_SOURCE};
 use lib_units::presenter::{
     AccountLine, AccountsGroup, ActivityGroup, DetailPane, Fact, MenuAction, PaneButton, PaneGroup,
-    PriceGroup, PriceSourcesTableEvent, SourceGroup, UnitGroup, UnitsPageEvent, UnitsRow,
-    ValueLine, ValuesGroup,
+    PriceGroup, SourceGroup, UnitGroup, UnitsPageEvent, UnitsRow, ValueLine, ValuesGroup,
 };
 use lib_units::{PriceSourceId, UnitId};
 use lib_viper::keymap::{DELETE, EDIT, Keymap, REACTIVATE};
@@ -247,7 +247,8 @@ fn activity_rows(rows: &mut Vec<Row>, group: &ActivityGroup, c: &Colours) {
 
 #[cfg(test)]
 mod tests {
-    use lib_units::{COINGECKO, UnitId};
+    use lib_prices::COINGECKO;
+    use lib_units::UnitId;
 
     use super::*;
 

@@ -1,0 +1,161 @@
+//! How a fetch's outcome reads (#1387): a [`FetchFailure`]'s name and detail, the Last fetch fact
+//! as `lib-units` reads it, and the Warning Toast a Fetch now that failed raises. Shared by the
+//! table, its pane, the Unit-side pricing and the fetched-prices input so every place says the
+//! same thing.
+
+use lib_core::Timestamp;
+use lib_toast::{Notice, ToastKind};
+use lib_units::LastFetched;
+
+use crate::fetching::{FetchFailure, FetchOutcome, LastFetch, PriceFetching};
+use crate::msg;
+
+/// The reason's name: `Not found`.
+pub(super) fn failure_name(reason: FetchFailure) -> String {
+    match reason {
+        FetchFailure::Offline => msg::prices_fetch_failure_offline(),
+        FetchFailure::RateLimited => msg::prices_fetch_failure_rate_limited(),
+        FetchFailure::KeyMissing => msg::prices_fetch_failure_key_missing(),
+        FetchFailure::KeyRejected => msg::prices_fetch_failure_key_rejected(),
+        FetchFailure::SourceError => msg::prices_fetch_failure_source_error(),
+        FetchFailure::NotFound => msg::prices_fetch_failure_not_found(),
+        FetchFailure::NoPrice => msg::prices_fetch_failure_no_price(),
+    }
+}
+
+/// What the Unit fetched: its symbol and its quote Unit's code. A source's own Last fetch has
+/// none, and shows only round reasons, whose detail names no symbol.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Asked<'a> {
+    pub symbol: &'a str,
+    pub quote: &'a str,
+}
+
+/// What the reason means on `source`: `Yahoo Finance has no BHP.AX in AUD`.
+pub(super) fn failure_detail(
+    reason: FetchFailure,
+    source: &str,
+    asked: Option<Asked<'_>>,
+) -> String {
+    let (symbol, quote) = asked.map_or(("", ""), |asked| (asked.symbol, asked.quote));
+    match reason {
+        FetchFailure::Offline => msg::prices_fetch_detail_offline(source),
+        FetchFailure::RateLimited => msg::prices_fetch_detail_rate_limited(source),
+        FetchFailure::KeyMissing => msg::prices_fetch_detail_key_missing(source),
+        FetchFailure::KeyRejected => msg::prices_fetch_detail_key_rejected(source),
+        FetchFailure::SourceError => msg::prices_fetch_detail_source_error(source),
+        FetchFailure::NotFound => msg::prices_fetch_detail_not_found(source, symbol, quote),
+        FetchFailure::NoPrice => msg::prices_fetch_detail_no_price(source, symbol, quote),
+    }
+}
+
+/// A round failure as a Toast phrases it after the source: `rate limited, try again later`. A
+/// Unit failure never fails a round, so it reads as a source error should one arrive.
+fn round_phrase(reason: FetchFailure) -> String {
+    match reason {
+        FetchFailure::Offline => msg::prices_fetch_round_offline(),
+        FetchFailure::RateLimited => msg::prices_fetch_round_rate_limited(),
+        FetchFailure::KeyMissing => msg::prices_fetch_round_key_missing(),
+        FetchFailure::KeyRejected => msg::prices_fetch_round_key_rejected(),
+        FetchFailure::SourceError | FetchFailure::NotFound | FetchFailure::NoPrice => {
+            msg::prices_fetch_round_source_error()
+        }
+    }
+}
+
+/// `Waiting for CoinGecko, 40 s…` as an Info Toast, once, when a call a person asked for begins
+/// waiting out a `Retry-After` at `now`; `None` while none does, or once this wait was announced.
+pub(super) fn wait_begun_toast(fetching: &mut PriceFetching, now: Timestamp) -> Option<Notice> {
+    let (source, seconds) = fetching.wait_begun(now)?;
+    let catalogue = fetching.catalogue();
+    let name = catalogue.source(source)?.name.to_string();
+    Some(Notice::Toast(
+        ToastKind::Info,
+        msg::prices_toast_fetch_waiting(&name, &seconds.to_string()),
+    ))
+}
+
+/// `Fetched 2 prices from CoinGecko; then rate limited, try again later`: a round a round failure
+/// stopped after it had written some prices.
+pub(super) fn round_stopped_toast(fetched: usize, reason: FetchFailure, source: &str) -> String {
+    msg::prices_toast_fetch_round_stopped(
+        lib_viper::view::count(fetched),
+        source,
+        &round_phrase(reason),
+    )
+}
+
+/// `Couldn't fetch from CoinGecko: rate limited, try again later`.
+pub(super) fn round_failed_toast(reason: FetchFailure, source: &str) -> String {
+    msg::prices_toast_fetch_round_failed(source, &round_phrase(reason))
+}
+
+/// `Couldn't fetch BHP: Yahoo Finance has no BHP.AX in AUD`.
+pub(super) fn unit_failed_toast(
+    code: &str,
+    reason: FetchFailure,
+    source: &str,
+    asked: Asked<'_>,
+) -> String {
+    msg::prices_toast_fetch_unit_failed(code, &failure_detail(reason, source, Some(asked)))
+}
+
+/// `Fetched 3 prices from Yahoo Finance; 1 not found`: what failed named when every failure shares
+/// a Unit reason.
+pub(super) fn some_failed_toast(fetched: usize, failed: &[FetchFailure], source: &str) -> String {
+    let what = match failed {
+        [first, rest @ ..] if rest.iter().all(|reason| reason == first) => match first {
+            FetchFailure::NotFound => msg::prices_fetch_some_not_found(),
+            FetchFailure::NoPrice => msg::prices_fetch_some_no_price(),
+            _ => msg::prices_fetch_some_failed(),
+        },
+        _ => msg::prices_fetch_some_failed(),
+    };
+    msg::prices_toast_fetch_some_failed(
+        lib_viper::view::count(fetched),
+        source,
+        &failed.len().to_string(),
+        &what,
+    )
+}
+
+/// `last` as `lib-units` reads it, its failure's reason rendered here: `Not found: Yahoo Finance
+/// has no BHP.AX in AUD`. `lib-units` renders the times at each redraw.
+pub(super) fn last_fetched(
+    last: &LastFetch,
+    source: &str,
+    asked: Option<Asked<'_>>,
+) -> LastFetched {
+    match last.outcome {
+        FetchOutcome::Fetched => LastFetched::Fetched { at: last.at },
+        FetchOutcome::Failed { reason, retry_at } => LastFetched::Failed {
+            at: last.at,
+            reason: msg::prices_fetch_reason(
+                &failure_name(reason),
+                &failure_detail(reason, source, asked),
+            ),
+            retry_at,
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::presenter::test_support::locale;
+
+    #[test]
+    fn a_round_with_some_failures_counts_them_naming_a_shared_reason() {
+        locale();
+        let not_found = [FetchFailure::NotFound];
+        assert_eq!(
+            some_failed_toast(3, &not_found, "Yahoo Finance"),
+            "Fetched 3 prices from Yahoo Finance; 1 not found"
+        );
+        let mixed = [FetchFailure::NotFound, FetchFailure::NoPrice];
+        assert_eq!(
+            some_failed_toast(1, &mixed, "Yahoo Finance"),
+            "Fetched 1 price from Yahoo Finance; 2 failed"
+        );
+    }
+}

@@ -63,7 +63,7 @@ fn a_click_on_a_weeks_row_selects_it(app: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_click_on_the_grain_switch_shows_that_grain(app: &mut TestAppContext) {
-    let (transport, responses) = lib_units::fake::FakeTransport::channel();
+    let (transport, responses) = lib_prices::fake::FakeTransport::channel();
     let mut ui = Harness::fetching(app, (transport.clone(), responses), |_| {});
     ui.resize_to(WindowSize::Large);
     ui.press("g s");

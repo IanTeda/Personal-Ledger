@@ -1,7 +1,7 @@
 use lib_core::{Date, UnitId};
 
-use crate::protocols::{PriceSourcesFile, UnitRepository};
-use crate::{Error, Precision, PriceLink, Result, UnitKind, UnitRow, price_source_exists};
+use crate::protocols::{UnitPricing, UnitRepository};
+use crate::{Error, Precision, PriceLink, Result, UnitKind, UnitRow};
 
 /// Add a Unit. The form has already checked the fields, so only a link naming something gone
 /// refuses it. The caller picks the id, so a Unit can be quoted in itself, as the first one is.
@@ -20,13 +20,9 @@ pub struct AddUnit {
 
 impl AddUnit {
     /// Returns the Unit added.
-    pub fn run(
-        self,
-        units: &mut dyn UnitRepository,
-        price_sources: &dyn PriceSourcesFile,
-    ) -> Result<UnitRow> {
+    pub fn run(self, units: &mut dyn UnitRepository, pricing: &dyn UnitPricing) -> Result<UnitRow> {
         let (id, kind) = (self.id, self.kind);
-        let outcome = self.apply(units, price_sources);
+        let outcome = self.apply(units, pricing);
         match &outcome {
             Ok(_) => tracing::info!(unit_id = %id, ?kind, "Added a Unit"),
             Err(refusal) => tracing::info!(unit_id = %id, ?kind, %refusal, "Refused to add a Unit"),
@@ -34,12 +30,8 @@ impl AddUnit {
         outcome
     }
 
-    fn apply(
-        self,
-        units: &mut dyn UnitRepository,
-        price_sources: &dyn PriceSourcesFile,
-    ) -> Result<UnitRow> {
-        if !price_source_exists(&price_sources.price_source_records(), &self.link.source) {
+    fn apply(self, units: &mut dyn UnitRepository, pricing: &dyn UnitPricing) -> Result<UnitRow> {
+        if pricing.linked(&self.link).is_none() {
             return Err(Error::PriceSourceGone);
         }
         if self.link.quote != self.id && units.unit(self.link.quote).is_none() {
@@ -60,7 +52,7 @@ mod tests {
 
     use super::*;
 
-    use crate::fake::{InMemoryPorts, InMemoryPriceSourcesFile};
+    use crate::fake::{FakeUnitPricing, InMemoryPorts};
     use crate::presenter::test_support;
 
     fn add(link: PriceLink) -> AddUnit {
@@ -78,7 +70,7 @@ mod tests {
     #[test]
     fn adding_a_unit_stores_it_active_with_its_link_and_no_price() {
         let mut ports = InMemoryPorts::sample(test_support::now());
-        let sources = InMemoryPriceSourcesFile::default();
+        let sources = FakeUnitPricing::default();
         let link = PriceLink {
             source: "coingecko".into(),
             symbol: "ethereum".into(),
@@ -101,7 +93,7 @@ mod tests {
     #[test]
     fn adding_a_unit_stores_the_day_it_was_given_as_created_on() {
         let mut ports = InMemoryPorts::sample(test_support::now());
-        let sources = InMemoryPriceSourcesFile::default();
+        let sources = FakeUnitPricing::default();
 
         let added = add(PriceLink::manual(UnitId::SEED_AUD))
             .run(&mut ports.units, &sources)
@@ -117,7 +109,7 @@ mod tests {
     #[test]
     fn a_link_to_a_price_source_that_is_gone_is_refused_and_nothing_is_written() {
         let mut ports = InMemoryPorts::sample(test_support::now());
-        let sources = InMemoryPriceSourcesFile::default();
+        let sources = FakeUnitPricing::default();
         let before = ports.clone();
         let gone = PriceLink {
             source: "Gone broker".into(),
@@ -135,7 +127,7 @@ mod tests {
     #[test]
     fn a_quote_unit_that_is_gone_is_refused_and_nothing_is_written() {
         let mut ports = InMemoryPorts::sample(test_support::now());
-        let sources = InMemoryPriceSourcesFile::default();
+        let sources = FakeUnitPricing::default();
         let before = ports.clone();
 
         assert_eq!(
@@ -148,7 +140,7 @@ mod tests {
     #[test]
     fn a_unit_quoted_in_itself_is_added() {
         let mut ports = InMemoryPorts::sample(test_support::now());
-        let sources = InMemoryPriceSourcesFile::default();
+        let sources = FakeUnitPricing::default();
         ports.units.units.clear();
         let id = UnitId::new();
 

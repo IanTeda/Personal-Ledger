@@ -9,7 +9,7 @@ use lib_locale::format::{format_amount, format_date};
 use lib_viper::view::count;
 
 use super::unit_prices::{PriceColumns, change, manual, number, percent, quoted};
-use crate::{PriceSource, UnitRow, WeeklyPrice, msg};
+use crate::{PricingSource, UnitRow, WeeklyPrice, msg};
 
 /// How many of the newest weeks the history lists; the prices view holds the rest.
 pub const HISTORY_WEEKS: usize = 12;
@@ -75,7 +75,7 @@ pub struct HistoryRow {
 /// What the history reads, gathered once per view model.
 pub(super) struct HistoryInput<'a> {
     pub units: &'a [UnitRow],
-    pub sources: &'a [PriceSource<'a>],
+    pub sources: &'a [PricingSource],
     pub base: UnitId,
     /// The chord that opens the prices view, `enter`.
     pub open_chord: &'a str,
@@ -131,7 +131,7 @@ pub(super) fn price_history(input: &HistoryInput<'_>, unit: &UnitRow) -> PriceHi
         .sources
         .iter()
         .find(|source| unit.link.names(source))
-        .map(|source| source.name.to_string());
+        .map(|source| source.name.clone());
     let subtitle = match source {
         Some(source) if !is_base => msg::units_history_subtitle(&unit.code, &source),
         _ => unit.code.clone(),

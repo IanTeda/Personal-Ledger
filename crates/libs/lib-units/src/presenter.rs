@@ -2,20 +2,16 @@
 //! takes events through `handle` and builds a plain-data view model through `view_model`
 //! (`lib-viper`'s Presenter contract, ADR-0056), its text
 //! already localised from [`crate::msg`], so a View only draws. They share one set of ports
-//! ([`SharedPorts`](crate::protocols::SharedPorts)) and ask for navigation through the
+//! ([`SharedPorts`](crate::protocols::SharedPorts)), read what they show of pricing through
+//! [`UnitPricing`](crate::protocols::UnitPricing), and ask for navigation through the
 //! [`UnitsRouter`](crate::protocols::UnitsRouter) the Client passes in.
 //!
 //! The Presenters hold field values, focus and which fields show, and build their forms from
 //! `lib_viper::view`'s field, select and Dialog views.
 
-mod delete_price_source;
 mod delete_unit;
 mod fetch_text;
-pub(crate) mod ledger_prices;
 mod price_history;
-mod price_source_form;
-mod price_source_test;
-mod price_sources_table;
 mod set_base_unit;
 mod set_price;
 mod unit_form;
@@ -23,32 +19,18 @@ mod unit_prices;
 mod units_page;
 mod units_pane;
 
-use lib_core::{Date, PriceSourceId};
+use lib_core::Date;
 use lib_list_cursor::Step;
 use lib_viper::dialog::DialogKeys;
 use lib_viper::keymap::{BACK, NEXT_FIELD, SELECT_NEXT, SELECT_PREVIOUS};
-use lib_viper::view::{Choice, DialogHint, Hint, count};
+use lib_viper::view::{DialogHint, Hint, count};
 
-pub use delete_price_source::{
-    DeletePriceSourceEvent, DeletePriceSourcePresenter, DeletePriceSourceViewModel,
-};
 pub use delete_unit::{
     DeleteUnitEvent, DeleteUnitPresenter, DeleteUnitViewModel, InUseView, NewBaseView,
     active_unit_choices, delete_refusal,
 };
-pub use ledger_prices::{LedgerPrices, PRICE_CHECK, Received};
+pub use fetch_text::{last_fetch_text, retry_text};
 pub use price_history::{HISTORY_WEEKS, HistoryRow, PriceHistory, Trend};
-pub use price_source_form::{
-    ApiKeyView, AuthChoice, HistoryFields, HistoryShape, KeyEyeView, KeyHelpView, PriceSourceField,
-    PriceSourceFormEvent, PriceSourceFormPresenter, PriceSourceFormViewModel, TestView,
-};
-pub use price_source_test::{
-    HistoryResponseView, ResponseView, TestHistoryView, TestResultView, TestState,
-};
-pub use price_sources_table::{
-    PriceSourcesTableEvent, PriceSourcesTablePresenter, PriceSourcesTableViewModel, SourceColumns,
-    SourceKind, SourceLine, SourceMenu,
-};
 pub use set_base_unit::{SetBaseUnitEvent, SetBaseUnitPresenter, SetBaseUnitViewModel};
 pub use set_price::{SetPriceEvent, SetPriceField, SetPricePresenter, SetPriceViewModel};
 pub use unit_form::{UnitField, UnitFormEvent, UnitFormPresenter, UnitFormViewModel};
@@ -62,10 +44,10 @@ pub use units_page::{
 };
 pub use units_pane::{
     AccountLine, AccountsGroup, ActivityGroup, DetailPane, Fact, NOT_FETCHED_GLYPH, PaneButton,
-    PaneGroup, PriceGroup, SourceGroup, UnitGroup, ValueLine, ValuesGroup,
+    PaneGroup, PriceGroup, SourceGroup, UnitGroup, ValueLine, ValuesGroup, amount, buttons,
+    not_fetched, with_activity_of,
 };
 
-use crate::protocols::{SourceCatalogue, UnitsPorts};
 pub use crate::protocols::{UnitChange, UnitsOutcome};
 use crate::{UnitUse, UnitsDialog, Updates, msg};
 
@@ -107,15 +89,11 @@ impl UnitsOutcome {
                 UnitChange::Reactivated => msg::units_toast_reactivated(code),
             },
             Self::PriceSet { code, week } => msg::units_toast_price_set(code, &week_text(*week)),
-            Self::SourceSaved { name, .. } => msg::units_toast_source_saved(name),
-            Self::SourceDeleted { name, stranded } => {
-                msg::units_toast_source_deleted(name, count(*stranded))
-            }
         })
     }
 
-    /// What History calls the change, from the Dialog it was made in: `None` for a Unit or Price
-    /// Source saved with no Dialog open, which only a Dialog saves (#1247).
+    /// What History calls the change, from the Dialog it was made in: `None` for a Unit saved with
+    /// no Dialog open, which only a Dialog saves (#1247).
     fn changed(&self, dialog: Option<UnitsDialog>) -> String {
         match self {
             Self::Unit { change, code } => match change {
@@ -129,16 +107,6 @@ impl UnitsOutcome {
                 UnitChange::BaseSet => msg::units_changed_base_set(code),
             },
             Self::PriceSet { code, week } => msg::units_changed_price_set(code, &week_text(*week)),
-            Self::SourceSaved { name, .. }
-                if matches!(
-                    dialog,
-                    Some(UnitsDialog::AddPriceSource | UnitsDialog::AddPriceSourceFor(_))
-                ) =>
-            {
-                msg::units_changed_source_added(name)
-            }
-            Self::SourceSaved { name, .. } => msg::units_changed_source_edited(name),
-            Self::SourceDeleted { name, .. } => msg::units_changed_source_deleted(name),
         }
     }
 
@@ -153,8 +121,6 @@ impl UnitsOutcome {
                 UnitChange::BaseSet => msg::units_activity_base_set(code),
             },
             Self::PriceSet { code, week } => msg::units_activity_price_set(code, &week_text(*week)),
-            Self::SourceSaved { name, .. } => msg::units_activity_source_saved(name),
-            Self::SourceDeleted { name, .. } => msg::units_activity_source_deleted(name),
         }
     }
 }
@@ -162,38 +128,6 @@ impl UnitsOutcome {
 /// A Weekly Price's week, as its Monday in the Locale's medium form.
 fn week_text(week: Date) -> String {
     lib_locale::format::format_date(week, None)
-}
-
-/// The codes of the Units source `id` names, in the Ledger's order.
-fn linked_codes(
-    ports: &dyn UnitsPorts,
-    catalogue: &SourceCatalogue,
-    id: PriceSourceId,
-) -> Vec<String> {
-    let Some(source) = catalogue.source(id) else {
-        return Vec::new();
-    };
-    ports
-        .units()
-        .units()
-        .into_iter()
-        .filter(|unit| unit.link.names(&source))
-        .map(|unit| unit.code)
-        .collect()
-}
-
-/// The first Unit, by code, source `id` prices: the one a test of the source asks for.
-fn first_linked(
-    ports: &dyn UnitsPorts,
-    catalogue: &SourceCatalogue,
-    id: PriceSourceId,
-) -> Option<crate::UnitRow> {
-    let source = catalogue.source(id)?;
-    let units = ports.units().units();
-    crate::units_by_code(&units)
-        .into_iter()
-        .find(|unit| unit.link.names(&source))
-        .cloned()
 }
 
 /// What names the Unit, as one phrase: `2 accounts, 1 bill plan, 3 budgets, 1 location`.
@@ -215,7 +149,8 @@ pub(super) fn uses_text(uses: UnitUse) -> String {
     parts.join(", ")
 }
 
-fn updates_label(updates: Updates) -> String {
+/// How often a source updates, as the panes and forms label it.
+pub fn updates_label(updates: Updates) -> String {
     match updates {
         Updates::Every15Minutes => msg::units_price_source_updates_every_15_minutes(),
         Updates::Hourly => msg::units_price_source_updates_hourly(),
@@ -224,25 +159,9 @@ fn updates_label(updates: Updates) -> String {
     }
 }
 
-/// The Updates options, in the control's order.
-fn updates_choices() -> Vec<Choice<Updates>> {
-    [
-        Updates::Every15Minutes,
-        Updates::Hourly,
-        Updates::Daily,
-        Updates::ManualOnly,
-    ]
-    .into_iter()
-    .map(|value| Choice {
-        value,
-        label: updates_label(value),
-    })
-    .collect()
-}
-
 /// `parts` joined into one line through `units-joined`, `Currency · base · inactive`; empty for
 /// none.
-fn joined(parts: impl IntoIterator<Item = String>) -> String {
+pub fn joined(parts: impl IntoIterator<Item = String>) -> String {
     parts
         .into_iter()
         .reduce(|head, tail| msg::units_joined(&head, &tail))
@@ -314,7 +233,7 @@ pub(crate) mod test_support {
     use lib_viper::dialog::{DialogKeys, dialog_keymap};
     use lib_viper::keymap::KeyBindingConfig;
 
-    use crate::fake::{InMemoryPorts, InMemoryPriceSourcesFile, LedgerPricesFixture};
+    use crate::fake::{FakeUnitPricing, InMemoryPorts};
     use crate::protocols::SharedPorts;
 
     /// Composes this crate's layer into the process Locale, which every test that reads text
@@ -367,22 +286,11 @@ pub(crate) mod test_support {
         InMemoryPorts::sample(now()).shared()
     }
 
-    /// The sample seed, shared, with the device's Price Sources beside it, holding none but the
-    /// built-ins and Manual entry: the handles the test reads them back through.
-    pub fn sourced() -> (
-        Rc<RefCell<InMemoryPorts>>,
-        SharedPorts,
-        Rc<InMemoryPriceSourcesFile>,
-    ) {
+    /// The sample seed, shared, with what it shows of pricing beside it: none but the built-ins
+    /// and Manual entry, and no fetching. The handles the test reads and sets them through.
+    pub fn sourced() -> (Rc<RefCell<InMemoryPorts>>, SharedPorts, Rc<FakeUnitPricing>) {
         let (ports, shared) = sample();
-        (ports, shared, Rc::new(InMemoryPriceSourcesFile::default()))
-    }
-
-    /// The sample seed's price fetching on the tests' clock: the fixture every price-fetching
-    /// Presenter test starts from.
-    pub fn prices() -> LedgerPricesFixture {
-        locale();
-        LedgerPricesFixture::new(InMemoryPorts::sample(now()), now())
+        (ports, shared, Rc::new(FakeUnitPricing::default()))
     }
 
     /// Prices every other sample Unit in itself, so nothing is quoted in aud and the base can be

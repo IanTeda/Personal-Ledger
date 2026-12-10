@@ -7,17 +7,16 @@
 
 use lib_core::{Date, TimeOfDay, Timestamp, UnitId};
 
-use crate::fake::{InMemoryHoldings, InMemoryPorts, InMemoryPriceSourcesFile, InMemoryUnitUsage};
-use crate::interactor::{
-    AddPriceSource, AddUnit, DeactivateUnit, DeletePriceSource, DeleteUnit, EditUnit,
-    RecordPriceHistory, SetBaseUnit, SetPrice,
+use crate::fake::{
+    FakeUnitPricing, InMemoryHoldings, InMemoryPorts, InMemoryUnitUsage, custom_source,
 };
-use std::path::PathBuf;
-
-use crate::protocols::{PortsMut, PriceSourcesFile, SourceLayer};
+use crate::interactor::{
+    AddUnit, DeactivateUnit, DeleteUnit, EditUnit, RecordPriceHistory, SetBaseUnit, SetPrice,
+};
+use crate::protocols::{PortsMut, UnitPricing as _};
 use crate::{
-    COINGECKO, Endpoint, Error, Holding, KeyPlacement, Precision, PriceLink, PriceSourceAuth,
-    PriceSourceRecord, UnitKind, UnitRow, UnitUsage, UnitUse, UnitsPorts, Updates, WeeklyPrice,
+    Error, Holding, Precision, PriceLink, UnitKind, UnitRow, UnitUsage, UnitUse, UnitsPorts,
+    WeeklyPrice,
 };
 
 /// The instant the checks stamp the sample Units with, fixed so no check reads the wall clock.
@@ -229,46 +228,14 @@ pub fn snapshot(ports: &mut impl StoredPorts) -> Snapshot {
     }
 }
 
-/// A Custom source whose key travels in a header, that sends a fixed header and that has a keyed
-/// history request, so its auth, headers and history round-trip too.
-fn custom_source(name: &str) -> AddPriceSource {
-    AddPriceSource {
-        name: name.into(),
-        endpoint: Endpoint {
-            address: "https://prices.example.com".into(),
-            request: "/quote/{symbol}?in={quote}".into(),
-            price_path: "/price".into(),
-            auth: PriceSourceAuth::ApiKey {
-                placement: KeyPlacement::Header,
-                name: "X-Api-Key".into(),
-                optional: false,
-            },
-            headers: vec![crate::RequestHeader {
-                name: "Accept".into(),
-                value: "application/json".into(),
-            }]
-            .into(),
-            batch: None,
-            history: Some(crate::HistoryRef::from(crate::HistoryEndpoint {
-                request: "/history/{symbol}?from={from_unix}&to={to_unix}".into(),
-                series_path: "/rates".into(),
-                date_path: "".into(),
-                price_path: "/{quote}".into(),
-                shape: crate::SeriesShape::Keyed,
-            })),
-        },
-        updates: Updates::Hourly,
-    }
-}
-
-/// The device's Price Sources a link is checked against: none but the built-ins and Manual entry.
-fn no_sources() -> InMemoryPriceSourcesFile {
-    InMemoryPriceSourcesFile::default()
+/// The sources a link is checked against: none but the built-ins and Manual entry.
+fn no_sources() -> FakeUnitPricing {
+    FakeUnitPricing::default()
 }
 
 fn add_unit(
     ports: PortsMut<'_>,
-    sources: &InMemoryPriceSourcesFile,
+    sources: &FakeUnitPricing,
     code: &str,
     kind: UnitKind,
     link: PriceLink,
@@ -292,10 +259,8 @@ pub fn written_rows_reload_the_same<F: PortsFactory>(factory: &mut F) {
     let usage = InMemoryUnitUsage::default();
     let mut ports = factory.create(InMemoryPorts::sample(sample_now()));
     let sources = no_sources();
-
-    let source = custom_source("Example prices")
-        .run(&sources)
-        .expect("no other source has the name");
+    let source = custom_source("Example prices", "https://prices.example.com");
+    sources.add_source(source.clone());
     let eur = add_unit(
         ports.split_mut(&usage),
         &sources,
@@ -458,39 +423,32 @@ pub fn a_gone_quote_unit_is_refused_and_writes_nothing<F: PortsFactory>(factory:
     assert!(snapshot(&mut ports).units.contains(&eth));
 }
 
-/// Deleting a Custom source leaves its Units' links naming it, which read Not on this device, and
-/// they stay so after a reload.
-pub fn deleting_a_custom_source_keeps_its_units_links<F: PortsFactory>(factory: &mut F) {
+/// A Unit whose link names a source the device no longer has, as deleting a Custom source leaves
+/// it, keeps its link, which reads Not on this device, and it stays so after a reload.
+pub fn a_link_to_a_source_the_device_lacks_reloads_unchanged<F: PortsFactory>(factory: &mut F) {
     let usage = InMemoryUnitUsage::default();
     let mut ports = factory.create(InMemoryPorts::sample(sample_now()));
     let sources = no_sources();
-    let source = custom_source("Doomed prices")
-        .run(&sources)
-        .expect("no other source has the name");
+    sources.add_source(custom_source("Doomed prices", "https://doomed.example.com"));
     let gold = add_unit(
         ports.split_mut(&usage),
         &sources,
         "XAU",
         UnitKind::Commodity,
         PriceLink {
-            source: source.name.clone(),
+            source: "Doomed prices".into(),
             symbol: "gold".into(),
             quote: UnitId::SEED_AUD,
         },
     );
     let mut ports = factory.reload(ports);
 
-    let split = ports.split_mut(&usage);
-    let deleted = DeletePriceSource(source.id)
-        .run(&sources, split.units)
-        .expect("the source is Custom");
-    assert_eq!(deleted.stranded, 1);
+    sources.remove_source("Doomed prices");
     let before = snapshot(&mut ports);
     let mut ports = factory.reload(ports);
 
     let after = snapshot(&mut ports);
     assert_eq!(after, before);
-    assert!(sources.records().is_empty());
     let gold = after
         .units
         .iter()
@@ -501,10 +459,7 @@ pub fn deleting_a_custom_source_keeps_its_units_links<F: PortsFactory>(factory: 
         "the link is never rewritten"
     );
     assert_eq!(gold.link.symbol, "gold");
-    assert!(!crate::price_source_exists(
-        &sources.records(),
-        &gold.link.source
-    ));
+    assert!(sources.linked(&gold.link).is_none());
 }
 
 /// Weekly Prices reload the same, a close-only week and a full one alike; an edit in the same quote
@@ -701,198 +656,6 @@ pub fn a_failed_write_reloads_and_reports<F: PortsFactory>(factory: &mut F) {
     assert_eq!(snapshot(&mut ports), stored, "the refused write is gone");
 }
 
-/// Builds the device files a [`PriceSourcesFile`] check runs on.
-pub trait PriceSourcesFileFactory {
-    type File: PriceSourcesFile;
-
-    /// Files that take writes to the user's own and hold no Price Sources yet.
-    fn empty(&mut self) -> Self::File;
-
-    /// Files whose only source, `record`, is set by a file above the user's: an Override. Returns
-    /// the files and the overriding file's path.
-    fn overriding(&mut self, record: &PriceSourceRecord) -> (Self::File, PathBuf);
-}
-
-/// Runs every [`PriceSourcesFile`] check over files from `factory`.
-pub fn price_sources_file_run_all(factory: &mut impl PriceSourcesFileFactory) {
-    empty_files_read_no_sources(&factory.empty());
-    added_sources_read_back_from_the_users_file(&factory.empty());
-    adding_a_source_the_device_has_is_refused(&factory.empty());
-    replace_rewrites_a_source_and_keeps_its_key(&factory.empty());
-    remove_takes_the_section_and_its_key(&factory.empty());
-    a_built_in_with_no_section_takes_a_key_on_its_defaults(&factory.empty());
-    a_source_the_users_file_lacks_is_gone(&factory.empty());
-    an_override_is_refused_every_write(factory);
-}
-
-fn coins() -> PriceSourceRecord {
-    PriceSourceRecord::BuiltIn(crate::BuiltInOverride {
-        id: COINGECKO,
-        name: "Coins".into(),
-        updates: Updates::Daily,
-    })
-}
-
-fn custom_record(name: &str) -> PriceSourceRecord {
-    let source = custom_source(name);
-    PriceSourceRecord::Custom(crate::CustomSource {
-        id: crate::custom_source_id(name),
-        name: name.into(),
-        endpoint: source.endpoint,
-        updates: source.updates,
-    })
-}
-
-fn sorted(file: &impl PriceSourcesFile) -> Vec<crate::DeviceSource> {
-    let mut sources = file.read().sources;
-    sources.sort_by_key(|source| source.record.id());
-    sources
-}
-
-fn mine(record: PriceSourceRecord, key: Option<&str>) -> crate::DeviceSource {
-    crate::DeviceSource {
-        record,
-        layer: SourceLayer::User,
-        key: key.map(|key| key.to_string().into()),
-    }
-}
-
-pub fn empty_files_read_no_sources(file: &impl PriceSourcesFile) {
-    assert_eq!(file.read(), crate::DeviceSources::default());
-}
-
-/// A built-in's name and Updates and a Custom source's every field, its auth, headers and history
-/// request among them, read back as written, from the user's own file.
-pub fn added_sources_read_back_from_the_users_file(file: &impl PriceSourcesFile) {
-    let custom = custom_record("Example prices");
-    file.add(&coins()).expect("CoinGecko has no section");
-    file.add(&custom).expect("no source has the name");
-
-    let mut expected = vec![mine(coins(), None), mine(custom, None)];
-    expected.sort_by_key(|source| source.record.id());
-    assert_eq!(sorted(file), expected);
-    assert!(file.read().refused.is_empty());
-}
-
-pub fn adding_a_source_the_device_has_is_refused(file: &impl PriceSourcesFile) {
-    file.add(&custom_record("Example prices"))
-        .expect("no source has the name");
-    let before = sorted(file);
-
-    assert_eq!(
-        file.add(&custom_record("example PRICES")),
-        Err(Error::SourceNameTaken)
-    );
-    file.add(&coins()).expect("CoinGecko has no section");
-    assert_eq!(file.add(&coins()), Err(Error::SourceNameTaken));
-    assert_eq!(sorted(file).len(), before.len() + 1);
-}
-
-pub fn replace_rewrites_a_source_and_keeps_its_key(file: &impl PriceSourcesFile) {
-    let custom = custom_record("Example prices");
-    file.add(&custom).expect("no source has the name");
-    file.set_key(custom.id(), "s3cret".to_string().into())
-        .expect("the source is the user's");
-    let PriceSourceRecord::Custom(mut edited) = custom.clone() else {
-        unreachable!("a Custom record");
-    };
-    edited.updates = Updates::Every15Minutes;
-    edited.endpoint.address = "https://elsewhere.example.com".into();
-    let edited = PriceSourceRecord::Custom(edited);
-
-    file.replace(&edited).expect("the source is the user's");
-
-    assert_eq!(sorted(file), vec![mine(edited, Some("s3cret"))]);
-}
-
-pub fn remove_takes_the_section_and_its_key(file: &impl PriceSourcesFile) {
-    let custom = custom_record("Example prices");
-    file.add(&custom).expect("no source has the name");
-    file.set_key(custom.id(), "s3cret".to_string().into())
-        .expect("the source is the user's");
-
-    file.remove(custom.id()).expect("the source is the user's");
-
-    assert_eq!(sorted(file), Vec::new());
-    file.add(&custom).expect("the name is free again");
-    assert_eq!(sorted(file), vec![mine(custom, None)], "no key came back");
-}
-
-/// Setting a key on a built-in on its defaults gives it a section holding them; removing the key
-/// keeps the section.
-pub fn a_built_in_with_no_section_takes_a_key_on_its_defaults(file: &impl PriceSourcesFile) {
-    let defaults = PriceSourceRecord::BuiltIn(crate::BuiltInOverride {
-        id: COINGECKO,
-        name: "CoinGecko".into(),
-        updates: Updates::Every15Minutes,
-    });
-
-    file.set_key(COINGECKO, "CG-1".to_string().into())
-        .expect("a built-in takes a key");
-    assert_eq!(sorted(file), vec![mine(defaults.clone(), Some("CG-1"))]);
-    file.set_key(COINGECKO, "CG-2".to_string().into())
-        .expect("a key is replaced");
-    assert_eq!(sorted(file), vec![mine(defaults.clone(), Some("CG-2"))]);
-
-    file.remove_key(COINGECKO).expect("the key goes");
-    assert_eq!(sorted(file), vec![mine(defaults, None)]);
-}
-
-pub fn a_source_the_users_file_lacks_is_gone(file: &impl PriceSourcesFile) {
-    let custom = custom_record("Example prices");
-    assert_eq!(file.replace(&custom), Err(Error::PriceSourceGone));
-    assert_eq!(file.remove(custom.id()), Err(Error::PriceSourceGone));
-    assert_eq!(
-        file.set_key(custom.id(), "k".to_string().into()),
-        Err(Error::PriceSourceGone)
-    );
-    assert_eq!(sorted(file), Vec::new());
-}
-
-/// A source a file above the user's sets reads as an Override naming that file, and every write to
-/// it is refused, the files left as they were.
-pub fn an_override_is_refused_every_write(factory: &mut impl PriceSourcesFileFactory) {
-    for record in [coins(), custom_record("Team prices")] {
-        let (file, path) = factory.overriding(&record);
-        let id = record.id();
-        let expected = vec![crate::DeviceSource {
-            record: record.clone(),
-            layer: SourceLayer::Override(path),
-            key: None,
-        }];
-        assert_eq!(sorted(&file), expected);
-
-        assert_eq!(file.replace(&record), Err(Error::SourceOverridden));
-        assert_eq!(file.remove(id), Err(Error::SourceOverridden));
-        assert_eq!(
-            file.set_key(id, "k".to_string().into()),
-            Err(Error::SourceOverridden)
-        );
-        assert_eq!(file.remove_key(id), Err(Error::SourceOverridden));
-        assert_eq!(file.add(&record), Err(Error::SourceOverridden));
-        assert_eq!(sorted(&file), expected);
-    }
-}
-
-/// The in-memory files: an Override is set directly.
-#[derive(Debug, Default)]
-pub struct InMemorySourcesFactory;
-
-impl PriceSourcesFileFactory for InMemorySourcesFactory {
-    type File = InMemoryPriceSourcesFile;
-
-    fn empty(&mut self) -> InMemoryPriceSourcesFile {
-        InMemoryPriceSourcesFile::default()
-    }
-
-    fn overriding(&mut self, record: &PriceSourceRecord) -> (InMemoryPriceSourcesFile, PathBuf) {
-        let path = PathBuf::from("/etc/personal-ledger/personal-ledger.conf");
-        let file = InMemoryPriceSourcesFile::default();
-        file.override_with(record.clone(), path.clone());
-        (file, path)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -918,8 +681,8 @@ mod tests {
     }
 
     #[test]
-    fn in_memory_deleting_a_custom_source_keeps_its_units_links() {
-        deleting_a_custom_source_keeps_its_units_links(&mut InMemoryFactory::default());
+    fn in_memory_a_link_to_a_source_the_device_lacks_reloads_unchanged() {
+        a_link_to_a_source_the_device_lacks_reloads_unchanged(&mut InMemoryFactory::default());
     }
 
     #[test]
@@ -935,11 +698,6 @@ mod tests {
     #[test]
     fn in_memory_a_failed_write_reloads_and_reports() {
         a_failed_write_reloads_and_reports(&mut InMemoryFactory::default());
-    }
-
-    #[test]
-    fn the_in_memory_price_sources_file_keeps_the_contract() {
-        price_sources_file_run_all(&mut InMemorySourcesFactory);
     }
 
     #[test]

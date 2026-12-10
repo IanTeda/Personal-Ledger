@@ -28,12 +28,14 @@
 use crossterm::event::{KeyCode, KeyEvent};
 use lib_list_cursor::Step;
 use lib_locale::format::upper;
+use lib_prices::presenter::{
+    PriceSourcesTableEvent, PriceSourcesTablePresenter, PriceSourcesTableViewModel, SourceLine,
+};
 use lib_shell::{DialogCommand, WindowSize};
 use lib_toast::ToastKind;
 use lib_units::SharedPorts;
 use lib_units::presenter::{
-    HistoryRow, PriceSourcesTableEvent, PriceSourcesTablePresenter, PriceSourcesTableViewModel,
-    SourceLine, Trend, UnitLine, UnitPricesEvent, UnitPricesViewModel, UnitsPageEvent,
+    HistoryRow, Trend, UnitLine, UnitPricesEvent, UnitPricesViewModel, UnitsPageEvent,
     UnitsPagePresenter, UnitsPageViewModel,
 };
 use lib_viper::keymap::Keymap;
@@ -52,7 +54,7 @@ use crate::colours::Colours;
 use crate::keys::chord;
 use crate::msg;
 use crate::units::UnitsSetup;
-use crate::units::router::{Handoff, Router};
+use crate::units::router::{Closed, Handoff, Router};
 use crate::units::view::dialog::Dialog;
 use crate::units::view::pane::{self, PaneKeys};
 use crate::units::view::prices;
@@ -124,8 +126,6 @@ pub struct UnitsView {
     /// The Price Sources table beside the Units table.
     sources: PriceSourcesTablePresenter,
     focus: Table,
-    /// The table whose Presenter opened the Dialog, which its outcome goes back to.
-    dialog_owner: Table,
     /// What ends each input: the Units, its stores and the commit, as the Open Ledger holds them.
     setup: UnitsSetup,
     dialog_keymap: Keymap<DialogCommand>,
@@ -144,11 +144,10 @@ impl UnitsView {
         let shared: SharedPorts = setup.ports.clone();
         let presenter = UnitsPagePresenter::new(
             shared,
-            setup.sources.clone(),
+            setup.pricing.clone(),
             setup.clock.clone(),
             &setup.config,
-        )
-        .with_fetching(setup.fetching.clone());
+        );
         let sources = PriceSourcesTablePresenter::new(
             setup.ports.clone(),
             setup.sources.clone(),
@@ -160,7 +159,6 @@ impl UnitsView {
             presenter,
             sources,
             focus: Table::Units,
-            dialog_owner: Table::Units,
             setup: setup.clone(),
             dialog_keymap: setup.dialog_keymap.clone(),
             dialog: None,
@@ -204,7 +202,6 @@ impl UnitsView {
         let handed = std::mem::take(&mut router.handed);
         if opened.is_some() {
             self.dialog = opened;
-            self.dialog_owner = Table::Units;
         }
         for handoff in handed {
             match handoff {
@@ -225,7 +222,6 @@ impl UnitsView {
         self.sources.handle(event, &mut router);
         if let Some(opened) = router.opened.take() {
             self.dialog = Some(opened);
-            self.dialog_owner = Table::PriceSources;
         }
     }
 
@@ -289,11 +285,11 @@ impl UnitsView {
         dialog.handle_key(key, &self.dialog_keymap, &mut router);
         let closed = router.closed.take();
         self.setup.commit();
-        if let Some(outcome) = closed {
+        if let Some(closed) = closed {
             self.dialog = None;
-            match self.dialog_owner {
-                Table::Units => self.send(UnitsPageEvent::DialogClosed(outcome)),
-                Table::PriceSources => {
+            match closed {
+                Closed::Unit(outcome) => self.send(UnitsPageEvent::DialogClosed(outcome)),
+                Closed::Source(outcome) => {
                     self.send_to_sources(PriceSourcesTableEvent::DialogClosed(outcome));
                     self.setup.commit();
                 }
@@ -1577,7 +1573,7 @@ mod tests {
     fn a_price_source_selected_swaps_the_groups() {
         let mut view = docked_on_btc();
         view.handle_key(key(KeyCode::Tab));
-        view.send_to_sources(PriceSourcesTableEvent::Select(lib_units::COINGECKO));
+        view.send_to_sources(PriceSourcesTableEvent::Select(lib_prices::COINGECKO));
         let text = render(&view, 256, 72);
         assert!(text.contains("VALUES"), "{text}");
         assert!(!text.contains("ACCOUNTS"), "{text}");

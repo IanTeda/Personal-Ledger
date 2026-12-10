@@ -23,12 +23,12 @@
 use gpui::{AnyElement, App, ScrollHandle, SharedString, Stateful, div, prelude::*, px};
 use gpui_component::Sizable as _;
 use gpui_component::tooltip::Tooltip;
-use lib_shell::Hint;
-use lib_units::Updates;
-use lib_units::presenter::{
+use lib_prices::presenter::{
     ApiKeyView, AuthChoice, HistoryFields, HistoryShape, KeyEyeView, PriceSourceField,
     PriceSourceFormEvent, PriceSourceFormPresenter, PriceSourceFormViewModel, TestState, TestView,
 };
+use lib_shell::Hint;
+use lib_units::Updates;
 use lib_viper::dialog::DialogInput;
 use lib_viper::text_field::TextEdit;
 use lib_viper::view::{Choice, SecretView, SelectView, TextFieldView};

@@ -57,7 +57,7 @@ pub(super) struct RootRouter<'a, 'b> {
     ledger_swapped: &'a mut bool,
     keybindings: &'a KeyBindingConfig,
     /// The device's Price Sources, which a Ledger opened now fetches its Units' prices from.
-    price_sources: &'a lib_units::SharedPriceSources,
+    price_sources: &'a lib_prices::SharedPriceSources,
     /// The creation port the Create ledger Dialog writes through, and the folder reads the file
     /// explorer makes, both handed in at the composition root.
     creation: &'a SharedLedgerCreation,

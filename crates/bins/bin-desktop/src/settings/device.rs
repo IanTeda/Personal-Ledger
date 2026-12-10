@@ -92,13 +92,13 @@ pub struct ConfiguredDevice {
     journal: ConfigJournal,
     /// The device's Price Sources and their API keys, its `[Price-Source-*]` sections, which every
     /// Ledger this device opens fetches with (#1855).
-    price_sources: lib_units::SharedPriceSources,
+    price_sources: lib_prices::SharedPriceSources,
 }
 
 impl ConfiguredDevice {
     pub fn new(config: &lib_config::Config, writer: ConfigWriter) -> Self {
-        let price_sources: lib_units::SharedPriceSources =
-            Rc::new(lib_price_feed::ConfPriceSourcesFile::over(writer.clone()));
+        let price_sources: lib_prices::SharedPriceSources =
+            Rc::new(lib_prices_fetch::ConfPriceSourcesFile::over(writer.clone()));
         Self {
             price_sources,
             ..Self::over(DeviceConfigFile::new(config, writer))
@@ -111,12 +111,12 @@ impl ConfiguredDevice {
         Self {
             ports: DevicePorts::new(Rc::new(file)).logging(Rc::new(journal.clone())),
             journal,
-            price_sources: Rc::new(lib_price_feed::ConfPriceSourcesFile::default()),
+            price_sources: Rc::new(lib_prices_fetch::ConfPriceSourcesFile::default()),
         }
     }
 
     /// The device's Price Sources, shared by every Ledger it opens.
-    pub(crate) fn price_sources(&self) -> lib_units::SharedPriceSources {
+    pub(crate) fn price_sources(&self) -> lib_prices::SharedPriceSources {
         self.price_sources.clone()
     }
 

@@ -15,10 +15,12 @@ use gpui::{
     AnyElement, App, BoxShadow, ClickEvent, MouseButton, MouseDownEvent, Pixels, Point,
     SharedString, Window, div, point, prelude::*, px,
 };
+use lib_prices::presenter::{
+    PriceSourcesTableEvent, PriceSourcesTableViewModel, SourceColumns, SourceKind, SourceLine,
+};
 use lib_toast::ToastKind;
 use lib_units::presenter::{
-    MenuAction, MenuEntry, NOT_FETCHED_GLYPH, PriceSourcesTableEvent, PriceSourcesTableViewModel,
-    SourceColumns, SourceKind, SourceLine, UnitColumns, UnitLine, UnitsPageEvent,
+    MenuAction, MenuEntry, NOT_FETCHED_GLYPH, UnitColumns, UnitLine, UnitsPageEvent,
     UnitsPageViewModel, UnitsRow,
 };
 

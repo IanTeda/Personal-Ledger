@@ -213,8 +213,8 @@ pub fn screen_sized(shell: &mut Shell, width: u16, height: u16) -> String {
 /// Shell opens takes the channel. Every fetching Unit is priced just now, so the check on open
 /// asks for nothing and the requests a test sees are its own.
 pub fn fetching_shell(
-    transport: lib_units::fake::FakeTransport,
-    responses: mpsc::Receiver<lib_units::PriceResponse>,
+    transport: lib_prices::fake::FakeTransport,
+    responses: mpsc::Receiver<lib_prices::PriceResponse>,
 ) -> Shell {
     fetching_shell_with(transport, responses, |_| {})
 }
@@ -222,8 +222,8 @@ pub fn fetching_shell(
 /// As [`fetching_shell`], with `arrange` adding to the sample first; any fetching Unit it adds is
 /// priced just now too.
 pub fn fetching_shell_with(
-    transport: lib_units::fake::FakeTransport,
-    responses: mpsc::Receiver<lib_units::PriceResponse>,
+    transport: lib_prices::fake::FakeTransport,
+    responses: mpsc::Receiver<lib_prices::PriceResponse>,
     arrange: impl FnOnce(&mut FakeStores),
 ) -> Shell {
     fetching_shell_on(clock(), transport, responses, arrange)
@@ -232,8 +232,8 @@ pub fn fetching_shell_with(
 /// As [`fetching_shell_with`], on `clock` in place of [`clock`], for a test that moves time on.
 pub fn fetching_shell_on(
     clock: lib_core::Clock,
-    transport: lib_units::fake::FakeTransport,
-    responses: mpsc::Receiver<lib_units::PriceResponse>,
+    transport: lib_prices::fake::FakeTransport,
+    responses: mpsc::Receiver<lib_prices::PriceResponse>,
     arrange: impl FnOnce(&mut FakeStores),
 ) -> Shell {
     fetching_shell_configured(clock, transport, responses, None, arrange)
@@ -242,10 +242,10 @@ pub fn fetching_shell_on(
 /// As [`fetching_shell_with`], on a device whose `personal-ledger.conf` in `dir` holds `sources`,
 /// configured before the Ledger opens as `main` does, with the file's path.
 pub fn fetching_shell_on_device(
-    transport: lib_units::fake::FakeTransport,
-    responses: mpsc::Receiver<lib_units::PriceResponse>,
+    transport: lib_prices::fake::FakeTransport,
+    responses: mpsc::Receiver<lib_prices::PriceResponse>,
     dir: &tempfile::TempDir,
-    sources: &[lib_units::PriceSourceRecord],
+    sources: &[lib_prices::PriceSourceRecord],
     arrange: impl FnOnce(&mut FakeStores),
 ) -> (Shell, std::path::PathBuf) {
     let (writer, path) = device_writer(dir, sources, "");
@@ -258,7 +258,7 @@ pub fn fetching_shell_on_device(
 /// configured before the Ledger opens, as `main` does. Returns the user's file's path.
 pub fn device_shell(
     dir: &tempfile::TempDir,
-    sources: &[lib_units::PriceSourceRecord],
+    sources: &[lib_prices::PriceSourceRecord],
     above: &str,
 ) -> (Shell, std::path::PathBuf) {
     let (writer, path) = device_writer(dir, sources, above);
@@ -277,7 +277,7 @@ pub fn device_shell(
 )]
 fn device_writer(
     dir: &tempfile::TempDir,
-    sources: &[lib_units::PriceSourceRecord],
+    sources: &[lib_prices::PriceSourceRecord],
     above: &str,
 ) -> (lib_config::ConfigWriter, std::path::PathBuf) {
     use std::os::unix::fs::PermissionsExt as _;
@@ -302,9 +302,9 @@ fn device_writer(
             vec![(system, false), (path.clone(), true)],
         )
     };
-    let file = lib_price_feed::ConfPriceSourcesFile::over(writer.clone());
+    let file = lib_prices_fetch::ConfPriceSourcesFile::over(writer.clone());
     for source in sources {
-        lib_units::PriceSourcesFile::add(&file, source).expect("the user's file takes it");
+        lib_prices::PriceSourcesFile::add(&file, source).expect("the user's file takes it");
     }
     (writer, path)
 }
@@ -313,8 +313,8 @@ fn device_writer(
 #[expect(clippy::expect_used, reason = "a literal decimal always parses")]
 fn fetching_shell_configured(
     clock: lib_core::Clock,
-    transport: lib_units::fake::FakeTransport,
-    responses: mpsc::Receiver<lib_units::PriceResponse>,
+    transport: lib_prices::fake::FakeTransport,
+    responses: mpsc::Receiver<lib_prices::PriceResponse>,
     writer: Option<lib_config::ConfigWriter>,
     arrange: impl FnOnce(&mut FakeStores),
 ) -> Shell {

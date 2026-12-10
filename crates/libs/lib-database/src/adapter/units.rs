@@ -550,11 +550,13 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "migrations/client")]
-    async fn deleting_a_custom_source_keeps_its_units_links(
+    async fn a_link_to_a_source_the_device_lacks_reloads_unchanged(
         _: SqlitePoolOptions,
         options: SqliteConnectOptions,
     ) {
-        contract::deleting_a_custom_source_keeps_its_units_links(&mut AdapterFactory::new(options));
+        contract::a_link_to_a_source_the_device_lacks_reloads_unchanged(&mut AdapterFactory::new(
+            options,
+        ));
     }
 
     #[sqlx::test(migrations = "migrations/client")]
@@ -663,7 +665,7 @@ mod tests {
                 link: PriceLink::manual(UnitId::SEED_AUD),
                 created_on: lib_core::Date::ymd(2026, 9, 19),
             }
-            .run(ports.units, &*lib_units::fake::no_sources())
+            .run(ports.units, &lib_units::fake::FakeUnitPricing::default())
             .expect("Manual entry exists");
             pending.commit();
         };

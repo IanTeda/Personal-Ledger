@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use gpui::{App, Global};
 
-pub use lib_price_feed::Feed;
+pub use lib_prices_fetch::Feed;
 
 /// How each Open Ledger builds its [`Feed`]; `None` when it can't.
 struct Feeds(Rc<dyn Fn() -> Option<Feed>>);
@@ -27,5 +27,5 @@ pub(crate) fn feed(cx: &App) -> Option<Feed> {
 
 /// The feed the app fetches through: `lib-price-feed`'s on `runtime`, `main`'s Tokio runtime.
 pub(crate) fn http(runtime: tokio::runtime::Handle) -> impl Fn() -> Option<Feed> {
-    move || lib_price_feed::open(runtime.clone())
+    move || lib_prices_fetch::open(runtime.clone())
 }

@@ -1,40 +1,26 @@
 //! In-memory ports and the sample seed, for tests and UI-first work. Each holds its rows in a plain
 //! field so a test can set up or read state directly. [`RecordingRouter`] is a Router that only
-//! records what it was asked. [`FakeTransport`] records each price request and answers it on cue,
-//! and [`LedgerPricesFixture`] is where every price-fetching test starts.
+//! records what it was asked, and [`FakeUnitPricing`] answers what the Units Presenters show of
+//! pricing from what a test sets.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicI32, Ordering};
-use std::sync::mpsc::{Receiver, Sender};
-use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
 
-use lib_core::{Clock, Date, PriceSourceId, Timestamp, UnitId};
+use lib_core::{Date, PriceSourceId, Timestamp, UnitId, UnitKind};
 use lib_toast::{Notice, Notify};
 use lib_viper::dialog::DialogRouter;
-use secrecy::{ExposeSecret as _, SecretString};
 
-use crate::fetching::{
-    PriceRequest, PriceResponse, PriceTransport, RequestId, SharedFetching, TransportOutcome,
-};
-use crate::presenter::{LedgerPrices, Received};
 use crate::protocols::{
-    DeviceSource, DeviceSources, PortsMut, PriceSourcesFile, PriceSourcesRouter, SharedPorts,
-    SharedPriceSources, SourceCatalogue, SourceLayer, UnitsDialog, UnitsOutcome, UnitsPorts,
-    UnitsRouter,
+    PortsMut, SharedPorts, UnitPricing, UnitsDialog, UnitsOutcome, UnitsPorts, UnitsRouter,
 };
 use crate::{
-    BaseUnitRepository, BuiltInOverride, Error, Holding, PriceSourceRecord, Result, UnitHoldings,
-    UnitOpenings, UnitRepository, UnitRow, UnitUsage, UnitUse, Updates, sample_units,
+    BaseUnitRepository, FineState, Grain, Holding, MANUAL_ENTRY, MANUAL_ENTRY_KEY, PricingSource,
+    UnitBackfill, UnitFetch, UnitHoldings, UnitOpenings, UnitRepository, UnitRow, UnitUsage,
+    UnitUse, Updates, sample_units,
 };
 #[cfg(test)]
-use crate::{
-    FRANKFURTER, FetchFailure, LastFetch, Precision, PriceLink, UnitKind,
-    interactor::{FetchNow, FetchSource},
-};
+use crate::{Precision, PriceLink};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InMemoryUnits {
@@ -111,262 +97,6 @@ impl UnitOpenings for InMemoryOpenings {
     }
 }
 
-/// The device's Price Sources in plain memory: the configuration files are `lib-price-feed`'s, so a
-/// test sets each source's layer, key and the refused files directly. `no_file` stands for a
-/// device with no configuration folder, `refused` for a user's file that fails its check, and
-/// `unwritable` for a file that can't be written.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct InMemoryPriceSourcesFile {
-    pub device: RefCell<DeviceSources>,
-    pub no_file: bool,
-    pub unwritable: bool,
-}
-
-impl InMemoryPriceSourcesFile {
-    /// Files holding `records` in the user's own, with no keys.
-    pub fn holding(records: impl IntoIterator<Item = PriceSourceRecord>) -> Self {
-        let file = Self::default();
-        file.device.borrow_mut().sources = records
-            .into_iter()
-            .map(|record| DeviceSource {
-                record,
-                layer: SourceLayer::User,
-                key: None,
-            })
-            .collect();
-        file
-    }
-
-    /// These files as the Presenters share them, with the handle a test keeps to read them back.
-    pub fn shared(self) -> (Rc<Self>, SharedPriceSources) {
-        let file = Rc::new(self);
-        let shared: SharedPriceSources = file.clone();
-        (file, shared)
-    }
-
-    /// Puts `record` in the user's file directly, replacing the source with its id: a test's set-up,
-    /// which no refusal can stop.
-    pub fn push(&self, record: PriceSourceRecord) {
-        let mut device = self.device.borrow_mut();
-        let id = record.id();
-        match device
-            .sources
-            .iter_mut()
-            .find(|source| source.record.id() == id)
-        {
-            Some(source) => source.record = record,
-            None => device.sources.push(DeviceSource {
-                record,
-                layer: SourceLayer::User,
-                key: None,
-            }),
-        }
-    }
-
-    /// Adds a Custom source to the user's file directly, as [`Self::push`] does, returning it.
-    pub fn add_custom(
-        &self,
-        name: String,
-        endpoint: crate::Endpoint,
-        updates: Updates,
-    ) -> crate::CustomSource {
-        let mut records = Vec::new();
-        let source = crate::add_custom_source(&mut records, name, endpoint, updates);
-        records.into_iter().for_each(|record| self.push(record));
-        source
-    }
-
-    /// Sets source `record` as an Override from `path`, a file above the user's.
-    pub fn override_with(&self, record: PriceSourceRecord, path: impl Into<PathBuf>) {
-        let mut device = self.device.borrow_mut();
-        let id = record.id();
-        device.sources.retain(|source| source.record.id() != id);
-        device.sources.push(DeviceSource {
-            record,
-            layer: SourceLayer::Override(path.into()),
-            key: None,
-        });
-    }
-
-    /// Puts `key` on source `id` directly, as if a file held it: a built-in without a section gets
-    /// one on its defaults.
-    pub fn put_key(&self, id: PriceSourceId, key: &str) {
-        self.ensure_section(id);
-        if let Some(source) = self
-            .device
-            .borrow_mut()
-            .sources
-            .iter_mut()
-            .find(|source| source.record.id() == id)
-        {
-            source.key = Some(SecretString::from(key.to_string()));
-        }
-    }
-
-    /// The keys the files hold, exposed for a test's assertions.
-    pub fn exposed(&self) -> HashMap<PriceSourceId, String> {
-        self.device
-            .borrow()
-            .sources
-            .iter()
-            .filter_map(|source| {
-                let key = source.key.as_ref()?;
-                Some((source.record.id(), key.expose_secret().to_string()))
-            })
-            .collect()
-    }
-
-    /// The sources as the Presenters list them, without the trait in scope.
-    pub fn catalogue(&self) -> SourceCatalogue {
-        PriceSourcesFile::catalogue(self)
-    }
-
-    /// The records the files hold, for a test's assertions.
-    pub fn records(&self) -> Vec<PriceSourceRecord> {
-        PriceSourcesFile::price_source_records(self)
-    }
-
-    /// Refuses a write as the adapter does before touching the file.
-    fn writable(&self, id: PriceSourceId) -> Result<()> {
-        if self.no_file {
-            return Err(Error::NoSourcesFile);
-        }
-        if !self.device.borrow().refused.is_empty() {
-            return Err(Error::SourcesFileRefused);
-        }
-        let overridden = self.device.borrow().sources.iter().any(|source| {
-            source.record.id() == id && matches!(source.layer, SourceLayer::Override(_))
-        });
-        if overridden {
-            return Err(Error::SourceOverridden);
-        }
-        if self.unwritable {
-            return Err(Error::SourcesNotWritten);
-        }
-        Ok(())
-    }
-
-    /// Gives built-in `id` a section on its defaults when it has none.
-    fn ensure_section(&self, id: PriceSourceId) {
-        let mut device = self.device.borrow_mut();
-        if device.sources.iter().any(|source| source.record.id() == id) {
-            return;
-        }
-        if let Some(built_in) = crate::built_in(id) {
-            device.sources.push(DeviceSource {
-                record: PriceSourceRecord::BuiltIn(BuiltInOverride {
-                    id,
-                    name: built_in.name.to_string(),
-                    updates: built_in.updates,
-                }),
-                layer: SourceLayer::User,
-                key: None,
-            });
-        }
-    }
-
-    fn user_source(&self, id: PriceSourceId) -> Result<()> {
-        self.device
-            .borrow()
-            .sources
-            .iter()
-            .any(|source| source.record.id() == id && source.layer == SourceLayer::User)
-            .then_some(())
-            .ok_or(Error::PriceSourceGone)
-    }
-}
-
-/// A device holding no Price Sources but the built-ins and Manual entry, shared, for a test that
-/// never reads them back.
-pub fn no_sources() -> SharedPriceSources {
-    Rc::new(InMemoryPriceSourcesFile::default())
-}
-
-impl PriceSourcesFile for InMemoryPriceSourcesFile {
-    fn read(&self) -> DeviceSources {
-        if self.no_file {
-            return DeviceSources::default();
-        }
-        self.device.borrow().clone()
-    }
-
-    fn add(&self, record: &PriceSourceRecord) -> Result<()> {
-        self.writable(record.id())?;
-        let mut device = self.device.borrow_mut();
-        if device
-            .sources
-            .iter()
-            .any(|source| source.record.id() == record.id())
-        {
-            return Err(Error::SourceNameTaken);
-        }
-        device.sources.push(DeviceSource {
-            record: record.clone(),
-            layer: SourceLayer::User,
-            key: None,
-        });
-        Ok(())
-    }
-
-    fn replace(&self, record: &PriceSourceRecord) -> Result<()> {
-        self.writable(record.id())?;
-        self.user_source(record.id())?;
-        if let Some(source) = self
-            .device
-            .borrow_mut()
-            .sources
-            .iter_mut()
-            .find(|source| source.record.id() == record.id())
-        {
-            source.record = record.clone();
-        }
-        Ok(())
-    }
-
-    fn remove(&self, id: PriceSourceId) -> Result<()> {
-        self.writable(id)?;
-        self.user_source(id)?;
-        self.device
-            .borrow_mut()
-            .sources
-            .retain(|source| source.record.id() != id);
-        Ok(())
-    }
-
-    fn set_key(&self, id: PriceSourceId, key: SecretString) -> Result<()> {
-        self.writable(id)?;
-        self.ensure_section(id);
-        self.user_source(id)?;
-        if let Some(source) = self
-            .device
-            .borrow_mut()
-            .sources
-            .iter_mut()
-            .find(|source| source.record.id() == id)
-        {
-            source.key = Some(key);
-        }
-        Ok(())
-    }
-
-    fn remove_key(&self, id: PriceSourceId) -> Result<()> {
-        self.writable(id)?;
-        if crate::built_in(id).is_none() {
-            self.user_source(id)?;
-        }
-        if let Some(source) = self
-            .device
-            .borrow_mut()
-            .sources
-            .iter_mut()
-            .find(|source| source.record.id() == id)
-        {
-            source.key = None;
-        }
-        Ok(())
-    }
-}
-
 /// Every Units port in memory, together, so a test can hand an Interactor the ones it takes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InMemoryPorts {
@@ -380,8 +110,8 @@ pub struct InMemoryPorts {
 impl InMemoryPorts {
     /// The sample seed: the Sample Ledger's Units (see [`sample_units`]) with aud as the base and
     /// nothing using any Unit. Ids match `lib-database`'s joined Sample Ledger, so its Accounts,
-    /// Bill Plans and Budgets still resolve their Units. The device's Price Sources are apart, in
-    /// [`InMemoryPriceSourcesFile`].
+    /// Bill Plans and Budgets still resolve their Units. What they show of pricing is apart, in
+    /// [`FakeUnitPricing`].
     pub fn sample(now: Timestamp) -> Self {
         Self {
             units: InMemoryUnits {
@@ -445,6 +175,7 @@ pub enum RouterCall {
     TestLink(UnitId),
     AddLinkedSource(UnitId),
     OpenSource(UnitId),
+    AddSource,
 }
 
 /// A Router that does nothing but record each call, in order.
@@ -486,13 +217,9 @@ impl UnitsRouter for RecordingRouter {
     fn open_source(&mut self, unit: UnitId) {
         self.calls.push(RouterCall::OpenSource(unit));
     }
-}
 
-impl PriceSourcesRouter for RecordingRouter {
-    /// Always opens, as its [`UnitsRouter`] half does.
-    fn open_dialog(&mut self, dialog: UnitsDialog) -> bool {
-        self.calls.push(RouterCall::OpenDialog(dialog));
-        true
+    fn add_source(&mut self) {
+        self.calls.push(RouterCall::AddSource);
     }
 }
 
@@ -508,496 +235,214 @@ impl Notify for RecordingRouter {
     }
 }
 
-/// A price transport that sends nothing: it records each request and answers one when a test says,
-/// returning the response and, when built by [`FakeTransport::channel`], sending it on as a
-/// Client's adapter would. Clones share the record.
-#[derive(Debug, Clone, Default)]
-pub struct FakeTransport {
-    sent: Rc<RefCell<Vec<(RequestId, PriceRequest)>>>,
-    responses: Option<Sender<PriceResponse>>,
+/// One finer prices ask: the Unit, the grain and the window's first and last days.
+pub type FineAsk = (UnitId, Grain, (Date, Date));
+
+/// What the Units Presenters show of pricing, as a test sets it: the device's sources (Manual
+/// entry and the three built-ins unless a test changes them), whether this Client fetches (not
+/// unless [`Self::fetching`]), each Unit's fetch and backfill and the finer prices shown. It
+/// records each finer prices ask. `lib-prices` keeps its built-ins in step with [`sample_sources`].
+#[derive(Debug, Default)]
+pub struct FakeUnitPricing {
+    sources: RefCell<Option<Vec<PricingSource>>>,
+    fetches: Cell<bool>,
+    fetch: RefCell<HashMap<UnitId, UnitFetch>>,
+    backfill: RefCell<HashMap<UnitId, UnitBackfill>>,
+    fine: RefCell<HashMap<(UnitId, Grain, Date), FineState>>,
+    fine_asks: RefCell<Vec<FineAsk>>,
 }
 
-impl FakeTransport {
-    /// A transport whose answers also arrive on the returned channel, as `lib-price-feed`'s do.
-    pub fn channel() -> (Self, Receiver<PriceResponse>) {
-        let (sender, receiver) = std::sync::mpsc::channel();
-        let transport = Self {
-            sent: Rc::default(),
-            responses: Some(sender),
-        };
-        (transport, receiver)
+impl FakeUnitPricing {
+    /// The fake on `sources` alone.
+    pub fn holding(sources: Vec<PricingSource>) -> Self {
+        let fake = Self::default();
+        fake.set_sources(sources);
+        fake
     }
 
-    /// Every request sent, oldest first.
-    pub fn requests(&self) -> Vec<(RequestId, PriceRequest)> {
-        self.sent.borrow().clone()
+    /// The fake fetching, as a Client with a price feed does.
+    #[must_use]
+    pub fn fetching(self) -> Self {
+        self.fetches.set(true);
+        self
     }
 
-    /// Every request's URL, oldest first.
-    pub fn urls(&self) -> Vec<String> {
-        self.sent
-            .borrow()
-            .iter()
-            .map(|(_, request)| request.url.clone())
-            .collect()
+    /// The fake as the Presenters share it, with the handle a test keeps to set it.
+    pub fn shared(self) -> (Rc<Self>, Rc<dyn UnitPricing>) {
+        let fake = Rc::new(self);
+        let shared: Rc<dyn UnitPricing> = fake.clone();
+        (fake, shared)
     }
 
-    /// Answers request `request` with `outcome`.
-    pub fn answer(&self, request: RequestId, outcome: TransportOutcome) -> PriceResponse {
-        let response = PriceResponse { request, outcome };
-        if let Some(responses) = &self.responses {
-            // A test that dropped the receiver reads the response returned instead.
-            let _ = responses.send(response.clone());
-        }
-        response
+    pub fn set_sources(&self, sources: Vec<PricingSource>) {
+        *self.sources.borrow_mut() = Some(sources);
     }
 
-    /// Answers the newest request with `status` and `body`.
-    ///
-    /// # Panics
-    /// With no request sent, which is a test's mistake.
-    pub fn answer_last(&self, status: u16, body: &str) -> PriceResponse {
-        self.answer_last_with(status, body, None)
+    /// Adds `source` to the device's sources.
+    pub fn add_source(&self, source: PricingSource) {
+        let mut sources = self.sources();
+        sources.push(source);
+        sources.sort_by_cached_key(|source| source.name.to_lowercase());
+        self.set_sources(sources);
     }
 
-    /// Answers the newest request with `status`, `body` and the raw `Retry-After` header
-    /// `retry_after`, as a throttling provider does.
-    ///
-    /// # Panics
-    /// With no request sent, which is a test's mistake.
-    #[expect(
-        clippy::panic,
-        reason = "test support: answering nothing is a broken test"
-    )]
-    pub fn answer_last_with(
-        &self,
-        status: u16,
-        body: &str,
-        retry_after: Option<&str>,
-    ) -> PriceResponse {
-        let (id, _) = self
-            .sent
-            .borrow()
-            .last()
-            .cloned()
-            .unwrap_or_else(|| panic!("a request to answer"));
-        self.answer(
-            id,
-            TransportOutcome::Answered {
-                status,
-                body: body.to_string(),
-                retry_after: retry_after.map(str::to_string),
-            },
-        )
-    }
-}
-
-impl PriceTransport for FakeTransport {
-    fn send(&self, id: RequestId, request: PriceRequest) {
-        self.sent.borrow_mut().push((id, request));
-    }
-}
-
-/// The fixture clock's moment. A `Timestamp` is `Copy` and written whole, so a poisoned lock still
-/// holds a whole moment.
-fn read(at: &Mutex<Timestamp>) -> Timestamp {
-    *at.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// An Open Ledger's prices as a test drives it: the fake Units ports, a [`FakeTransport`], a clock
-/// whose day and time the test sets, and the [`LedgerPrices`] every response lands through, on a
-/// channel the fixture feeds, collecting the Notices each landing raises. It is built before the
-/// open check, so a test arranges the Ledger first and runs [`LedgerPrices`]' open check itself.
-pub struct LedgerPricesFixture {
-    ports: Rc<RefCell<InMemoryPorts>>,
-    shared: SharedPorts,
-    sources: Rc<InMemoryPriceSourcesFile>,
-    transport: FakeTransport,
-    /// The feed's sending end, `None` once [`Self::hang_up`] drops it.
-    feed: Option<Sender<PriceResponse>>,
-    /// The clock's moment, shared with the Clock, which is `Send` and so can't hold a `Cell`.
-    at: Arc<Mutex<Timestamp>>,
-    /// The clock's zone, as its offset east of UTC in seconds.
-    zone: Arc<AtomicI32>,
-    clock: Clock,
-    prices: LedgerPrices,
-    notices: Vec<Notice>,
-}
-
-impl LedgerPricesFixture {
-    /// `ports` with fetching over a fresh [`FakeTransport`], the clock reading `now`, and local time
-    /// and the day in UTC until [`Self::set_zone`] moves the zone.
-    pub fn new(ports: InMemoryPorts, now: Timestamp) -> Self {
-        let (ports, shared) = ports.shared();
-        let sources = Rc::new(InMemoryPriceSourcesFile::default());
-        let transport = FakeTransport::default();
-        let (feed, responses) = std::sync::mpsc::channel();
-        let at = Arc::new(Mutex::new(now));
-        let zone = Arc::new(AtomicI32::new(0));
-        let clock = {
-            let (at, zone) = (at.clone(), zone.clone());
-            Clock::new(
-                move || read(&at),
-                move |at| at.to_local_with_offset(zone.load(Ordering::Relaxed)),
-            )
-        };
-        let prices = LedgerPrices::unopened(
-            shared.clone(),
-            sources.clone(),
-            Rc::new(transport.clone()),
-            responses,
-            clock.clone(),
-        );
-        Self {
-            prices,
-            ports,
-            shared,
-            sources,
-            transport,
-            feed: Some(feed),
-            at,
-            zone,
-            clock,
-            notices: Vec::new(),
-        }
-    }
-
-    /// The ports, for a test to arrange or read back.
-    pub fn ports(&self) -> &Rc<RefCell<InMemoryPorts>> {
-        &self.ports
-    }
-
-    /// The same ports as the Presenters share them.
-    pub fn shared(&self) -> SharedPorts {
-        self.shared.clone()
-    }
-
-    /// The device's Price Sources, for a test to arrange or read back.
-    pub fn sources(&self) -> &Rc<InMemoryPriceSourcesFile> {
-        &self.sources
-    }
-
-    /// The same Price Sources as the Presenters share them.
-    pub fn shared_sources(&self) -> SharedPriceSources {
-        self.sources.clone()
-    }
-
-    pub fn transport(&self) -> &FakeTransport {
-        &self.transport
-    }
-
-    /// The fetching every Presenter on this Ledger shares.
-    pub fn fetching(&self) -> &SharedFetching {
-        self.prices.shared_fetching()
-    }
-
-    /// A clock reading what [`Self::later`] and [`Self::set_zone`] last set.
-    pub fn clock(&self) -> Clock {
-        self.clock.clone()
-    }
-
-    pub fn now(&self) -> Timestamp {
-        read(&self.at)
-    }
-
-    /// The day the clock reads: the local date of now in its zone.
-    pub fn today(&self) -> Date {
-        self.clock.today()
-    }
-
-    /// Moves the clock's moment on `by`, leaving its zone.
-    pub fn later(&self, by: Duration) {
-        let mut at = self.at.lock().unwrap_or_else(PoisonError::into_inner);
-        *at = *at + by;
-    }
-
-    /// Moves the zone the clock reads local time and the day in to `offset_seconds` east of UTC,
-    /// so a test reads an hour, or a day, away from UTC.
-    pub fn set_zone(&self, offset_seconds: i32) {
-        self.zone.store(offset_seconds, Ordering::Relaxed);
-    }
-
-    /// The Ledger's prices, for its scheduled check and backfill.
-    pub fn prices(&mut self) -> &mut LedgerPrices {
-        &mut self.prices
-    }
-
-    /// Puts `response` on the feed and lands it as a Client's input door does, returning the
-    /// Notices it raised; they are collected in [`Self::notices`] too.
-    ///
-    /// # Panics
-    /// After [`Self::hang_up`], which is a test's mistake.
-    #[expect(
-        clippy::panic,
-        reason = "test support: landing on a hung-up feed is a broken test"
-    )]
-    pub fn land(&mut self, response: PriceResponse) -> Vec<Notice> {
-        let Some(feed) = &self.feed else {
-            panic!("the feed was hung up");
-        };
-        // The receiver lives in `prices`, held beside the sender.
-        let _ = feed.send(response);
-        let (received, raised) = self.land_next();
-        assert_eq!(received, Received::Landed, "the response just sent");
-        raised
-    }
-
-    /// One [`LedgerPrices::land_next`], as a Client's poll makes it, returning what it found and
-    /// the Notices it raised; they are collected in [`Self::notices`] too.
-    pub fn land_next(&mut self) -> (Received, Vec<Notice>) {
-        let mut raised = Vec::new();
-        let received = self.prices.land_next(&mut raised);
-        self.notices.extend(raised.iter().cloned());
-        (received, raised)
-    }
-
-    /// Drops the feed's sending end, as a Ledger's feed goes when it closes.
-    pub fn hang_up(&mut self) {
-        self.feed = None;
-    }
-
-    /// Releases the queued calls as a Client's response poll does, returning the Notices it
-    /// raised; they are collected in [`Self::notices`] too.
-    pub fn pump(&mut self) -> Vec<Notice> {
-        let mut raised = Vec::new();
-        self.prices.pump(&mut raised);
-        self.notices.extend(raised.iter().cloned());
-        raised
-    }
-
-    /// Every Notice raised since the fixture was built or last emptied.
-    pub fn notices(&self) -> &[Notice] {
-        &self.notices
-    }
-
-    /// Empties the collected Notices, returning them.
-    pub fn take_notices(&mut self) -> Vec<Notice> {
-        std::mem::take(&mut self.notices)
-    }
-}
-
-/// What the price-fetching tests ask of the fixture beyond a Client's interface, kept here once
-/// rather than in each test module.
-#[cfg(test)]
-impl LedgerPricesFixture {
-    /// The sample with `units` added, the clock reading `now`.
-    pub(crate) fn with_units(units: Vec<UnitRow>, now: Timestamp) -> Self {
-        let mut sample = InMemoryPorts::sample(now);
-        sample.units.units.extend(units);
-        Self::new(sample, now)
-    }
-
-    pub(crate) fn unit(&self, code: &str) -> UnitRow {
-        self.ports
-            .borrow()
-            .units
-            .units
-            .iter()
-            .find(|unit| unit.code == code)
-            .cloned()
-            .expect("listed")
-    }
-
-    pub(crate) fn edit_unit(&self, code: &str, edit: impl FnOnce(&mut UnitRow)) {
-        edit(
-            self.ports
-                .borrow_mut()
-                .units
-                .units
-                .iter_mut()
-                .find(|unit| unit.code == code)
-                .expect("listed"),
-        );
-    }
-
-    /// Accounts in the Unit `code`, the earliest opened on `on`.
-    pub(crate) fn opened(&self, code: &str, on: Date) {
-        let id = self.unit(code).id;
-        self.ports.borrow_mut().openings.by_unit.insert(id, on);
-    }
-
-    /// The weeks `code` has a Weekly Price for.
-    pub(crate) fn weeks(&self, code: &str) -> Vec<Date> {
-        self.unit(code)
-            .prices
-            .iter()
-            .map(|price| price.week)
-            .collect()
-    }
-
-    pub(crate) fn urls(&self) -> Vec<String> {
-        self.transport.urls()
-    }
-
-    pub(crate) fn sent(&self) -> usize {
-        self.transport.requests().len()
-    }
-
-    /// Overrides Frankfurter's Updates with `updates`.
-    pub(crate) fn retime(&self, updates: Updates) {
-        self.sources
-            .add(&PriceSourceRecord::BuiltIn(BuiltInOverride {
-                id: FRANKFURTER,
-                name: "Frankfurter".into(),
-                updates,
-            }))
-            .expect("Frankfurter has no section yet");
-    }
-
-    /// The scheduled check, as the Client's minute timer runs it; returns how many requests it
-    /// sent to Frankfurter (the sample's btc comes due on CoinGecko too).
-    pub(crate) fn check(&mut self) -> usize {
-        let frankfurter = |fixture: &Self| {
-            fixture
-                .urls()
-                .iter()
-                .filter(|url| url.contains("frankfurter"))
-                .count()
-        };
-        let before = frankfurter(self);
-        self.prices.check();
-        frankfurter(self) - before
-    }
-
-    pub(crate) fn fetch_now(&self, code: &str) {
-        let id = self.unit(code).id;
-        FetchNow { id }
-            .run(
-                &*self.ports.borrow(),
-                &mut self.fetching().borrow_mut(),
-                self.now(),
-            )
-            .expect("sent");
-    }
-
-    pub(crate) fn fetch_source(&self, id: PriceSourceId) -> Result<usize> {
-        FetchSource { id }.run(
-            &*self.ports.borrow(),
-            &mut self.fetching().borrow_mut(),
-            self.now(),
-        )
-    }
-
-    pub(crate) fn unit_failure(&self, code: &str) -> Option<FetchFailure> {
-        let unit = self.unit(code);
-        let catalogue = self.sources.catalogue();
-        let source = catalogue.linked(&unit.link)?;
-        self.fetching()
-            .borrow()
-            .unit_fetch(&unit, &source)
-            .and_then(LastFetch::failure)
-    }
-
-    pub(crate) fn source_failure(&self, id: PriceSourceId) -> Option<FetchFailure> {
-        let catalogue = self.sources.catalogue();
-        let source = catalogue.source(id)?;
-        self.fetching()
-            .borrow()
-            .source_fetch(&source)
-            .and_then(LastFetch::failure)
-    }
-
-    /// Answers every round's request still out, oldest first, each with `outcome(url)`, without
-    /// landing them.
-    pub(crate) fn respond(&self, outcome: impl Fn(&str) -> TransportOutcome) -> Vec<PriceResponse> {
-        self.transport
-            .requests()
+    /// Removes the source a link names by `key`, as deleting it from the device does.
+    pub fn remove_source(&self, key: &str) {
+        let sources = self
+            .sources()
             .into_iter()
-            .filter(|(id, _)| self.fetching().borrow().in_flight_request(*id))
-            .map(|(id, request)| self.transport.answer(id, outcome(&request.url)))
-            .collect()
+            .filter(|source| !source.is_named_by(key))
+            .collect();
+        self.set_sources(sources);
     }
 
-    /// Answers the newest request with `outcome`, without landing it.
-    pub(crate) fn respond_last(&self, outcome: TransportOutcome) -> PriceResponse {
-        let (id, _) = self.transport.requests().pop().expect("a request out");
-        self.transport.answer(id, outcome)
+    pub fn set_fetches(&self, fetches: bool) {
+        self.fetches.set(fetches);
     }
 
-    /// Answers and lands every round's request still out, oldest first, each with `outcome(url)`.
-    pub(crate) fn answer(&mut self, outcome: impl Fn(&str) -> TransportOutcome) {
-        for response in self.respond(outcome) {
-            self.land(response);
-        }
+    pub fn set_fetch(&self, unit: UnitId, fetch: UnitFetch) {
+        self.fetch.borrow_mut().insert(unit, fetch);
     }
 
-    /// Answers and lands the newest request with `outcome`.
-    pub(crate) fn answer_last(&mut self, outcome: TransportOutcome) {
-        let response = self.respond_last(outcome);
-        self.land(response);
+    pub fn set_backfill(&self, unit: UnitId, backfill: UnitBackfill) {
+        self.backfill.borrow_mut().insert(unit, backfill);
     }
-}
 
-/// A currency on Frankfurter, quoted in aud.
-#[cfg(test)]
-pub(crate) fn currency(code: &str) -> UnitRow {
-    UnitRow::new(
-        code.into(),
-        code.into(),
-        UnitKind::Currency,
-        Precision::of_kind(UnitKind::Currency),
-        PriceLink {
-            source: "frankfurter".into(),
-            symbol: code.into(),
-            quote: UnitId::SEED_AUD,
-        },
-    )
-}
+    /// What `unit`'s `grain` window starting `first` shows.
+    pub fn set_fine(&self, unit: UnitId, grain: Grain, first: Date, state: FineState) {
+        self.fine.borrow_mut().insert((unit, grain, first), state);
+    }
 
-/// A provider's answer: `status`, `body` and the raw `Retry-After` header `retry_after`.
-#[cfg(test)]
-pub(crate) fn answered(status: u16, body: &str, retry_after: Option<&str>) -> TransportOutcome {
-    TransportOutcome::Answered {
-        status,
-        body: body.into(),
-        retry_after: retry_after.map(str::to_string),
+    /// Every finer prices ask, in order.
+    pub fn fine_asks(&self) -> Vec<FineAsk> {
+        self.fine_asks.borrow().clone()
     }
 }
 
-/// Offline, whatever was asked.
-#[cfg(test)]
-pub(crate) fn offline(_: &str) -> TransportOutcome {
-    TransportOutcome::Failed(crate::TransportError::Offline)
-}
+impl UnitPricing for FakeUnitPricing {
+    fn sources(&self) -> Vec<PricingSource> {
+        self.sources.borrow().clone().unwrap_or_else(sample_sources)
+    }
 
-/// A rate of 1.5, whatever was asked.
-#[cfg(test)]
-pub(crate) fn priced(_: &str) -> TransportOutcome {
-    answered(200, r#"{"rate":1.5}"#, None)
-}
+    fn unit_fetch(&self, unit: &UnitRow) -> UnitFetch {
+        self.fetch
+            .borrow()
+            .get(&unit.id)
+            .cloned()
+            .unwrap_or_default()
+    }
 
-/// A 429, waiting `retry_after` when it says.
-#[cfg(test)]
-pub(crate) fn throttled(retry_after: Option<&str>) -> TransportOutcome {
-    answered(429, "", retry_after)
-}
+    fn unit_backfill(&self, unit: &UnitRow) -> UnitBackfill {
+        self.backfill
+            .borrow()
+            .get(&unit.id)
+            .cloned()
+            .unwrap_or_default()
+    }
 
-/// A 404 for `code`'s request, a price for every other.
-#[cfg(test)]
-pub(crate) fn missing(code: &'static str) -> impl Fn(&str) -> TransportOutcome {
-    move |url| {
-        if url.contains(&format!("/{code}/")) {
-            answered(404, r#"{"message":"not found"}"#, None)
-        } else {
-            priced(url)
-        }
+    fn fine_prices(&self, unit: &UnitRow, grain: Grain, (first, _): (Date, Date)) -> FineState {
+        self.fine
+            .borrow()
+            .get(&(unit.id, grain, first))
+            .cloned()
+            .unwrap_or(FineState::Unasked)
+    }
+
+    fn ask_fine(&self, unit: UnitId, grain: Grain, range: (Date, Date)) {
+        self.fine_asks.borrow_mut().push((unit, grain, range));
+    }
+
+    fn fetches(&self) -> bool {
+        self.fetches.get()
     }
 }
 
-/// Frankfurter's history for EUR in AUD over three past weeks.
-#[cfg(test)]
-pub(crate) fn rates() -> TransportOutcome {
-    answered(
-        200,
-        include_str!("../fixtures/history/frankfurter_rates.json"),
-        None,
-    )
+/// The device's sources with nothing added: Manual entry and the built-ins on their defaults, in
+/// name order, as `lib-prices` builds them (a test there keeps the two in step).
+pub fn sample_sources() -> Vec<PricingSource> {
+    let source = |id: u32, key: &str, name: &str, kinds: &[UnitKind], updates| PricingSource {
+        id: PriceSourceId::seed(id),
+        link_key: key.to_string(),
+        name: name.to_string(),
+        kinds: kinds.to_vec(),
+        updates,
+        grains: vec![Grain::Week],
+        reach: Vec::new(),
+        attribution: None,
+        address: None,
+        has_history: false,
+    };
+    let coingecko = PricingSource {
+        grains: vec![Grain::Week, Grain::Day, Grain::Hour],
+        reach: vec![(Grain::Day, 365), (Grain::Hour, 364)],
+        attribution: Some("Powered by CoinGecko".to_string()),
+        address: Some("https://api.coingecko.com/api/v3".to_string()),
+        has_history: true,
+        ..source(
+            1,
+            "coingecko",
+            "CoinGecko",
+            &[UnitKind::Crypto],
+            Updates::Every15Minutes,
+        )
+    };
+    let frankfurter = PricingSource {
+        grains: vec![Grain::Week, Grain::Day],
+        address: Some("https://api.frankfurter.dev".to_string()),
+        has_history: true,
+        ..source(
+            3,
+            "frankfurter",
+            "Frankfurter",
+            &[UnitKind::Currency],
+            Updates::Daily,
+        )
+    };
+    let manual = PricingSource {
+        id: MANUAL_ENTRY,
+        ..source(
+            0,
+            MANUAL_ENTRY_KEY,
+            "Manual entry",
+            UnitKind::all(),
+            Updates::ManualOnly,
+        )
+    };
+    let yahoo = PricingSource {
+        grains: vec![Grain::Week, Grain::Day, Grain::Hour],
+        reach: vec![(Grain::Hour, 700)],
+        address: Some("https://query1.finance.yahoo.com".to_string()),
+        has_history: true,
+        ..source(
+            2,
+            "yahoo-finance",
+            "Yahoo Finance",
+            &[UnitKind::Equity, UnitKind::FixedIncome, UnitKind::Commodity],
+            Updates::Hourly,
+        )
+    };
+    vec![coingecko, frankfurter, manual, yahoo]
+}
+
+/// A Custom source named `name` at `address`, with a history request, pricing every Kind.
+pub fn custom_source(name: &str, address: &str) -> PricingSource {
+    PricingSource {
+        id: PriceSourceId::new(),
+        link_key: name.to_string(),
+        name: name.to_string(),
+        kinds: UnitKind::all().to_vec(),
+        updates: Updates::Daily,
+        grains: vec![Grain::Week, Grain::Day],
+        reach: Vec::new(),
+        attribution: None,
+        address: Some(address.to_string()),
+        has_history: true,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::COINGECKO;
 
     #[test]
     fn the_sample_seed_holds_aud_btc_and_vas_with_aud_as_base() {
@@ -1037,52 +482,32 @@ mod tests {
     }
 
     #[test]
-    fn the_prices_fixture_lands_a_fetch_now_and_collects_its_toast() {
-        let mut prices = crate::presenter::test_support::prices();
-        FetchNow {
-            id: UnitId::SEED_BTC,
-        }
-        .run(
-            &*prices.ports().borrow(),
-            &mut prices.fetching().borrow_mut(),
-            prices.now(),
-        )
-        .expect("sent");
-        prices.later(Duration::from_secs(1));
-
-        let raised = prices.land(
-            prices
-                .transport()
-                .answer_last(200, r#"{"bitcoin":{"aud":92568}}"#),
-        );
-
+    fn the_fake_pricing_answers_what_a_test_set_and_records_each_fine_ask() {
+        let (fake, pricing) = FakeUnitPricing::default().fetching().shared();
+        let btc = InMemoryPorts::sample(crate::presenter::test_support::now())
+            .units
+            .unit(UnitId::SEED_BTC)
+            .expect("seeded");
+        assert!(pricing.fetches());
         assert_eq!(
-            raised,
-            [Notice::Toast(
-                lib_toast::ToastKind::Success,
-                "Fetched BTC at 92,568.00 AUD".into()
-            )]
+            pricing.linked(&btc.link).map(|source| source.name),
+            Some("CoinGecko".to_string())
         );
-        assert_eq!(prices.notices(), raised.as_slice());
-        assert_eq!(prices.take_notices(), raised);
-        assert!(prices.notices().is_empty());
-    }
+        assert_eq!(pricing.unit_fetch(&btc), UnitFetch::default());
 
-    #[test]
-    fn pushing_a_price_source_replaces_the_one_with_its_id_or_appends_it() {
-        let sources = InMemoryPriceSourcesFile::default();
-        let record = |name: &str| {
-            PriceSourceRecord::BuiltIn(BuiltInOverride {
-                id: COINGECKO,
-                name: name.into(),
-                updates: Updates::Daily,
-            })
+        let failed = UnitFetch {
+            asked: true,
+            last: None,
         };
-        sources.push(record("Coins"));
-        sources.push(record("Gecko"));
-        assert_eq!(sources.records(), vec![record("Gecko")]);
+        fake.set_fetch(UnitId::SEED_BTC, failed.clone());
+        let window = (Date::ymd(2026, 10, 15), Date::ymd(2026, 10, 21));
+        pricing.ask_fine(UnitId::SEED_BTC, Grain::Hour, window);
 
-        sources.remove(COINGECKO).expect("the user's own");
-        assert!(sources.records().is_empty());
+        assert_eq!(pricing.unit_fetch(&btc), failed);
+        assert_eq!(fake.fine_asks(), [(UnitId::SEED_BTC, Grain::Hour, window)]);
+        assert_eq!(
+            pricing.fine_prices(&btc, Grain::Hour, window),
+            FineState::Unasked
+        );
     }
 }

@@ -29,7 +29,7 @@ use crate::colours::Colours;
 use crate::msg;
 use crate::popup::REFERENCE_TERMINAL_WIDTH;
 use crate::units::UnitsSetup;
-use crate::units::router::Router;
+use crate::units::router::{Closed, Router};
 
 /// The popup's width: 78% of the reference terminal, the command popup's.
 const POPUP_WIDTH: u16 = REFERENCE_TERMINAL_WIDTH * 78 / 100;
@@ -150,7 +150,7 @@ impl BaseUnitGuardPopup {
         };
         self.units.commit();
         match closed {
-            Some(Some(_)) => Confirmed::Set(self.to.clone()),
+            Some(Closed::Unit(Some(_))) => Confirmed::Set(self.to.clone()),
             _ => Confirmed::Refused,
         }
     }

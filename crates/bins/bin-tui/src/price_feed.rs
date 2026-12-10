@@ -5,12 +5,12 @@
 
 use std::rc::Rc;
 
-pub use lib_price_feed::Feed;
+pub use lib_prices_fetch::Feed;
 
 /// How each Open Ledger builds its [`Feed`]; `None` when it can't.
 pub type Feeds = Rc<dyn Fn() -> Option<Feed>>;
 
 /// The feed the TUI fetches through: `lib-price-feed`'s on `runtime`, `main`'s Tokio runtime.
 pub fn http(runtime: tokio::runtime::Handle) -> Feeds {
-    Rc::new(move || lib_price_feed::open(runtime.clone()))
+    Rc::new(move || lib_prices_fetch::open(runtime.clone()))
 }

@@ -409,7 +409,7 @@ fn a_unit_only_the_sample_uses_can_be_deleted_from_the_opened_file() {
 
 #[test]
 fn f_on_a_frankfurter_unit_writes_this_weeks_price_and_shows_a_success_toast() {
-    let (transport, responses) = lib_units::fake::FakeTransport::channel();
+    let (transport, responses) = lib_prices::fake::FakeTransport::channel();
     let mut shell = common::fetching_shell(transport.clone(), responses);
     run_command(&mut shell, "settings units");
     press(&mut shell, "o");
@@ -430,7 +430,7 @@ fn f_on_a_frankfurter_unit_writes_this_weeks_price_and_shows_a_success_toast() {
 
 #[test]
 fn f_on_a_coingecko_unit_asks_in_lower_case_and_writes_the_price() {
-    let (transport, responses) = lib_units::fake::FakeTransport::channel();
+    let (transport, responses) = lib_prices::fake::FakeTransport::channel();
     let mut shell = common::fetching_shell(transport.clone(), responses);
     run_command(&mut shell, "settings units");
     press(&mut shell, "o");
@@ -452,7 +452,7 @@ fn f_on_a_coingecko_unit_asks_in_lower_case_and_writes_the_price() {
 
 #[test]
 fn f_after_a_429_waits_out_its_retry_after_and_a_tick_sends_it_once_the_clock_passes() {
-    let (transport, responses) = lib_units::fake::FakeTransport::channel();
+    let (transport, responses) = lib_prices::fake::FakeTransport::channel();
     // A Clock the test moves on, from midday on the fixture day.
     let now = std::sync::Arc::new(std::sync::Mutex::new(common::clock().now()));
     let read = std::sync::Arc::clone(&now);
@@ -491,16 +491,16 @@ fn f_after_a_429_waits_out_its_retry_after_and_a_tick_sends_it_once_the_clock_pa
 
 /// The device's Broker, a Custom source sending one header, for
 /// [`abc_on_a_broker_and_bhp_on_yahoo`].
-fn broker() -> lib_units::PriceSourceRecord {
-    lib_units::PriceSourceRecord::Custom(lib_units::CustomSource {
-        id: lib_units::custom_source_id("Broker"),
+fn broker() -> lib_prices::PriceSourceRecord {
+    lib_prices::PriceSourceRecord::Custom(lib_prices::CustomSource {
+        id: lib_prices::custom_source_id("Broker"),
         name: "Broker".into(),
-        endpoint: lib_units::Endpoint {
+        endpoint: lib_prices::Endpoint {
             address: "https://broker.example".to_string().into(),
             request: "/quote/{symbol}".to_string().into(),
             price_path: "/last".to_string().into(),
-            auth: lib_units::PriceSourceAuth::None,
-            headers: vec![lib_units::RequestHeader {
+            auth: lib_prices::PriceSourceAuth::None,
+            headers: vec![lib_prices::RequestHeader {
                 name: "X-Client".to_string().into(),
                 value: "ledger; v1".to_string().into(),
             }]
@@ -531,7 +531,7 @@ fn abc_on_a_broker_and_bhp_on_yahoo(fakes: &mut lib_database::FakeStores) {
 
 #[test]
 fn f_on_a_custom_sources_and_a_yahoo_unit_sends_their_headers_and_writes_their_prices() {
-    let (transport, responses) = lib_units::fake::FakeTransport::channel();
+    let (transport, responses) = lib_prices::fake::FakeTransport::channel();
     let dir = tempfile::tempdir().expect("a temporary directory");
     let (mut shell, _) = common::fetching_shell_on_device(
         transport.clone(),
@@ -575,7 +575,7 @@ fn f_on_a_custom_sources_and_a_yahoo_unit_sends_their_headers_and_writes_their_p
 
 #[test]
 fn closing_the_ledger_drops_in_flight_fetches_without_writing() {
-    let (transport, responses) = lib_units::fake::FakeTransport::channel();
+    let (transport, responses) = lib_prices::fake::FakeTransport::channel();
     let mut shell = common::fetching_shell(transport.clone(), responses);
     run_command(&mut shell, "settings units");
     press(&mut shell, "o");
@@ -592,7 +592,7 @@ fn closing_the_ledger_drops_in_flight_fetches_without_writing() {
 
 #[test]
 fn f_answered_not_found_warns_and_flags_the_row_the_weekly_prices_and_last_fetch() {
-    let (transport, responses) = lib_units::fake::FakeTransport::channel();
+    let (transport, responses) = lib_prices::fake::FakeTransport::channel();
     let mut shell = common::fetching_shell(transport.clone(), responses);
     run_command(&mut shell, "settings units");
     press(&mut shell, "o");
@@ -616,14 +616,14 @@ fn f_answered_not_found_warns_and_flags_the_row_the_weekly_prices_and_last_fetch
 
 #[test]
 fn f_failing_its_round_warns_and_shows_the_reason_in_last_updated() {
-    let (transport, responses) = lib_units::fake::FakeTransport::channel();
+    let (transport, responses) = lib_prices::fake::FakeTransport::channel();
     let mut shell = common::fetching_shell(transport.clone(), responses);
     run_command(&mut shell, "settings units");
     press(&mut shell, "o");
     press(&mut shell, "j j f");
     transport.answer(
         transport.requests()[0].0,
-        lib_units::TransportOutcome::Failed(lib_units::TransportError::Offline),
+        lib_prices::TransportOutcome::Failed(lib_prices::TransportError::Offline),
     );
     shell.handle_event(Event::Tick);
 
@@ -764,7 +764,7 @@ fn a_medium_terminal_shows_week_close_and_change_only() {
 
 #[test]
 fn f_on_a_price_source_row_fetches_its_units_and_toasts_the_start_then_the_outcome() {
-    let (transport, responses) = lib_units::fake::FakeTransport::channel();
+    let (transport, responses) = lib_prices::fake::FakeTransport::channel();
     let mut shell = common::fetching_shell(transport.clone(), responses);
     run_command(&mut shell, "settings units");
     press(&mut shell, "o");
@@ -899,7 +899,7 @@ fn a_source_a_file_above_the_users_sets_refuses_edit_and_delete_naming_the_file(
 
 #[test]
 fn t_on_a_price_source_row_tests_its_first_unit_and_answers_with_one_toast_writing_nothing() {
-    let (transport, responses) = lib_units::fake::FakeTransport::channel();
+    let (transport, responses) = lib_prices::fake::FakeTransport::channel();
     let mut shell = common::fetching_shell(transport.clone(), responses);
     run_command(&mut shell, "settings units");
     press(&mut shell, "o");
@@ -931,7 +931,7 @@ fn t_on_a_price_source_row_tests_its_first_unit_and_answers_with_one_toast_writi
 
 #[test]
 fn a_built_ins_edit_dialog_tests_its_first_unit_inline() {
-    let (transport, responses) = lib_units::fake::FakeTransport::channel();
+    let (transport, responses) = lib_prices::fake::FakeTransport::channel();
     let mut shell = common::fetching_shell(transport.clone(), responses);
     run_command(&mut shell, "settings units");
     press(&mut shell, "o");
@@ -976,7 +976,7 @@ fn a_built_ins_edit_dialog_tests_its_first_unit_inline() {
 
 #[test]
 fn test_with_symbol_on_an_unsaved_custom_source_shows_no_price_and_its_response_indented() {
-    let (transport, responses) = lib_units::fake::FakeTransport::channel();
+    let (transport, responses) = lib_prices::fake::FakeTransport::channel();
     let mut shell = common::fetching_shell(transport.clone(), responses);
     run_command(&mut shell, "settings units");
     press(&mut shell, "o");
@@ -1048,7 +1048,7 @@ fn aed_held_since_2019(fakes: &mut lib_database::FakeStores) {
     clippy::expect_used,
     reason = "test helper: no history request for AED should fail the test"
 )]
-fn aed_history(transport: &lib_units::fake::FakeTransport) -> (lib_units::RequestId, String) {
+fn aed_history(transport: &lib_prices::fake::FakeTransport) -> (lib_prices::RequestId, String) {
     transport
         .requests()
         .into_iter()
@@ -1059,7 +1059,7 @@ fn aed_history(transport: &lib_units::fake::FakeTransport) -> (lib_units::Reques
 
 #[test]
 fn a_unit_with_accounts_opened_in_2019_fills_its_empty_weeks_back_to_then_on_open() {
-    let (transport, responses) = lib_units::fake::FakeTransport::channel();
+    let (transport, responses) = lib_prices::fake::FakeTransport::channel();
     let mut shell = common::fetching_shell_with(transport.clone(), responses, aed_held_since_2019);
     run_command(&mut shell, "settings units");
     press(&mut shell, "o");
@@ -1072,7 +1072,7 @@ fn a_unit_with_accounts_opened_in_2019_fills_its_empty_weeks_back_to_then_on_ope
     let last_week = lib_units::WeeklyPrice::week_of(common::TODAY).add_days(-7);
     transport.answer(
         id,
-        lib_units::TransportOutcome::Answered {
+        lib_prices::TransportOutcome::Answered {
             status: 200,
             body: format!(r#"[{{"date":"{last_week}","base":"AED","quote":"AUD","rate":2.3456}}]"#),
             retry_after: None,
@@ -1094,7 +1094,7 @@ fn a_unit_with_accounts_opened_in_2019_fills_its_empty_weeks_back_to_then_on_ope
 
 #[test]
 fn a_failed_backfill_says_so_in_place_and_raises_no_toast() {
-    let (transport, responses) = lib_units::fake::FakeTransport::channel();
+    let (transport, responses) = lib_prices::fake::FakeTransport::channel();
     let mut shell = common::fetching_shell_with(transport.clone(), responses, aed_held_since_2019);
     run_command(&mut shell, "settings units");
     press(&mut shell, "o");
@@ -1102,7 +1102,7 @@ fn a_failed_backfill_says_so_in_place_and_raises_no_toast() {
 
     transport.answer(
         id,
-        lib_units::TransportOutcome::Failed(lib_units::TransportError::Offline),
+        lib_prices::TransportOutcome::Failed(lib_prices::TransportError::Offline),
     );
     shell.handle_event(Event::Tick);
 
@@ -1117,7 +1117,7 @@ fn a_failed_backfill_says_so_in_place_and_raises_no_toast() {
 
 #[test]
 fn a_custom_sources_history_request_is_typed_and_tested_after_its_price() {
-    let (transport, responses) = lib_units::fake::FakeTransport::channel();
+    let (transport, responses) = lib_prices::fake::FakeTransport::channel();
     let mut shell = common::fetching_shell(transport.clone(), responses);
     run_command(&mut shell, "settings units");
     press(&mut shell, "o");
@@ -1191,44 +1191,44 @@ fn custom_units(fakes: &mut lib_database::FakeStores) {
 
 /// The device's Custom sources [`custom_units`] links to: Pairs, whose history is a list of
 /// `[ms, close]` pairs, Keyed, keyed by date, and Plain, with no history request.
-fn custom_sources() -> Vec<lib_units::PriceSourceRecord> {
+fn custom_sources() -> Vec<lib_prices::PriceSourceRecord> {
     let mut records = Vec::new();
-    let mut source = |name: &str, history: Option<lib_units::HistoryEndpoint>| {
-        lib_units::add_custom_source(
+    let mut source = |name: &str, history: Option<lib_prices::HistoryEndpoint>| {
+        lib_prices::add_custom_source(
             &mut records,
             name.into(),
-            lib_units::Endpoint {
+            lib_prices::Endpoint {
                 address: "https://rates.example".to_string().into(),
                 request: "/{symbol}".to_string().into(),
                 price_path: "/price".to_string().into(),
-                auth: lib_units::PriceSourceAuth::None,
+                auth: lib_prices::PriceSourceAuth::None,
                 headers: Vec::new().into(),
                 batch: None,
-                history: history.map(lib_units::HistoryRef::from),
+                history: history.map(lib_prices::HistoryRef::from),
             },
             lib_units::Updates::Daily,
         );
     };
     source(
         "Pairs",
-        Some(lib_units::HistoryEndpoint {
+        Some(lib_prices::HistoryEndpoint {
             request: "/pairs/{symbol}?from={from_unix}&to={to_unix}"
                 .to_string()
                 .into(),
             series_path: "/prices".to_string().into(),
             date_path: "/0".to_string().into(),
             price_path: "/1".to_string().into(),
-            shape: lib_units::SeriesShape::Points,
+            shape: lib_prices::SeriesShape::Points,
         }),
     );
     source(
         "Keyed",
-        Some(lib_units::HistoryEndpoint {
+        Some(lib_prices::HistoryEndpoint {
             request: "/keyed/{symbol}?from={from}&to={to}".to_string().into(),
             series_path: "/rates".to_string().into(),
             date_path: "".into(),
             price_path: "/{quote}".to_string().into(),
-            shape: lib_units::SeriesShape::Keyed,
+            shape: lib_prices::SeriesShape::Keyed,
         }),
     );
     source("Plain", None);
@@ -1237,7 +1237,7 @@ fn custom_sources() -> Vec<lib_units::PriceSourceRecord> {
 
 #[test]
 fn a_custom_source_backfills_from_either_shape_and_one_without_a_history_request_says_so() {
-    let (transport, responses) = lib_units::fake::FakeTransport::channel();
+    let (transport, responses) = lib_prices::fake::FakeTransport::channel();
     let dir = tempfile::tempdir().expect("a temporary directory");
     let (mut shell, _) = common::fetching_shell_on_device(
         transport.clone(),
@@ -1269,7 +1269,7 @@ fn a_custom_source_backfills_from_either_shape_and_one_without_a_history_request
     let answer = |id, body: String| {
         transport.answer(
             id,
-            lib_units::TransportOutcome::Answered {
+            lib_prices::TransportOutcome::Answered {
                 status: 200,
                 body,
                 retry_after: None,
@@ -1302,7 +1302,7 @@ fn a_custom_source_backfills_from_either_shape_and_one_without_a_history_request
 
 #[test]
 fn z_in_btcs_prices_view_steps_to_daily_prices_naming_the_grain_and_back_to_weekly() {
-    let (transport, responses) = lib_units::fake::FakeTransport::channel();
+    let (transport, responses) = lib_prices::fake::FakeTransport::channel();
     let mut shell = common::fetching_shell(transport.clone(), responses);
     run_command(&mut shell, "settings units");
     press(&mut shell, "o");
@@ -1337,7 +1337,7 @@ fn z_in_btcs_prices_view_steps_to_daily_prices_naming_the_grain_and_back_to_week
 
 #[test]
 fn a_failed_daily_request_says_why_in_place_without_a_toast() {
-    let (transport, responses) = lib_units::fake::FakeTransport::channel();
+    let (transport, responses) = lib_prices::fake::FakeTransport::channel();
     let mut shell = common::fetching_shell(transport.clone(), responses);
     run_command(&mut shell, "settings units");
     press(&mut shell, "o");
@@ -1355,7 +1355,7 @@ fn a_failed_daily_request_says_why_in_place_without_a_toast() {
 
 #[test]
 fn units_fetch_all_from_the_palette_fetches_every_source_and_lands_each_price() {
-    let (transport, responses) = lib_units::fake::FakeTransport::channel();
+    let (transport, responses) = lib_prices::fake::FakeTransport::channel();
     let mut shell = common::fetching_shell(transport.clone(), responses);
 
     run_command(&mut shell, "units fetch-all");
@@ -1373,7 +1373,7 @@ fn units_fetch_all_from_the_palette_fetches_every_source_and_lands_each_price() 
     let coingecko = transport.requests()[0].0;
     transport.answer(
         coingecko,
-        lib_units::TransportOutcome::Answered {
+        lib_prices::TransportOutcome::Answered {
             status: 200,
             body: r#"{"bitcoin":{"aud":92568}}"#.to_string(),
             retry_after: None,
@@ -1404,8 +1404,8 @@ fn btc_on_a_broker_this_device_lacks(fakes: &mut lib_database::FakeStores) {
     reason = "test helper: a temporary directory that can't be made fails the test"
 )]
 fn on_btc_not_on_this_device(
-    transport: lib_units::fake::FakeTransport,
-    responses: std::sync::mpsc::Receiver<lib_units::PriceResponse>,
+    transport: lib_prices::fake::FakeTransport,
+    responses: std::sync::mpsc::Receiver<lib_prices::PriceResponse>,
 ) -> (bin_tui::shell::Shell, tempfile::TempDir) {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let (mut shell, _) = common::fetching_shell_on_device(
@@ -1422,7 +1422,7 @@ fn on_btc_not_on_this_device(
 
 #[test]
 fn a_unit_not_on_this_device_reads_so_in_the_table_and_summary_and_is_never_fetched() {
-    let (transport, responses) = lib_units::fake::FakeTransport::channel();
+    let (transport, responses) = lib_prices::fake::FakeTransport::channel();
     let (mut shell, _dir) = on_btc_not_on_this_device(transport.clone(), responses);
 
     let frame = large(&mut shell);
@@ -1442,7 +1442,7 @@ fn a_unit_not_on_this_device_reads_so_in_the_table_and_summary_and_is_never_fetc
 
 #[test]
 fn p_adds_the_missing_source_under_its_name_and_the_unit_reads_it_and_fetches() {
-    let (transport, responses) = lib_units::fake::FakeTransport::channel();
+    let (transport, responses) = lib_prices::fake::FakeTransport::channel();
     let (mut shell, dir) = on_btc_not_on_this_device(transport.clone(), responses);
 
     press(&mut shell, "p");
@@ -1476,7 +1476,7 @@ fn p_adds_the_missing_source_under_its_name_and_the_unit_reads_it_and_fetches() 
 
 #[test]
 fn cancel_on_add_price_source_leaves_the_unit_not_on_this_device() {
-    let (transport, responses) = lib_units::fake::FakeTransport::channel();
+    let (transport, responses) = lib_prices::fake::FakeTransport::channel();
     let (mut shell, _dir) = on_btc_not_on_this_device(transport, responses);
 
     press(&mut shell, "p");

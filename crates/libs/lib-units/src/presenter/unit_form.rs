@@ -6,6 +6,8 @@
 //! has no Symbol or Quoted in to fill, so those fields are hidden and `Tab` skips them. The options
 //! are copied when the Dialog opens, as the Dialog is modal and nothing changes them under it.
 
+use std::rc::Rc;
+
 use lib_core::{Clock, PriceSourceId, UnitId, UnitKind};
 use lib_locale::Label as _;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
@@ -16,7 +18,7 @@ use lib_viper::view::{Choice, DialogFrame, Hint, SelectList, SelectView, TextFie
 
 use super::{UnitChange, UnitsOutcome, cycle, unique_label, uses_text};
 use crate::interactor::{AddUnit, EditUnit};
-use crate::protocols::{SharedPorts, SharedPriceSources};
+use crate::protocols::{SharedPorts, UnitPricing};
 use crate::{Error, MANUAL_ENTRY, Precision, PrecisionStep, PriceLink, UnitUse, msg};
 
 /// The form's fields, in `Tab` order: the mockup's reading order, Code and Type, Name and
@@ -111,7 +113,7 @@ pub struct UnitFormViewModel {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct SourceOption {
     id: PriceSourceId,
-    /// What a link names it by ([`crate::PriceSource::link_key`]).
+    /// What a link names it by ([`crate::PricingSource::link_key`]).
     key: String,
     /// A source the edited Unit's link names that this device lacks: kept, marked, as the
     /// current choice, so saving never rewrites the link.
@@ -122,8 +124,8 @@ struct SourceOption {
 
 pub struct UnitFormPresenter {
     ports: SharedPorts,
-    /// The device's Price Sources, which a link must name.
-    device_sources: SharedPriceSources,
+    /// The sources on this device, which a link must name.
+    pricing: Rc<dyn UnitPricing>,
     clock: Clock,
     keys: DialogKeys,
     /// The Unit an Edit rewrites; `None` for Add.
@@ -151,11 +153,11 @@ impl UnitFormPresenter {
     /// `keys` are the Dialog keymap's chords, which its hints show.
     pub fn add(
         ports: SharedPorts,
-        sources: SharedPriceSources,
+        pricing: Rc<dyn UnitPricing>,
         clock: Clock,
         keys: DialogKeys,
     ) -> Self {
-        let mut form = Self::blank(ports, sources, clock, keys);
+        let mut form = Self::blank(ports, pricing, clock, keys);
         if let Some(base) = form.base() {
             form.quote.choose_value(&base);
         }
@@ -167,13 +169,13 @@ impl UnitFormPresenter {
     /// Type changes, so opening and saving never rewrites it.
     pub fn edit(
         ports: SharedPorts,
-        sources: SharedPriceSources,
+        pricing: Rc<dyn UnitPricing>,
         clock: Clock,
         id: UnitId,
         keys: DialogKeys,
     ) -> Option<Self> {
         let unit = ports.borrow().units().unit(id)?;
-        let mut form = Self::blank(ports, sources, clock, keys);
+        let mut form = Self::blank(ports, pricing, clock, keys);
         if let Some(quote) = Some(unit.link.quote)
             .filter(|quote| form.quote.options().iter().any(|c| c.value == *quote))
             .or_else(|| form.base())
@@ -185,10 +187,7 @@ impl UnitFormPresenter {
         form.name.set_text(unit.name);
         form.kind.choose_value(&unit.kind);
         form.precision.set_text(unit.precision.to_string());
-        let linked = {
-            let catalogue = form.device_sources.catalogue();
-            catalogue.linked(&unit.link).map(|source| source.id)
-        };
+        let linked = form.pricing.linked(&unit.link).map(|source| source.id);
         // A link to a source this device lacks keeps its name, marked, as the current choice, an
         // option of its own offered for every Kind (`GLOSSARY.md`'s not on this device).
         let chosen = linked.unwrap_or_else(|| {
@@ -211,27 +210,31 @@ impl UnitFormPresenter {
 
     fn blank(
         ports: SharedPorts,
-        device_sources: SharedPriceSources,
+        pricing: Rc<dyn UnitPricing>,
         clock: Clock,
         keys: DialogKeys,
     ) -> Self {
         let (sources, quotes) = {
             let ports = ports.borrow();
-            let catalogue = device_sources.catalogue();
-            let manual = catalogue.manual_name();
+            let listed = pricing.sources();
+            let manual = listed
+                .iter()
+                .find(|source| source.is_manual())
+                .map_or_else(lib_locale::msg::price_source_manual_entry, |source| {
+                    source.name.clone()
+                });
             // Manual entry is labelled first so a Custom source named the same takes the suffix.
-            let mut seen = vec![manual.to_string()];
-            let sources = catalogue
-                .sources()
+            let mut seen = vec![manual.clone()];
+            let sources = listed
                 .iter()
                 .map(|source| SourceOption {
                     id: source.id,
-                    key: source.link_key().to_string(),
+                    key: source.link_key.clone(),
                     missing: false,
                     label: if source.id == MANUAL_ENTRY {
-                        manual.to_string()
+                        manual.clone()
                     } else {
-                        unique_label(source.name, &mut seen)
+                        unique_label(&source.name, &mut seen)
                     },
                     kinds: UnitKind::all()
                         .iter()
@@ -269,7 +272,7 @@ impl UnitFormPresenter {
             .collect();
         let mut form = Self {
             ports,
-            device_sources,
+            pricing,
             clock,
             keys,
             editing: None,
@@ -716,7 +719,7 @@ impl UnitFormPresenter {
                     link,
                     created_on: self.clock.now().date_utc(),
                 }
-                .run(ports.units, &*self.device_sources)
+                .run(ports.units, &*self.pricing)
                 .map_err(refusal_text),
                 Some(_) => EditUnit {
                     id,
@@ -726,7 +729,7 @@ impl UnitFormPresenter {
                     precision,
                     link,
                 }
-                .run(ports.units, &*self.device_sources)
+                .run(ports.units, &*self.pricing)
                 .map_err(refusal_text),
             }
         };
@@ -762,7 +765,11 @@ mod tests {
     use super::super::test_support::{hints, pairs, sourced};
     use super::*;
     use crate::fake::{RecordingRouter, RouterCall};
-    use crate::{COINGECKO, FRANKFURTER, YAHOO_FINANCE};
+    use lib_core::PriceSourceId;
+
+    /// The built-ins' ids, as `lib-prices` fixes them: the Source select's values.
+    const COINGECKO: PriceSourceId = PriceSourceId::seed(1);
+    const FRANKFURTER: PriceSourceId = PriceSourceId::seed(3);
     use lib_viper::text_field::TextEdit;
 
     fn send(form: &mut UnitFormPresenter, events: Vec<UnitFormEvent>) -> Vec<RouterCall> {
@@ -1126,13 +1133,8 @@ mod tests {
             Some("This unit was removed while the dialog was open.")
         );
 
-        let custom = crate::interactor::AddPriceSource {
-            name: "Broker".into(),
-            endpoint: crate::built_in(YAHOO_FINANCE).unwrap().endpoint.clone(),
-            updates: crate::Updates::Daily,
-        }
-        .run(&*sources)
-        .unwrap();
+        let custom = crate::fake::custom_source("Broker", "https://broker.example");
+        sources.add_source(custom.clone());
         let mut add =
             UnitFormPresenter::add(shared, sources.clone(), form_clock(), DialogKeys::default());
         send(
@@ -1144,7 +1146,7 @@ mod tests {
             ]
             .concat(),
         );
-        sources.device.borrow_mut().sources.clear();
+        sources.remove_source("Broker");
         assert_eq!(send(&mut add, vec![UnitFormEvent::Confirm]), []);
         assert_eq!(
             add.view_model().refusal.as_deref(),

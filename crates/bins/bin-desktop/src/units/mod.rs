@@ -1,6 +1,7 @@
 //! The Units module's Desktop half (`docs/development/viper-architecture.md`): the Views for the
 //! Units Settings page and its Dialogs, and `impl UnitsRouter`. Every rule, every piece of text and
-//! the keymap are `lib-units`'; this folder turns gpui keys and clicks into Presenter events and
+//! the keymap are `lib-units`' and, for the Price Sources table and its Dialogs, `lib-prices`'
+//! (ADR-0077); this folder turns gpui keys and clicks into Presenter events and
 //! draws the view models.
 //!
 //! - `view/page.rs` is the page Presenter's `PageView`: the generic `ModulePage` hosts it
@@ -18,15 +19,19 @@
 //!
 //! The ports are `lib_units::SharedPorts`, which `LedgerPorts::units()` hands the page and its
 //! Dialogs with usage and holdings read from the other domains' stores (#1052, #1084), beside the
-//! device's Price Sources, `lib_units::SharedPriceSources`, which outlive the Ledger (#1855).
+//! device's Price Sources, `lib_prices::SharedPriceSources`, which outlive the Ledger (#1855).
 
 mod router;
 mod view;
 
+use std::rc::Rc;
+
 use gpui::{App, WeakEntity};
 use lib_core::configuration::KeyBindingConfig;
-use lib_units::presenter::{PriceSourcesTablePresenter, UnitsPagePresenter};
-use lib_units::{SharedPorts, SharedPriceSources};
+use lib_prices::SharedPriceSources;
+use lib_prices::presenter::{DevicePricing, LedgerPricing, PriceSourcesTablePresenter};
+use lib_units::presenter::UnitsPagePresenter;
+use lib_units::{SharedPorts, UnitPricing};
 pub use router::units_page;
 pub(crate) use view::dialog::{help, refusal};
 pub use view::page::UnitsView;
@@ -43,7 +48,7 @@ pub type PriceSourcesPage = ModulePage<PriceSourcesTablePresenter>;
 
 /// The Price Sources table as the UI tests read it: its view model.
 #[doc(hidden)]
-pub type SettingsPriceSourcesSnapshot = lib_units::presenter::PriceSourcesTableViewModel;
+pub type SettingsPriceSourcesSnapshot = lib_prices::presenter::PriceSourcesTableViewModel;
 
 /// The Units page as the UI tests read it: its view model.
 #[doc(hidden)]
@@ -98,6 +103,9 @@ pub struct UnitsSetup {
     pub ports: SharedPorts,
     /// The device's Price Sources and their API keys, in `personal-ledger.conf` (#1855).
     pub sources: SharedPriceSources,
+    /// What the Units Presenters read of pricing (`lib-units`' `UnitPricing`): `lib-prices`'
+    /// `LedgerPricing` while the Ledger fetches, else `DevicePricing` over `sources`.
+    pub pricing: Rc<dyn UnitPricing>,
     /// The Unit Deletion module's port over the Units and Institutions stores, which Delete unit
     /// writes through (#903).
     pub deletion: lib_unit_deletion::SharedUnitDeletion,
@@ -106,7 +114,7 @@ pub struct UnitsSetup {
     pub clock: lib_core::Clock,
     /// The Open Ledger's price fetching, which the price source forms test through; `None` with
     /// no price feed, when they offer no test.
-    pub fetching: Option<lib_units::SharedFetching>,
+    pub fetching: Option<lib_prices::SharedFetching>,
     /// The Price Sources table beside the Units table, where the Units page's Router answers its
     /// hand-offs (fetch, test, add or open a Unit's source); `None` until [`UnitsView`] hosts both.
     pub price_sources: Option<WeakEntity<PriceSourcesPage>>,
@@ -118,18 +126,26 @@ impl UnitsSetup {
     pub fn new(
         ports: SharedPorts,
         sources: SharedPriceSources,
-        fetching: Option<lib_units::SharedFetching>,
+        fetching: Option<lib_prices::SharedFetching>,
         deletion: lib_unit_deletion::SharedUnitDeletion,
         dialog_keys: crate::dialog_keys::LiveDialogKeys,
         clock: lib_core::Clock,
         config: &KeyBindingConfig,
     ) -> (UnitsPagePresenter, Self) {
+        let pricing: Rc<dyn UnitPricing> = match &fetching {
+            Some(fetching) => Rc::new(LedgerPricing::new(
+                ports.clone(),
+                fetching.clone(),
+                clock.clone(),
+            )),
+            None => Rc::new(DevicePricing::new(sources.clone())),
+        };
         let presenter =
-            UnitsPagePresenter::new(ports.clone(), sources.clone(), clock.clone(), config)
-                .with_fetching(fetching.clone());
+            UnitsPagePresenter::new(ports.clone(), pricing.clone(), clock.clone(), config);
         let setup = Self {
             ports,
             sources,
+            pricing,
             deletion,
             dialog_keys,
             clock,
@@ -152,6 +168,7 @@ impl UnitsSetup {
         let setup = Self {
             ports: self.ports.clone(),
             sources: self.sources.clone(),
+            pricing: self.pricing.clone(),
             deletion: self.deletion.clone(),
             dialog_keys: self.dialog_keys.clone(),
             clock: self.clock.clone(),
@@ -171,7 +188,7 @@ impl UnitsSetup {
         let config = KeyBindingConfig::default();
         Self::new(
             ports.units(),
-            lib_units::fake::no_sources(),
+            lib_prices::fake::no_sources(),
             None,
             ports.unit_deletion(),
             crate::dialog_keys::LiveDialogKeys::new(lib_viper::dialog::DialogKeys::of(

@@ -86,13 +86,15 @@ allow-wildcard-paths = true
 # `rmcp`, `axum` sits beside the Sync Server, and `tokio` is the bins', the adapter crates' and its
 # own ecosystem's, so no feature crate's `assistant.rs` reaches a transport. A new third-party
 # crate that wraps `tokio` joins its list.
-# `lib_price_feed` is the second adapter crate (ADR-0062): the only crate doing HTTP for a feature
+# `lib_prices_fetch` is the second adapter crate (ADR-0062): the only crate doing HTTP for a feature
 # crate, so only it and the Sync Server (its test-only use in `tests/auth_flow.rs`) wrap `reqwest`,
 # and only the two Clients build it. `lib_mcp` is the MCP adapter crate and the Assistant host
 # (ADR-0071): only the two Clients build it, it may depend on `lib_assistant`, whose ports it
 # answers, `lib_config`, which it answers the device ports over, and `reqwest` only as a
-# dev-dependency, for its end-to-end test, as in `bin_sync_server`. `lib_price_feed` also answers
-# `lib_units`' `PriceSourcesFile` over `lib_config`'s Price Source sections (#1855).
+# dev-dependency, for its end-to-end test, as in `bin_sync_server`. `lib_prices_fetch` also answers
+# `lib_prices`' `PriceSourcesFile` over `lib_config`'s Price Source sections (#1855). `lib_prices` is
+# the cross-domain module over `lib_units` whose ports it answers (ADR-0077): only the two Clients
+# and the adapter build it.
 deny = [
   { crate = "chrono", wrappers = ["gpui-component"], reason = "unmaintained (RUSTSEC-2026-0543): the date seam in lib_core is the workspace's one door to dates and times, so only gpui-component may still pull it in (ADR-0066)" },
   { crate = "gpui", wrappers = ["bin_desktop", "gpui-component"], reason = "UI toolkit: only bin-desktop may depend on it (VIPER Dependencies rule)" },
@@ -115,11 +117,12 @@ deny = [
   { crate = "lib_dashboard", wrappers = ["bin_desktop", "lib_database"], reason = "the Dashboard module: only the bins and the adapter answering its read ports may depend on it (VIPER Dependencies rule)" },
   { crate = "rmcp", wrappers = ["lib_mcp"], reason = "MCP transport: only the MCP adapter crate may depend on it, so every feature crate's assistant.rs stays transport-free (ADR-0069, ADR-0071)" },
   { crate = "axum", wrappers = ["bin_sync_server", "lib_mcp", "tonic"], reason = "HTTP server: only the Sync Server and the MCP adapter crate may depend on it, never a feature crate (ADR-0069, ADR-0071)" },
-  { crate = "tokio", wrappers = ["bin_desktop", "bin_sync_server", "bin_tui", "lib_database", "lib_mcp", "lib_price_feed", "axum", "h2", "hyper", "hyper-rustls", "hyper-timeout", "hyper-util", "quinn", "reqwest", "rmcp", "sqlx-core", "sqlx-macros-core", "tokio-rustls", "tokio-socks", "tokio-stream", "tokio-util", "tonic", "tower", "zed-reqwest"], reason = "async runtime: only the bins and the adapter crates may depend on it, never a feature crate, whose assistant.rs is transport-free (ADR-0069); the rest are the runtime's own ecosystem crates" },
-  { crate = "reqwest", wrappers = ["lib_price_feed", "bin_sync_server", "lib_mcp"], reason = "HTTP: only the price feed adapter, and the Sync Server's and the MCP adapter's tests, may depend on it (ADR-0062, ADR-0071)" },
-  { crate = "lib_price_feed", wrappers = ["bin_desktop", "bin_tui"], reason = "price fetch adapter: only the two Clients may depend on it (ADR-0062)" },
+  { crate = "tokio", wrappers = ["bin_desktop", "bin_sync_server", "bin_tui", "lib_database", "lib_mcp", "lib_prices_fetch", "axum", "h2", "hyper", "hyper-rustls", "hyper-timeout", "hyper-util", "quinn", "reqwest", "rmcp", "sqlx-core", "sqlx-macros-core", "tokio-rustls", "tokio-socks", "tokio-stream", "tokio-util", "tonic", "tower", "zed-reqwest"], reason = "async runtime: only the bins and the adapter crates may depend on it, never a feature crate, whose assistant.rs is transport-free (ADR-0069); the rest are the runtime's own ecosystem crates" },
+  { crate = "reqwest", wrappers = ["lib_prices_fetch", "bin_sync_server", "lib_mcp"], reason = "HTTP: only the price feed adapter, and the Sync Server's and the MCP adapter's tests, may depend on it (ADR-0062, ADR-0071)" },
+  { crate = "lib_prices_fetch", wrappers = ["bin_desktop", "bin_tui"], reason = "price fetch adapter: only the two Clients may depend on it (ADR-0062)" },
+  { crate = "lib_prices", wrappers = ["bin_desktop", "bin_tui", "lib_prices_fetch"], reason = "cross-domain module: only the two Clients and its adapter may depend on it (ADR-0077, VIPER Dependencies rule)" },
   { crate = "lib_settings", wrappers = ["bin_desktop", "bin_tui", "lib_commands", "lib_database"], reason = "the Settings module: only the two Clients and the adapter answering its ports may depend on it (VIPER Dependencies rule)" },
-  { crate = "lib_config", wrappers = ["bin_desktop", "bin_tui", "bin_sync_server", "lib_database", "lib_mcp", "lib_price_feed"], reason = "Configuration: only the bins and the adapters (lib_mcp for the Assistants' sections and [AI-Assistants], ADR-0071, ADR-0076; lib_price_feed for the Price Source sections, #1855) may depend on it, a feature crate takes KeyBindingConfig from lib_core (VIPER Dependencies rule)" },
+  { crate = "lib_config", wrappers = ["bin_desktop", "bin_tui", "bin_sync_server", "lib_database", "lib_mcp", "lib_prices_fetch"], reason = "Configuration: only the bins and the adapters (lib_mcp for the Assistants' sections and [AI-Assistants], ADR-0071, ADR-0076; lib_prices_fetch for the Price Source sections, #1855) may depend on it, a feature crate takes KeyBindingConfig from lib_core (VIPER Dependencies rule)" },
   { crate = "lib_tracing", wrappers = ["bin_desktop", "bin_tui", "bin_sync_server", "lib_config"], reason = "telemetry: only the bins and lib_config may depend on it (VIPER Dependencies rule)" },
 ]
 

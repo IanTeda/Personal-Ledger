@@ -1,22 +1,21 @@
 //! The detail pane the Units page docks at X-Large (DESKTOP-125, DESKTOP-140): the Units table's
-//! selected Unit's UNIT, PRICE HISTORY, PRICE SOURCE, PRICE and ACCOUNTS groups, or the Price
-//! Sources table's selected source's PRICE SOURCE and VALUES, then that table's own ACTIVITY. Built
-//! only while docked, as part of each table's view model; the Client draws the focused table's.
+//! selected Unit's UNIT, PRICE HISTORY, PRICE SOURCE, PRICE and ACCOUNTS groups, then its own
+//! ACTIVITY. Built only while docked, as part of the table's view model. Its types are shared with
+//! `lib-prices`' Price Sources table, whose pane holds a source's PRICE SOURCE and VALUES; the
+//! Client draws the focused table's.
 
 use lib_core::{Money, Timestamp, UnitId};
 use lib_locale::Label as _;
 use lib_locale::format::{AmountStyle, ago, format_amount};
 use lib_viper::view::count;
 
-use super::fetch_text::{Asked, last_fetch_text};
+use super::fetch_text::last_fetch_text;
 use super::price_history::PriceHistory;
-use super::price_sources_table::{PriceSourcesTableEvent, SourceKind};
 use super::unit_prices::price_figures;
 use super::units_page::{ActivityLine, MenuAction, UnitsPageEvent, UnitsRow};
-use super::{joined, updates_label};
-use crate::fetching::PriceFetching;
-use crate::protocols::{KeyState, SourceCatalogue, UnitsPorts};
-use crate::{MANUAL_ENTRY, PriceSource, PriceSourceAuth, SourceOrigin, UnitRow, last_fetched, msg};
+use super::updates_label;
+use crate::protocols::{UnitPricing, UnitsPorts};
+use crate::{PricingSource, UnitRow, msg};
 
 /// The ✗ before LAST UPDATED for a source that hasn't fetched yet. A glyph, not a Message; both
 /// Clients draw it from here.
@@ -65,7 +64,7 @@ pub struct Fact {
 }
 
 impl Fact {
-    pub(super) fn plain(label: String, value: String) -> Self {
+    pub fn plain(label: String, value: String) -> Self {
         Self {
             label,
             value,
@@ -73,7 +72,7 @@ impl Fact {
         }
     }
 
-    fn mono(label: String, value: String) -> Self {
+    pub fn mono(label: String, value: String) -> Self {
         Self {
             label,
             value,
@@ -185,18 +184,17 @@ pub struct ActivityGroup {
 /// What the pane reads, gathered once per view model.
 pub(super) struct PaneInput<'a> {
     pub ports: &'a dyn UnitsPorts,
-    /// The device's Price Sources, with their keys.
-    pub catalogue: &'a SourceCatalogue,
     pub units: &'a [UnitRow],
-    pub sources: &'a [PriceSource<'a>],
+    /// The sources on this device.
+    pub sources: &'a [PricingSource],
     pub base: UnitId,
     /// The table's own outcomes.
     pub activity: &'a [ActivityLine],
     pub now: Timestamp,
     /// The selected Unit's PRICE HISTORY, which the page builds for its own section too.
     pub history: Option<&'a PriceHistory>,
-    /// The Client's fetching state, for the Last fetch facts; `None` with no fetching.
-    pub fetching: Option<&'a PriceFetching>,
+    /// What the pane shows of pricing: the Last fetch facts, and whether fetching is offered.
+    pub pricing: &'a dyn UnitPricing,
 }
 
 /// The Units table's pane for its selected `unit`.
@@ -219,26 +217,20 @@ pub(super) fn unit_pane(input: &PaneInput<'_>, unit: Option<&UnitRow>) -> Detail
     with_activity(input, groups)
 }
 
-/// The Price Sources table's pane for its selected `source`.
-pub(super) fn source_pane(
-    input: &PaneInput<'_>,
-    source: Option<&PriceSource<'_>>,
-) -> DetailPane<PriceSourcesTableEvent> {
-    let groups = match source {
-        Some(source) => vec![
-            PaneGroup::Source(source_group(input, source)),
-            PaneGroup::Values(values_group(input, source)),
-        ],
-        None => Vec::new(),
-    };
-    with_activity(input, groups)
+/// `groups`, then the table's ACTIVITY.
+fn with_activity(input: &PaneInput<'_>, groups: Vec<PaneGroup>) -> DetailPane {
+    with_activity_of(input.activity, groups)
 }
 
-/// `groups`, then the table's ACTIVITY.
-fn with_activity<E>(input: &PaneInput<'_>, mut groups: Vec<PaneGroup<E>>) -> DetailPane<E> {
+/// `groups`, then a table's ACTIVITY of `activity`: the Units table's or the Price Sources
+/// table's.
+pub fn with_activity_of<E>(
+    activity: &[ActivityLine],
+    mut groups: Vec<PaneGroup<E>>,
+) -> DetailPane<E> {
     groups.push(PaneGroup::Activity(ActivityGroup {
         heading: msg::units_pane_activity(),
-        lines: input.activity.to_vec(),
+        lines: activity.to_vec(),
         note: msg::units_pane_activity_note(),
     }));
     DetailPane { groups }
@@ -256,7 +248,7 @@ fn code_of(units: &[UnitRow], id: UnitId) -> String {
 
 /// An amount at the Precision of the Unit it is in, followed by that Unit's code:
 /// `148,212.40 aud`. A Unit that is gone, a quote mid-delete, leaves the amount at its own places.
-pub(super) fn amount(money: &Money, unit: Option<&UnitRow>) -> String {
+pub fn amount(money: &Money, unit: Option<&UnitRow>) -> String {
     let (style, code) = unit.map_or((AmountStyle::own(), ""), |unit| {
         (
             AmountStyle::fixed(unit.precision.places()),
@@ -266,12 +258,13 @@ pub(super) fn amount(money: &Money, unit: Option<&UnitRow>) -> String {
     format!("{} {code}", format_amount(money, style).text)
 }
 
-fn not_fetched() -> String {
+/// `✗ Not fetched yet`, for a source or Unit with no price fetched.
+pub fn not_fetched() -> String {
     format!("{NOT_FETCHED_GLYPH} {}", msg::units_not_fetched_yet())
 }
 
 /// The buttons for `actions`, each sent as `event` builds it.
-fn buttons<E>(actions: &[MenuAction], event: impl Fn(MenuAction) -> E) -> Vec<PaneButton<E>> {
+pub fn buttons<E>(actions: &[MenuAction], event: impl Fn(MenuAction) -> E) -> Vec<PaneButton<E>> {
     actions
         .iter()
         .map(|action| PaneButton {
@@ -311,7 +304,7 @@ fn unit_group(input: &PaneInput<'_>, unit: &UnitRow) -> UnitGroup {
             &MenuAction::for_unit(
                 unit,
                 input.sources.iter().any(|source| unit.link.names(source)),
-                input.fetching.is_some(),
+                input.pricing.fetches(),
             ),
             |action| UnitsPageEvent::Action(action, UnitsRow::Unit(unit.id)),
         ),
@@ -363,12 +356,10 @@ fn linked_source(input: &PaneInput<'_>, unit: &UnitRow) -> SourceGroup {
         };
     };
     let mut facts = vec![
-        Fact::plain(msg::units_column_source(), source.name.to_string()),
+        Fact::plain(msg::units_column_source(), source.name.clone()),
         Fact::mono(
             msg::units_pane_url(),
-            source
-                .endpoint()
-                .map_or_else(msg::units_none, |endpoint| endpoint.address.to_string()),
+            source.address.clone().unwrap_or_else(msg::units_none),
         ),
         Fact::plain(
             msg::units_price_source_field_updates(),
@@ -381,18 +372,10 @@ fn linked_source(input: &PaneInput<'_>, unit: &UnitRow) -> SourceGroup {
                 .map_or_else(not_fetched, |price| ago(input.now.since(price.written_at))),
         ),
     ];
-    if let Some(last) = input
-        .fetching
-        .and_then(|fetching| fetching.unit_fetch(unit, source))
-    {
-        let quote = quote.map(|quote| quote.code.as_str()).unwrap_or_default();
-        let asked = Asked {
-            symbol: &unit.link.symbol,
-            quote,
-        };
+    if let Some(last) = input.pricing.unit_fetch(unit).last {
         facts.push(Fact::plain(
             msg::units_pane_last_fetch(),
-            last_fetch_text(last, input.now, source.name, Some(asked)),
+            last_fetch_text(&last, input.now),
         ));
     }
     SourceGroup {
@@ -401,7 +384,7 @@ fn linked_source(input: &PaneInput<'_>, unit: &UnitRow) -> SourceGroup {
         meta: None,
         facts,
         note: None,
-        attribution: attribution(source, false),
+        attribution: source.attribution.clone(),
         buttons: vec![PaneButton {
             slug: "open-source",
             label: msg::units_pane_open_source(),
@@ -442,178 +425,6 @@ fn not_on_device(
             label: msg::units_pane_add_linked_source(),
             event: UnitsPageEvent::AddLinkedSource(unit.id),
         }],
-    }
-}
-
-/// A selected Price Source's PRICE SOURCE: what its Edit Dialog shows, read-only. Manual entry has
-/// only its title and note: it is neither edited nor deleted.
-fn source_group(
-    input: &PaneInput<'_>,
-    source: &PriceSource<'_>,
-) -> SourceGroup<PriceSourcesTableEvent> {
-    let heading = msg::units_price_sources_heading();
-    let kind = SourceKind::of(source);
-    let Some(endpoint) = source.endpoint() else {
-        return SourceGroup {
-            heading,
-            title: Some(source.name.to_string()),
-            meta: None,
-            facts: Vec::new(),
-            note: Some(msg::units_pane_manual_note()),
-            attribution: None,
-            buttons: Vec::new(),
-        };
-    };
-    let (origin, kinds, source_fact) = match source.origin {
-        SourceOrigin::BuiltIn(built_in) => (
-            msg::units_pane_origin_built_in(),
-            built_in
-                .kinds
-                .iter()
-                .map(lib_locale::Label::label)
-                .collect::<Vec<_>>()
-                .join(", "),
-            msg::units_price_source_built_in(source.name),
-        ),
-        // A Custom source declares no Kinds, so it is offered for every one.
-        SourceOrigin::Custom(_) | SourceOrigin::ManualEntry => (
-            msg::units_pane_origin_custom(),
-            msg::units_pane_every_kind(),
-            msg::units_pane_source_custom(source.name),
-        ),
-    };
-    let key = match endpoint.auth {
-        PriceSourceAuth::None => msg::units_pane_key_not_needed(),
-        PriceSourceAuth::ApiKey { optional: true, .. } => msg::units_pane_key_optional(),
-        PriceSourceAuth::ApiKey {
-            optional: false, ..
-        } => msg::units_pane_key_needed(),
-    };
-    let mut facts = vec![
-        Fact::plain(msg::units_column_source(), source_fact),
-        Fact::mono(
-            msg::units_price_source_field_address(),
-            endpoint.address.to_string(),
-        ),
-        Fact::mono(
-            msg::units_price_source_field_request(),
-            endpoint.request.to_string(),
-        ),
-        Fact::mono(
-            msg::units_price_source_field_price_path(),
-            endpoint.price_path.to_string(),
-        ),
-    ];
-    let custom = kind == SourceKind::Custom;
-    if custom {
-        // The key parameter's name, never the key, which shows only as the API key fact below.
-        let (auth, key_param) = match &endpoint.auth {
-            PriceSourceAuth::None => (msg::units_price_source_auth_none(), msg::units_none()),
-            PriceSourceAuth::ApiKey { name, .. } => {
-                (msg::units_price_source_auth_api_key(), name.to_string())
-            }
-        };
-        facts.push(Fact::plain(msg::units_price_source_field_auth(), auth));
-        facts.push(Fact::mono(
-            msg::units_price_source_field_key_param(),
-            key_param,
-        ));
-    }
-    if matches!(endpoint.auth, PriceSourceAuth::ApiKey { .. }) {
-        let state = match input.catalogue.key_state(source.id) {
-            KeyState::Saved => msg::units_pane_api_key_saved(),
-            KeyState::NotSet => msg::units_pane_api_key_not_set(),
-        };
-        facts.push(Fact::plain(msg::units_pane_api_key(), state));
-    }
-    facts.push(Fact::plain(
-        msg::units_price_source_field_updates(),
-        updates_label(source.updates),
-    ));
-    facts.push(Fact::plain(
-        msg::units_column_last_updated(),
-        last_fetched(input.units, source).map_or_else(not_fetched, |at| ago(input.now.since(at))),
-    ));
-    if let Some(last) = input
-        .fetching
-        .and_then(|fetching| fetching.source_fetch(source))
-    {
-        facts.push(Fact::plain(
-            msg::units_pane_last_fetch(),
-            last_fetch_text(last, input.now, source.name, None),
-        ));
-    }
-    SourceGroup {
-        heading,
-        title: Some(source.name.to_string()),
-        meta: Some(msg::units_pane_source_meta(&origin, &kinds, &key)),
-        facts,
-        note: (!custom).then(msg::units_price_source_built_in_help),
-        attribution: attribution(source, true),
-        buttons: buttons(
-            &MenuAction::for_source(kind, input.fetching.is_some()),
-            |action| PriceSourcesTableEvent::Action(action, source.id),
-        ),
-    }
-}
-
-/// What `source`'s provider asks shown: CoinGecko's credit on its own pane and every Unit it
-/// prices, Yahoo Finance's unofficial note on its own pane (`own_pane`) only.
-fn attribution(source: &PriceSource<'_>, own_pane: bool) -> Option<String> {
-    match source.origin {
-        SourceOrigin::BuiltIn(built_in) if built_in.attribution_everywhere || own_pane => {
-            built_in.attribution.map(|text| text())
-        }
-        SourceOrigin::BuiltIn(_) | SourceOrigin::Custom(_) | SourceOrigin::ManualEntry => None,
-    }
-}
-
-/// The Units `source` prices.
-fn values_group(input: &PaneInput<'_>, source: &PriceSource<'_>) -> ValuesGroup {
-    let manual = source.id == MANUAL_ENTRY;
-    let rows: Vec<ValueLine> = input
-        .units
-        .iter()
-        .filter(|unit| unit.link.names(source))
-        .map(|unit| {
-            let quote = unit_of(input.units, unit.link.quote);
-            let symbol = (!unit.link.symbol.is_empty())
-                .then(|| (msg::units_pane_symbol(), unit.link.symbol.clone()));
-            let quoted_in = msg::units_pane_quoted_in(&code_of(input.units, unit.link.quote));
-            ValueLine {
-                code: unit.code.clone(),
-                name: unit.name.clone(),
-                detail: joined(
-                    symbol
-                        .iter()
-                        .map(|(label, symbol)| msg::units_pane_symbol_value(label, symbol))
-                        .chain([quoted_in.clone()]),
-                ),
-                symbol,
-                quoted_in,
-                price: unit
-                    .last_price()
-                    .map_or_else(msg::units_none, |price| amount(&price.close, quote)),
-                age: match unit.last_price() {
-                    Some(price) => Some(ago(input.now.since(price.written_at))),
-                    None if manual => None,
-                    None => Some(not_fetched()),
-                },
-            }
-        })
-        .collect();
-    let note = (!rows.is_empty() && !manual).then(|| {
-        if SourceKind::of(source) == SourceKind::Custom {
-            msg::units_pane_values_note_custom()
-        } else {
-            msg::units_pane_values_note()
-        }
-    });
-    ValuesGroup {
-        heading: msg::units_pane_values(),
-        empty: rows.is_empty().then(msg::units_pane_values_none),
-        rows,
-        note,
     }
 }
 

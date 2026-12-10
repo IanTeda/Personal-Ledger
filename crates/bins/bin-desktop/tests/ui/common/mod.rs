@@ -188,7 +188,7 @@ pub struct Device<'c> {
     /// `env` is not read.
     pub above: &'c str,
     /// Price Sources the user's file holds as start-up reads it, written there first (#1855).
-    pub sources: Vec<lib_units::PriceSourceRecord>,
+    pub sources: Vec<lib_prices::PriceSourceRecord>,
 }
 
 /// `text` written as `personal-ledger.conf` in `folder`, the folder `0700` and the file `0600`, as
@@ -367,7 +367,7 @@ impl<'a> Harness<'a> {
     /// As [`Harness::arrange`], on a device whose `personal-ledger.conf` holds `sources`.
     pub fn arrange_with(
         app: &'a mut TestAppContext,
-        sources: Vec<lib_units::PriceSourceRecord>,
+        sources: Vec<lib_prices::PriceSourceRecord>,
         arrange: impl FnOnce(&mut FakeStores),
     ) -> Self {
         let mut fakes = FakeStores::sample(today());
@@ -392,8 +392,8 @@ impl<'a> Harness<'a> {
     pub fn fetching(
         app: &'a mut TestAppContext,
         (transport, responses): (
-            lib_units::fake::FakeTransport,
-            std::sync::mpsc::Receiver<lib_units::PriceResponse>,
+            lib_prices::fake::FakeTransport,
+            std::sync::mpsc::Receiver<lib_prices::PriceResponse>,
         ),
         arrange: impl FnOnce(&mut FakeStores),
     ) -> Self {
@@ -404,10 +404,10 @@ impl<'a> Harness<'a> {
     pub fn fetching_with(
         app: &'a mut TestAppContext,
         (transport, responses): (
-            lib_units::fake::FakeTransport,
-            std::sync::mpsc::Receiver<lib_units::PriceResponse>,
+            lib_prices::fake::FakeTransport,
+            std::sync::mpsc::Receiver<lib_prices::PriceResponse>,
         ),
-        sources: Vec<lib_units::PriceSourceRecord>,
+        sources: Vec<lib_prices::PriceSourceRecord>,
         arrange: impl FnOnce(&mut FakeStores),
     ) -> Self {
         // The one Ledger the Shell opens takes the channel; a second would build no feed.
@@ -679,9 +679,9 @@ impl<'a> Harness<'a> {
                 vec![(above_path, false), (conf_path, true)],
             )
         };
-        let device_sources = lib_price_feed::ConfPriceSourcesFile::over(writer.clone());
+        let device_sources = lib_prices_fetch::ConfPriceSourcesFile::over(writer.clone());
         for source in &sources {
-            lib_units::PriceSourcesFile::add(&device_sources, source)
+            lib_prices::PriceSourcesFile::add(&device_sources, source)
                 .expect("the user's file takes the source");
         }
         app.update(|cx| {

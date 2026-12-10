@@ -8,7 +8,7 @@
 use std::time::Duration;
 
 use gpui::{Context, Task};
-use lib_units::presenter::Received;
+use lib_prices::presenter::Received;
 
 use super::Root;
 
@@ -21,7 +21,7 @@ pub const PRICE_RESPONSE_POLL: Duration = Duration::from_millis(250);
 /// How often the Open Ledger checks for Units due a price. Public so the headless tests advance
 /// past exactly this.
 #[doc(hidden)]
-pub use lib_units::presenter::PRICE_CHECK;
+pub use lib_prices::presenter::PRICE_CHECK;
 
 impl Root {
     /// Polls the Open Ledger's prices for as long as the returned task is held, landing each

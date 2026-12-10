@@ -33,6 +33,7 @@ pub fn init(requested: &str, source: LocaleSource, system: Option<&str>) -> Loca
         &[
             crate::msg::LAYER,
             lib_units::msg::LAYER,
+            lib_prices::msg::LAYER,
             lib_bills::msg::LAYER,
             lib_transactions::msg::LAYER,
             lib_accounts::msg::LAYER,
@@ -75,6 +76,7 @@ pub fn init_for_tests() {
         &[
             crate::msg::LAYER,
             lib_units::msg::LAYER,
+            lib_prices::msg::LAYER,
             lib_bills::msg::LAYER,
             lib_transactions::msg::LAYER,
             lib_accounts::msg::LAYER,

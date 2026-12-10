@@ -4,16 +4,20 @@
 //! as on the Desktop. A Dialog's Presenter closes through the shared `DialogRouter`, which this
 //! Router also implements; the TUI's Dialogs still read their own keys until its redesign (#805).
 //!
-//! The Units page's pricing hand-offs (fetch, test, add or open a Unit's source) are collected as
-//! [`Handoff`]s, which the View answers on the Price Sources table's Presenter (#1869); the table
-//! opens its Dialogs through the same Router, as `PriceSourcesRouter`.
+//! The Units page's pricing hand-offs (fetch, test, add or open a Unit's source, add a source) are
+//! collected as [`Handoff`]s, which the View answers on `lib-prices`' Price Sources table
+//! Presenter (#1869, ADR-0077); the table opens its Dialogs through the same Router, as
+//! `PriceSourcesRouter`.
 
-use lib_toast::{Notice, Notify, ToastKind};
-use lib_units::presenter::PriceSourcesTableEvent;
-use lib_units::presenter::UnitsOutcome;
-use lib_units::{
-    PriceSourcesRouter, SharedPorts, SharedPriceSources, UnitId, UnitsDialog as Which, UnitsRouter,
+use std::rc::Rc;
+
+use lib_prices::presenter::PriceSourcesTableEvent;
+use lib_prices::{
+    PriceSourcesDialog, PriceSourcesOutcome, PriceSourcesRouter, SharedFetching, SharedPriceSources,
 };
+use lib_toast::{Notice, Notify, ToastKind};
+use lib_units::presenter::UnitsOutcome;
+use lib_units::{SharedPorts, UnitId, UnitPricing, UnitsDialog, UnitsRouter};
 use lib_viper::dialog::DialogRouter;
 
 use super::UnitsSetup;
@@ -21,19 +25,29 @@ use super::view::dialog::Dialog;
 
 pub struct Router<'a> {
     ports: SharedPorts,
-    /// The device's Price Sources, which the Unit and price source Dialogs read and write.
+    /// What the Unit Dialogs read of pricing: the sources a Unit's link can name.
+    pricing: Rc<dyn UnitPricing>,
+    /// The device's Price Sources, which the price source Dialogs read and write.
     sources: SharedPriceSources,
     /// Where the Dialogs read the day and the time from.
     clock: lib_core::Clock,
     /// The Open Ledger's price fetching, which the price source forms test through.
-    fetching: Option<lib_units::SharedFetching>,
+    fetching: Option<SharedFetching>,
     toasts: &'a mut Vec<(ToastKind, String)>,
     /// The Dialog the page asked to open, built on the shared ports.
     pub opened: Option<Dialog>,
     /// Set once the open Dialog asked to close, with its confirmed outcome or `None` on cancel.
-    pub closed: Option<Option<UnitsOutcome>>,
+    pub closed: Option<Closed>,
     /// What the Units page handed the Price Sources table, in order.
     pub handed: Vec<Handoff>,
+}
+
+/// How the open Dialog closed: a Unit Dialog's outcome for the Units table, a price source
+/// Dialog's for the Price Sources table, `None` on cancel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Closed {
+    Unit(Option<UnitsOutcome>),
+    Source(Option<PriceSourcesOutcome>),
 }
 
 /// One of the Units page's hand-offs to the Price Sources table.
@@ -52,6 +66,7 @@ impl<'a> Router<'a> {
     pub fn on(setup: &UnitsSetup, toasts: &'a mut Vec<(ToastKind, String)>) -> Self {
         Self {
             ports: setup.ports.clone(),
+            pricing: setup.pricing.clone(),
             sources: setup.sources.clone(),
             clock: setup.clock.clone(),
             fetching: setup.fetching.clone(),
@@ -63,22 +78,15 @@ impl<'a> Router<'a> {
     }
 }
 
-impl Router<'_> {
-    fn open(&mut self, dialog: Which) -> bool {
-        self.opened = Dialog::open(
-            dialog,
-            &self.ports,
-            &self.sources,
-            &self.clock,
-            self.fetching.as_ref(),
-        );
+impl UnitsRouter for Router<'_> {
+    fn open_dialog(&mut self, dialog: UnitsDialog) -> bool {
+        self.opened = Dialog::unit(dialog, &self.ports, &self.pricing, &self.clock);
         self.opened.is_some()
     }
-}
 
-impl UnitsRouter for Router<'_> {
-    fn open_dialog(&mut self, dialog: Which) -> bool {
-        self.open(dialog)
+    fn add_source(&mut self) {
+        self.handed
+            .push(Handoff::Table(PriceSourcesTableEvent::New));
     }
 
     fn fetch_unit(&mut self, unit: UnitId) {
@@ -109,14 +117,27 @@ impl UnitsRouter for Router<'_> {
 }
 
 impl PriceSourcesRouter for Router<'_> {
-    fn open_dialog(&mut self, dialog: Which) -> bool {
-        self.open(dialog)
+    fn open_dialog(&mut self, dialog: PriceSourcesDialog) -> bool {
+        self.opened = Dialog::source(
+            dialog,
+            &self.ports,
+            &self.sources,
+            &self.clock,
+            self.fetching.as_ref(),
+        );
+        self.opened.is_some()
     }
 }
 
 impl DialogRouter<UnitsOutcome> for Router<'_> {
     fn close(&mut self, outcome: Option<UnitsOutcome>) {
-        self.closed = Some(outcome);
+        self.closed = Some(Closed::Unit(outcome));
+    }
+}
+
+impl DialogRouter<PriceSourcesOutcome> for Router<'_> {
+    fn close(&mut self, outcome: Option<PriceSourcesOutcome>) {
+        self.closed = Some(Closed::Source(outcome));
     }
 }
 

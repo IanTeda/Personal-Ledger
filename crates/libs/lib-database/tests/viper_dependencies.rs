@@ -51,14 +51,15 @@ const COMPOSITION_DEPENDANTS: &[&str] = &["bin_desktop", "bin_tui"];
 
 /// The adapter crates, which do a feature crate's I/O behind its ports (ADR-0062): no feature
 /// crate, shared crate or cross-domain module may depend on one.
-const ADAPTER_CRATES: &[&str] = &["lib_database", "lib_mcp", "lib_price_feed"];
+const ADAPTER_CRATES: &[&str] = &["lib_database", "lib_mcp", "lib_prices_fetch"];
 
-/// The price feed adapter, which answers `lib_units`' transport port and so may depend on that
-/// feature crate and no other.
-const PRICE_FEED: &str = "lib_price_feed";
+/// The price fetch adapter, which answers `lib_prices`' transport and Price Sources file ports
+/// (ADR-0077) and so may depend on that cross-domain module and no feature crate.
+const PRICE_FEED: &str = "lib_prices_fetch";
 
-/// The only feature crates [`PRICE_FEED`] may depend on.
-const PRICE_FEED_FEATURES: &[&str] = &["lib_units"];
+/// The only feature crates [`PRICE_FEED`] may depend on: none, as it reaches `lib_units`' types
+/// through `lib_prices`.
+const PRICE_FEED_FEATURES: &[&str] = &[];
 
 /// The MCP adapter, which answers `lib_assistant`'s `AssistantServer` port (ADR-0071) and so may
 /// depend on that feature crate and no other.
@@ -90,7 +91,7 @@ const FORBIDDEN: &[&str] = &[
 /// cross-domain module that writes it, or a composition crate), a toolkit, `lib_config`,
 /// `lib_tracing`, an adapter crate, a cross-domain module, the Shell (for any crate but
 /// [`SHELL_DEPENDANTS`]), or a composition crate (for any crate but [`COMPOSITION_DEPENDANTS`]).
-/// The price feed may depend on no feature crate but `lib_units`, and the MCP adapter on no
+/// The price fetch adapter may depend on no feature crate, and the MCP adapter on no
 /// workspace crate but `lib_core`, `lib_config`, `lib_viper` and `lib_assistant`.
 fn forbidden(name: &str, dependency: &str) -> bool {
     if dependency == name {
@@ -187,8 +188,8 @@ fn feature_crates_depend_on_no_feature_crate_toolkit_or_database() {
         "VIPER Dependencies rule broken: a feature crate never depends on another feature crate, \
          a UI toolkit (gpui, gpui-component, ratatui, crossterm), the MCP transport (rmcp, axum, \
          tokio), an adapter crate (lib_database, lib_mcp, \
-         lib_price_feed) or a cross-domain module, lib_price_feed depends on no feature crate but \
-         lib_units, lib_mcp on no workspace crate but lib_core, lib_config, lib_viper and lib_assistant, a \
+         lib_prices_fetch) or a cross-domain module, lib_prices_fetch depends on no feature crate, \
+         lib_mcp on no workspace crate but lib_core, lib_config, lib_viper and lib_assistant, a \
          cross-domain module depends only on the feature crates it writes, and only the \
          bins and lib_database depend on lib_shell or lib_settings, and only the two Clients on \
          lib_commands, which may reach no adapter crate or toolkit. See \
@@ -520,35 +521,36 @@ fn violations_flags_a_feature_shared_or_cross_domain_crate_on_an_adapter_crate()
         "packages": [
             {
                 "name": "lib_units",
-                "dependencies": [{ "name": "lib_price_feed" }, { "name": "lib_database" }]
+                "dependencies": [{ "name": "lib_prices_fetch" }, { "name": "lib_database" }]
             },
-            { "name": "lib_viper", "dependencies": [{ "name": "lib_price_feed" }] },
+            { "name": "lib_viper", "dependencies": [{ "name": "lib_prices_fetch" }] },
             { "name": "lib_toast", "dependencies": [{ "name": "lib_database" }] },
-            { "name": "lib_unit_deletion", "dependencies": [{ "name": "lib_price_feed" }] },
-            { "name": "bin_desktop", "dependencies": [{ "name": "lib_price_feed" }] },
-            { "name": "bin_tui", "dependencies": [{ "name": "lib_price_feed" }] }
+            { "name": "lib_unit_deletion", "dependencies": [{ "name": "lib_prices_fetch" }] },
+            { "name": "bin_desktop", "dependencies": [{ "name": "lib_prices_fetch" }] },
+            { "name": "bin_tui", "dependencies": [{ "name": "lib_prices_fetch" }] }
         ]
     });
 
     assert_eq!(
         violations(&metadata),
         vec![
-            "lib_units -> lib_price_feed",
+            "lib_units -> lib_prices_fetch",
             "lib_units -> lib_database",
-            "lib_viper -> lib_price_feed",
+            "lib_viper -> lib_prices_fetch",
             "lib_toast -> lib_database",
-            "lib_unit_deletion -> lib_price_feed",
+            "lib_unit_deletion -> lib_prices_fetch",
         ]
     );
 }
 
 #[test]
-fn violations_keeps_lib_price_feed_off_every_feature_crate_but_lib_units() {
+fn violations_keeps_lib_prices_fetch_on_lib_prices_and_off_every_feature_crate() {
     let metadata = serde_json::json!({
         "packages": [
             {
-                "name": "lib_price_feed",
+                "name": "lib_prices_fetch",
                 "dependencies": [
+                    { "name": "lib_prices" },
                     { "name": "lib_units" },
                     { "name": "lib_core" },
                     { "name": "reqwest" },
@@ -562,8 +564,38 @@ fn violations_keeps_lib_price_feed_off_every_feature_crate_but_lib_units() {
     assert_eq!(
         violations(&metadata),
         vec![
-            "lib_price_feed -> lib_accounts",
-            "lib_price_feed -> lib_settings"
+            "lib_prices_fetch -> lib_units",
+            "lib_prices_fetch -> lib_accounts",
+            "lib_prices_fetch -> lib_settings"
+        ]
+    );
+}
+
+#[test]
+fn violations_keeps_lib_prices_on_lib_units_and_every_feature_crate_off_lib_prices() {
+    let metadata = serde_json::json!({
+        "packages": [
+            {
+                "name": "lib_prices",
+                "dependencies": [
+                    { "name": "lib_units" },
+                    { "name": "lib_viper" },
+                    { "name": "lib_accounts" },
+                    { "name": "lib_config" },
+                ]
+            },
+            { "name": "lib_units", "dependencies": [{ "name": "lib_prices" }] },
+            { "name": "lib_prices_fetch", "dependencies": [{ "name": "lib_prices" }] },
+            { "name": "bin_tui", "dependencies": [{ "name": "lib_prices" }] }
+        ]
+    });
+
+    assert_eq!(
+        violations(&metadata),
+        vec![
+            "lib_prices -> lib_accounts",
+            "lib_prices -> lib_config",
+            "lib_units -> lib_prices",
         ]
     );
 }

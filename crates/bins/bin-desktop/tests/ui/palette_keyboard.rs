@@ -772,7 +772,7 @@ fn close_makes_the_ledger_commands_unavailable_and_a_cursor_move_does_not(
 
 #[gpui::test]
 fn units_fetch_all_is_listed_unbound_and_fetches_every_fetching_source(app: &mut TestAppContext) {
-    let (transport, responses) = lib_units::fake::FakeTransport::channel();
+    let (transport, responses) = lib_prices::fake::FakeTransport::channel();
     let mut ui = Harness::fetching(app, (transport.clone(), responses), |_| {});
     assert_eq!(key_of(&mut ui, "units fetch-all"), "\u{2014}");
 

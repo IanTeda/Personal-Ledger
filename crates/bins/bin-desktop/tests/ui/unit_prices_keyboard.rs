@@ -181,7 +181,7 @@ fn coingecko_days() -> String {
 fn z_steps_btc_to_daily_prices_fetched_in_place_then_hourly_and_back_to_weekly(
     app: &mut TestAppContext,
 ) {
-    let (transport, responses) = lib_units::fake::FakeTransport::channel();
+    let (transport, responses) = lib_prices::fake::FakeTransport::channel();
     let mut ui = Harness::fetching(app, (transport.clone(), responses), btc_priced_now);
     ui.press("g s");
     ui.press("j j j j j j");
@@ -239,7 +239,7 @@ fn z_steps_btc_to_daily_prices_fetched_in_place_then_hourly_and_back_to_weekly(
 
 #[gpui::test]
 fn a_failed_daily_request_says_why_in_place_with_no_toast(app: &mut TestAppContext) {
-    let (transport, responses) = lib_units::fake::FakeTransport::channel();
+    let (transport, responses) = lib_prices::fake::FakeTransport::channel();
     let mut ui = Harness::fetching(app, (transport.clone(), responses), btc_priced_now);
     ui.press("g s");
     ui.press("j j j j j j");

@@ -4,7 +4,7 @@
 
 use gpui::{AnyElement, App, Context, Pixels, Point, Window};
 use lib_database::Domain;
-use lib_units::presenter::{
+use lib_prices::presenter::{
     PriceSourcesTableEvent, PriceSourcesTablePresenter, PriceSourcesTableViewModel,
 };
 

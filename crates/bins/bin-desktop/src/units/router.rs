@@ -6,16 +6,19 @@
 //! input (#1869).
 
 use gpui::{AppContext as _, Entity, EventEmitter};
-use lib_units::presenter::{
+use lib_prices::presenter::{
     DeletePriceSourcePresenter, PriceSourceFormPresenter, PriceSourcesTableEvent,
-    PriceSourcesTablePresenter, SetBaseUnitPresenter, SetPricePresenter, UnitFormPresenter,
-    UnitsOutcome, UnitsPagePresenter,
+    PriceSourcesTablePresenter,
 };
-use lib_units::{PriceSourcesRouter, UnitId, UnitsDialog as Which, UnitsRouter};
+use lib_prices::{PriceSourcesDialog, PriceSourcesRouter};
+use lib_units::presenter::{
+    SetBaseUnitPresenter, SetPricePresenter, UnitFormPresenter, UnitsPagePresenter,
+};
+use lib_units::{UnitId, UnitsDialog, UnitsRouter};
 
 use super::{PriceSourcesPage, UnitsPage, UnitsSetup, UnitsView};
 use crate::announcer::Announcer;
-use crate::shell::view::module_page::{ModulePage, PageView};
+use crate::shell::view::module_page::ModulePage;
 use crate::shell::view::page_router::PageRouter;
 
 /// The Units page asked for its Unit's source to show: [`UnitsView`] gives the Price Sources table
@@ -29,8 +32,14 @@ impl UnitsRouter for PageRouter<'_, '_, UnitsPagePresenter> {
     /// Builds `dialog`'s Presenter on the shared ports, handed the Dialog keys, and hosts it as a
     /// `ModuleDialog`; its confirmed outcome comes back to the page through
     /// [`ModulePage::landing`], whether the tables or the prices view opened it.
-    fn open_dialog(&mut self, dialog: Which) -> bool {
-        open_dialog(self, dialog)
+    fn open_dialog(&mut self, dialog: UnitsDialog) -> bool {
+        open_unit_dialog(self, dialog)
+    }
+
+    /// Manual entry's Add price source…: the Price Sources table's own New, its Dialog's outcome
+    /// landing on the table.
+    fn add_source(&mut self) {
+        self.hand_off(PriceSourcesTableEvent::New);
     }
 
     fn fetch_unit(&mut self, unit: UnitId) {
@@ -73,36 +82,64 @@ impl PageRouter<'_, '_, UnitsPagePresenter> {
 
 impl PriceSourcesRouter for PageRouter<'_, '_, PriceSourcesTablePresenter> {
     /// The price source Dialogs, their outcomes landing on the table.
-    fn open_dialog(&mut self, dialog: Which) -> bool {
-        open_dialog(self, dialog)
+    fn open_dialog(&mut self, dialog: PriceSourcesDialog) -> bool {
+        let setup = self.setup;
+        let (ports, keys) = (setup.ports.clone(), setup.dialog_keys.get());
+        let sources = setup.sources.clone();
+        match dialog {
+            PriceSourcesDialog::AddPriceSource => {
+                let form = PriceSourceFormPresenter::add(ports, sources, keys);
+                self.open(testing(form, setup));
+            }
+            PriceSourcesDialog::AddPriceSourceFor(unit) => {
+                let Some(form) = PriceSourceFormPresenter::add_for(ports, sources, unit, keys)
+                else {
+                    return false;
+                };
+                self.open(testing(form, setup));
+            }
+            PriceSourcesDialog::EditPriceSource(id) => {
+                let Some(form) = PriceSourceFormPresenter::edit(ports, sources, id, keys) else {
+                    return false;
+                };
+                self.open(testing(form, setup));
+            }
+            PriceSourcesDialog::DeletePriceSource(id) => {
+                let Some(delete) = DeletePriceSourcePresenter::new(ports, sources, id, keys) else {
+                    return false;
+                };
+                self.open(delete);
+            }
+        }
+        true
     }
 }
 
-/// Builds `dialog`'s Presenter on `router`'s Setup and hosts it, its outcome landing on the page
-/// that asked. Delete unit is the Unit Deletion module's Dialog, which writes the Institutions that
-/// name the Unit too.
-fn open_dialog<P>(router: &mut PageRouter<'_, '_, P>, dialog: Which) -> bool
-where
-    P: PageView<Setup = UnitsSetup, Outcome = UnitsOutcome>,
-{
+/// Builds Unit Dialog `dialog`'s Presenter on `router`'s Setup and hosts it, its outcome landing
+/// on the page. Delete unit is the Unit Deletion module's Dialog, which writes the Institutions
+/// that name the Unit too.
+fn open_unit_dialog(
+    router: &mut PageRouter<'_, '_, UnitsPagePresenter>,
+    dialog: UnitsDialog,
+) -> bool {
     let setup = router.setup;
     let (ports, keys) = (setup.ports.clone(), setup.dialog_keys.get());
-    let sources = setup.sources.clone();
+    let pricing = setup.pricing.clone();
     match dialog {
-        Which::AddUnit => router.open(UnitFormPresenter::add(
+        UnitsDialog::AddUnit => router.open(UnitFormPresenter::add(
             ports,
-            sources,
+            pricing,
             setup.clock.clone(),
             keys,
         )),
-        Which::EditUnit(id) => {
-            let Some(form) = UnitFormPresenter::edit(ports, sources, setup.clock.clone(), id, keys)
+        UnitsDialog::EditUnit(id) => {
+            let Some(form) = UnitFormPresenter::edit(ports, pricing, setup.clock.clone(), id, keys)
             else {
                 return false;
             };
             router.open(form);
         }
-        Which::DeleteUnit(id) => {
+        UnitsDialog::DeleteUnit(id) => {
             let landed = router.landing();
             return crate::unit_deletion::router::open_delete(
                 router.cx,
@@ -113,40 +150,18 @@ where
                 landed,
             );
         }
-        Which::SetBaseUnit(chosen) => {
+        UnitsDialog::SetBaseUnit(chosen) => {
             let dialog = SetBaseUnitPresenter::new(ports, keys);
             router.open(match chosen {
                 Some(id) => dialog.choosing(id),
                 None => dialog,
             });
         }
-        Which::SetPrice(id) => {
+        UnitsDialog::SetPrice(id) => {
             let Some(set) = SetPricePresenter::new(ports, setup.clock.clone(), id, keys) else {
                 return false;
             };
             router.open(set);
-        }
-        Which::AddPriceSource => {
-            let form = PriceSourceFormPresenter::add(ports, sources, keys);
-            router.open(testing(form, setup));
-        }
-        Which::AddPriceSourceFor(unit) => {
-            let Some(form) = PriceSourceFormPresenter::add_for(ports, sources, unit, keys) else {
-                return false;
-            };
-            router.open(testing(form, setup));
-        }
-        Which::EditPriceSource(id) => {
-            let Some(form) = PriceSourceFormPresenter::edit(ports, sources, id, keys) else {
-                return false;
-            };
-            router.open(testing(form, setup));
-        }
-        Which::DeletePriceSource(id) => {
-            let Some(delete) = DeletePriceSourcePresenter::new(ports, sources, id, keys) else {
-                return false;
-            };
-            router.open(delete);
         }
     }
     true

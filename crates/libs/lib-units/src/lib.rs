@@ -1,8 +1,12 @@
 //! Units: the currencies, cryptocurrencies and other commodities a Ledger counts in (`GLOSSARY.md`'s
-//! Unit), with the Price Sources that price them. The first VIPER module
+//! Unit), their links to the Price Sources that price them and their Weekly Prices. The first VIPER
+//! module
 //! (`docs/development/viper-architecture.md`): Entities, one Interactor per user intent, and the
 //! ports they reach storage through, with no UI toolkit and no I/O. `fake` holds in-memory ports
 //! and the sample seed for tests and UI-first work.
+//!
+//! The Price Sources and all fetching are `lib-prices`' (ADR-0077): the Units Presenters read what
+//! they show of pricing through the [`UnitPricing`] port, which `lib-prices` implements.
 //!
 //! The Desktop draws the Presenters' view models (`bin-desktop/src/units/`); the other domains read
 //! the Units through their own read ports, answered over the Units store (#1052).
@@ -16,7 +20,6 @@ pub mod contract;
 mod entity;
 mod error;
 pub mod fake;
-pub mod fetching;
 pub mod interactor;
 pub mod keymap;
 pub mod msg;
@@ -24,25 +27,14 @@ pub mod presenter;
 pub mod protocols;
 
 pub use entity::{
-    BUILT_IN_SOURCES, BatchRequest, BuiltInOverride, BuiltInSource, COINGECKO, CustomSource,
-    Endpoint, FRANKFURTER, HistoryEndpoint, HistoryRef, KeyHelp, KeyPlacement, MANUAL_ENTRY,
-    MANUAL_ENTRY_KEY, Precision, PrecisionStep, PriceLink, PriceSource, PriceSourceAuth,
-    PriceSourceRecord, RequestHeader, SeriesShape, SourceOrigin, UnitRow, Updates, WeeklyPrice,
-    YAHOO_FINANCE, add_custom_source, add_unit, built_in, custom_name_refusal, custom_source_id,
-    edit_custom_source, edit_unit, last_fetched, linked_source, override_built_in, price_source,
-    price_source_exists, price_sources, remove_custom_source, remove_unit, sample_units,
-    seed_weekly_prices, seed_written_at, set_unit_active, sources_for_kind, units_by_code,
+    BUILT_IN_KEYS, FinePrice, FineState, Grain, LastFetched, MANUAL_ENTRY, MANUAL_ENTRY_KEY,
+    Precision, PrecisionStep, PriceLink, PricingSource, UnitBackfill, UnitFetch, UnitRow, Updates,
+    WeeklyPrice, add_unit, edit_unit, is_fixed_key, remove_unit, same_name, sample_units,
+    seed_weekly_prices, seed_written_at, set_unit_active, units_by_code, window,
 };
 pub use error::{Error, Result};
-pub use fetching::{
-    CallRate, FINE_FRESH, FetchFailure, FetchOutcome, Grain, LastFetch, MIN_BACK_OFF,
-    PriceFetching, PriceRequest, PriceResponse, PriceTransport, RETRY_AFTER_DEFAULT, RequestId,
-    RequestKey, SharedFetching, TransportError, TransportOutcome,
-};
 pub use lib_core::{Money, PriceSourceId, UnitId, UnitKind};
 pub use protocols::{
-    BaseUnitRepository, DeviceSource, DeviceSources, Holding, KeyState, PortsMut, PriceSourcesFile,
-    PriceSourcesRouter, RefusedSourceFile, SharedPorts, SharedPriceSources, SourceFileRefusal,
-    SourceLayer, UnitHoldings, UnitOpenings, UnitRepository, UnitUsage, UnitUse, UnitsDialog,
-    UnitsPorts, UnitsRouter,
+    BaseUnitRepository, Holding, PortsMut, SharedPorts, UnitHoldings, UnitOpenings, UnitPricing,
+    UnitRepository, UnitUsage, UnitUse, UnitsDialog, UnitsPorts, UnitsRouter,
 };

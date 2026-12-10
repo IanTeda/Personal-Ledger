@@ -19,9 +19,10 @@
 //! has no default Unit, so the card's `default` chip has nothing to show.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use lib_prices::presenter::PriceSourcesTableViewModel;
 use lib_shell::WindowSize;
 use lib_toast::ToastKind;
-use lib_units::presenter::{PriceSourcesTableViewModel, UnitsPageViewModel};
+use lib_units::presenter::UnitsPageViewModel;
 use ratatui::{Frame, layout::Constraint, layout::Rect};
 
 use super::list::{self, Cell, Column, Row, Table, Tone};
@@ -186,7 +187,7 @@ impl UnitsPage {
                 .filter(|unit| unit.price_source == source.name)
                 .map(|unit| unit.code.as_str())
                 .collect();
-            return vec![lib_units::msg::units_price_source_usage(
+            return vec![lib_prices::msg::prices_price_source_usage(
                 i64::try_from(codes.len()).unwrap_or(i64::MAX),
                 &codes.join(", "),
             )];

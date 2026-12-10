@@ -10,6 +10,8 @@
 //! Prices show at the quote Unit's Precision. The chart's values are plain numbers, for drawing
 //! only; every figure a person reads is formatted here.
 
+use std::rc::Rc;
+
 use bigdecimal::{BigDecimal, Signed as _, ToPrimitive as _, Zero as _};
 use lib_core::{Clock, Date, LocalDateTime, Money, TimeOfDay, Timestamp, UnitId};
 use lib_list_cursor::{Step, resolve, step_id};
@@ -21,12 +23,10 @@ use lib_viper::keymap::{Keymap, MOVE_DOWN, MOVE_UP};
 use lib_viper::presenter::Presenter;
 use lib_viper::view::Hint;
 
-use super::fetch_text::{Asked, failure_detail};
 use super::units_pane::{Fact, amount};
-use crate::fetching::{FinePrice, FineState, SharedFetching, window as fine_window};
 use crate::keymap::{EARLIER, GRAIN, LATER, SET_PRICE};
-use crate::protocols::{SharedPorts, UnitsDialog, UnitsRouter};
-use crate::{Grain, UnitRow, WeeklyPrice, msg};
+use crate::protocols::{SharedPorts, UnitPricing, UnitsDialog, UnitsRouter};
+use crate::{FinePrice, FineState, Grain, UnitRow, WeeklyPrice, msg, window as fine_window};
 
 /// The weeks a window holds: a year of them, ending with the window's last week.
 const WINDOW_WEEKS: i32 = 52;
@@ -172,11 +172,11 @@ struct Shown {
 
 pub struct UnitPricesPresenter {
     ports: SharedPorts,
+    /// The Unit's source's finer prices, which only Week is offered without.
+    pricing: Rc<dyn UnitPricing>,
     clock: Clock,
     keymap: Keymap<UnitPricesEvent>,
     unit: UnitId,
-    /// The Client's fetching state, without which only Week is offered.
-    fetching: Option<SharedFetching>,
     grain: Grain,
     /// How many months before the Clock's day the Week window ends. Counted rather than stored as
     /// a day, so `]` after `[` lands back on the same week whatever the month's length.
@@ -191,28 +191,22 @@ impl UnitPricesPresenter {
     /// `keymap` is the one the Client looks keys up in, so the legend shows the chords it binds.
     pub fn new(
         ports: SharedPorts,
+        pricing: Rc<dyn UnitPricing>,
         clock: Clock,
         keymap: Keymap<UnitPricesEvent>,
         unit: UnitId,
     ) -> Self {
         Self {
             ports,
+            pricing,
             clock,
             keymap,
             unit,
-            fetching: None,
             grain: Grain::Week,
             months_back: 0,
             fine_back: 0,
             selected: None,
         }
-    }
-
-    /// The view asking the Unit's source for its finer grains through `fetching`, the Client's.
-    #[must_use]
-    pub fn with_fetching(mut self, fetching: Option<SharedFetching>) -> Self {
-        self.fetching = fetching;
-        self
     }
 
     /// The Unit it shows.
@@ -280,7 +274,7 @@ impl Presenter for UnitPricesPresenter {
         let quote = unit.and_then(|unit| units.iter().find(|quote| quote.id == unit.link.quote));
         let (first, last) = self.window();
         let (shown, empty) = match unit {
-            Some(unit) => self.shown(unit, quote, (first, last)),
+            Some(unit) => self.shown(unit, (first, last)),
             None => (Vec::new(), Some(msg::units_prices_empty(""))),
         };
         let starts: Vec<LocalDateTime> = shown.iter().rev().map(|price| price.at).collect();
@@ -432,21 +426,12 @@ impl UnitPricesPresenter {
 
     /// The grains the Unit's source offers, Week alone with no fetching.
     fn grains(&self) -> Vec<Grain> {
-        let (Some(_), Some(unit)) = (&self.fetching, self.unit_row()) else {
+        let Some(unit) = self.unit_row().filter(|_| self.pricing.fetches()) else {
             return vec![Grain::Week];
         };
-        let Some(catalogue) = self.catalogue() else {
-            return vec![Grain::Week];
-        };
-        catalogue
+        self.pricing
             .linked(&unit.link)
-            .map_or_else(|| vec![Grain::Week], |source| source.grains())
-    }
-
-    /// The device's Price Sources, read through the Client's fetching, which only a finer grain
-    /// needs.
-    fn catalogue(&self) -> Option<crate::protocols::SourceCatalogue> {
-        Some(self.fetching.as_ref()?.borrow().catalogue())
+            .map_or_else(|| vec![Grain::Week], |source| source.grains)
     }
 
     /// Shows `grain` from its current window, asking for it if it is a finer one.
@@ -478,8 +463,10 @@ impl UnitPricesPresenter {
     /// source's reach. `None` when it can.
     fn beyond_reach(&self) -> Option<String> {
         let unit = self.unit_row()?;
-        let catalogue = self.catalogue()?;
-        let source = catalogue.linked(&unit.link)?;
+        if !self.pricing.fetches() {
+            return None;
+        }
+        let source = self.pricing.linked(&unit.link)?;
         let reach = source.reach(self.grain)?;
         let (first, _) = fine_window(self.grain, self.today(), self.fine_back.saturating_add(1));
         (first
@@ -487,34 +474,22 @@ impl UnitPricesPresenter {
                 .today()
                 .add_days(-i32::try_from(reach).unwrap_or(i32::MAX)))
         .then(|| match self.grain {
-            Grain::Hour => msg::units_prices_no_older_hour(source.name),
-            Grain::Week | Grain::Day => msg::units_prices_no_older_day(source.name),
+            Grain::Hour => msg::units_prices_no_older_hour(&source.name),
+            Grain::Week | Grain::Day => msg::units_prices_no_older_day(&source.name),
         })
     }
 
     /// Asks the Unit's source for the finer window showing: fetching builds the request and
     /// fails Key missing in place without sending.
     fn ask(&self) {
-        let Some(fetching) = &self.fetching else {
-            return;
-        };
-        fetching.borrow_mut().ask_fine(
-            self.unit,
-            self.grain,
-            self.window(),
-            &*self.ports.borrow(),
-            self.now(),
-        );
+        if self.grain != Grain::Week {
+            self.pricing.ask_fine(self.unit, self.grain, self.window());
+        }
     }
 
     /// The window's prices oldest first, each with the close before it, or what shows in their
     /// place.
-    fn shown(
-        &self,
-        unit: &UnitRow,
-        quote: Option<&UnitRow>,
-        (first, last): (Date, Date),
-    ) -> (Vec<Shown>, Option<String>) {
+    fn shown(&self, unit: &UnitRow, (first, last): (Date, Date)) -> (Vec<Shown>, Option<String>) {
         if self.grain == Grain::Week {
             let shown: Vec<Shown> = unit
                 .prices
@@ -538,20 +513,18 @@ impl UnitPricesPresenter {
             });
             return (shown, empty);
         }
-        let name = self.catalogue().map_or_else(String::new, |catalogue| {
-            catalogue
-                .linked(&unit.link)
-                .map_or_else(String::new, |source| source.name.to_string())
-        });
+        let name = self
+            .pricing
+            .linked(&unit.link)
+            .map_or_else(String::new, |source| source.name);
         let window_empty = || match self.grain {
             Grain::Hour => msg::units_prices_window_empty_hour(),
             Grain::Week | Grain::Day => msg::units_prices_window_empty_day(),
         };
-        let Some(fetching) = &self.fetching else {
+        if !self.pricing.fetches() {
             return (Vec::new(), Some(window_empty()));
-        };
-        let fetching = fetching.borrow();
-        match fetching.fine_state(unit, self.grain, self.window(), self.now()) {
+        }
+        match self.pricing.fine_prices(unit, self.grain, self.window()) {
             FineState::Fetching { waiting } if waiting > 0 => (
                 Vec::new(),
                 Some(msg::units_status_fetch_waiting(&name, &waiting.to_string())),
@@ -563,14 +536,9 @@ impl UnitPricesPresenter {
                     Grain::Week | Grain::Day => msg::units_prices_fetching_day(&name),
                 }),
             ),
-            FineState::Failed(reason) => {
-                let asked = Asked {
-                    symbol: &unit.link.symbol,
-                    quote: quote.map_or("", |quote| quote.code.as_str()),
-                };
-                let detail = failure_detail(reason, &name, Some(asked));
+            FineState::Failed { reason } => {
                 let back = self.keymap.hint_chord(GRAIN);
-                (Vec::new(), Some(msg::units_prices_failed(&detail, back)))
+                (Vec::new(), Some(msg::units_prices_failed(&reason, back)))
             }
             FineState::Unasked => (Vec::new(), Some(window_empty())),
             FineState::Shown(prices) => {
@@ -593,8 +561,7 @@ impl UnitPricesPresenter {
         let Some(unit) = units.iter().find(|unit| unit.id == self.unit) else {
             return Vec::new();
         };
-        let quote = units.iter().find(|quote| quote.id == unit.link.quote);
-        let (shown, _) = self.shown(unit, quote, self.window());
+        let (shown, _) = self.shown(unit, self.window());
         shown.iter().rev().map(|price| price.at).collect()
     }
 
@@ -729,12 +696,12 @@ mod tests {
 
     use super::super::test_support::{clock, sample};
     use super::*;
-    use crate::fake::{InMemoryPorts, RecordingRouter, RouterCall};
+    use crate::fake::{FakeUnitPricing, InMemoryPorts, RecordingRouter, RouterCall};
     use crate::keymap::unit_prices_keymap;
     use crate::protocols::UnitRepository as _;
 
     struct View {
-        ports: std::rc::Rc<std::cell::RefCell<InMemoryPorts>>,
+        ports: Rc<std::cell::RefCell<InMemoryPorts>>,
         presenter: UnitPricesPresenter,
         router: RecordingRouter,
     }
@@ -746,6 +713,7 @@ mod tests {
                 ports,
                 presenter: UnitPricesPresenter::new(
                     shared,
+                    Rc::new(FakeUnitPricing::default()),
                     clock(),
                     unit_prices_keymap(&KeyBindingConfig::default()),
                     unit,
@@ -859,6 +827,7 @@ mod tests {
         );
         let mut presenter = UnitPricesPresenter::new(
             shared,
+            Rc::new(FakeUnitPricing::default()),
             clock,
             unit_prices_keymap(&KeyBindingConfig::default()),
             UnitId::SEED_BTC,
@@ -957,6 +926,55 @@ mod tests {
         assert!(vas.view().hints.iter().any(|hint| hint.chord == "p"));
     }
 
+    fn grains(view: &UnitPricesViewModel) -> Vec<Grain> {
+        view.grains.iter().map(|choice| choice.grain).collect()
+    }
+
+    #[test]
+    fn with_no_fetching_only_week_is_offered_and_z_asks_nothing() {
+        let mut view = View::of(UnitId::SEED_BTC);
+        assert_eq!(grains(&view.view()), [], "Week alone draws no switch");
+
+        view.send(UnitPricesEvent::CycleGrain);
+
+        assert_eq!(view.view().grain, Grain::Week);
+    }
+
+    #[test]
+    fn with_fetching_z_asks_the_sources_finer_grain_and_shows_why_it_failed() {
+        let (_, shared) = sample();
+        let pricing = Rc::new(FakeUnitPricing::default().fetching());
+        let mut presenter = UnitPricesPresenter::new(
+            shared,
+            pricing.clone(),
+            clock(),
+            unit_prices_keymap(&KeyBindingConfig::default()),
+            UnitId::SEED_BTC,
+        );
+        let mut router = RecordingRouter::default();
+        assert_eq!(
+            grains(&presenter.view_model()),
+            [Grain::Week, Grain::Day, Grain::Hour]
+        );
+
+        presenter.handle(UnitPricesEvent::CycleGrain, &mut router);
+
+        let asks = pricing.fine_asks();
+        assert_eq!(asks.len(), 1);
+        let (unit, grain, (first, _)) = asks[0];
+        assert_eq!((unit, grain), (UnitId::SEED_BTC, Grain::Day));
+        pricing.set_fine(
+            UnitId::SEED_BTC,
+            Grain::Day,
+            first,
+            FineState::Failed {
+                reason: "CoinGecko has no BTC in AUD".into(),
+            },
+        );
+        let empty = presenter.view_model().empty.unwrap_or_default();
+        assert!(empty.contains("CoinGecko has no BTC in AUD"), "{empty}");
+    }
+
     #[test]
     fn back_is_left_to_the_page() {
         let mut view = View::of(UnitId::SEED_BTC);
@@ -973,583 +991,5 @@ mod tests {
             .collect();
         assert_eq!(hints, [("j/k", "week"), ("[", "earlier"), ("]", "later")]);
         assert_eq!(view.back, "back");
-    }
-
-    mod finer {
-        use std::time::Duration;
-
-        use lib_toast::Notice;
-
-        use super::*;
-        use crate::fake::LedgerPricesFixture;
-        use crate::{
-            COINGECKO, FRANKFURTER, Precision, PriceLink, TransportError, TransportOutcome,
-            UnitKind,
-        };
-
-        /// The Unit prices view on the fixture's fetching, its responses landing through the
-        /// fixture on a Clock a test moves.
-        struct Finer {
-            prices: LedgerPricesFixture,
-            presenter: UnitPricesPresenter,
-            router: RecordingRouter,
-        }
-
-        impl Finer {
-            fn of(unit: UnitId) -> Self {
-                Self::with(unit, |_| {})
-            }
-
-            fn with(unit: UnitId, arrange: impl FnOnce(&mut InMemoryPorts)) -> Self {
-                let prices = super::super::super::test_support::prices();
-                arrange(&mut prices.ports().borrow_mut());
-                Self {
-                    presenter: UnitPricesPresenter::new(
-                        prices.shared(),
-                        prices.clock(),
-                        unit_prices_keymap(&KeyBindingConfig::default()),
-                        unit,
-                    )
-                    .with_fetching(Some(prices.fetching().clone())),
-                    prices,
-                    router: RecordingRouter::default(),
-                }
-            }
-
-            fn press(&mut self, event: UnitPricesEvent) {
-                self.presenter.handle(event, &mut self.router);
-            }
-
-            fn view(&self) -> UnitPricesViewModel {
-                self.presenter.view_model()
-            }
-
-            fn answer(&mut self, status: u16, body: &str) {
-                let response = self.prices.transport().answer_last(status, body);
-                self.prices.land(response);
-            }
-
-            fn answer_with(&mut self, outcome: TransportOutcome) {
-                self.prices.answer_last(outcome);
-            }
-
-            fn sent(&self) -> usize {
-                self.prices.sent()
-            }
-
-            fn last_url(&self) -> String {
-                self.prices
-                    .transport()
-                    .urls()
-                    .last()
-                    .cloned()
-                    .unwrap_or_default()
-            }
-
-            fn later(&self, by: Duration) {
-                self.prices.later(by);
-            }
-
-            fn today(&self) -> Date {
-                self.prices.today()
-            }
-        }
-
-        /// A Unit on `source` priced in AUD.
-        fn priced_on(
-            ports: &mut InMemoryPorts,
-            source: lib_core::PriceSourceId,
-            code: &str,
-        ) -> UnitId {
-            let unit = UnitRow::new(
-                code.into(),
-                code.into(),
-                UnitKind::Currency,
-                Precision::of_kind(UnitKind::Currency),
-                PriceLink {
-                    source: crate::entity::LinkKeyOf::link_key(source),
-                    symbol: code.into(),
-                    quote: UnitId::SEED_AUD,
-                },
-            );
-            let id = unit.id;
-            ports.units.units.push(unit);
-            id
-        }
-
-        /// CoinGecko's `[ms, price]` pairs at 00:00 UTC on each of `days`.
-        fn coingecko_days(days: &[(Date, &str)]) -> String {
-            let pairs: Vec<String> = days
-                .iter()
-                .map(|(on, price)| {
-                    let ms = Timestamp::at(*on, TimeOfDay::MIDNIGHT).unix_millis();
-                    format!("[{ms},{price}]")
-                })
-                .collect();
-            format!(r#"{{"prices":[{}]}}"#, pairs.join(","))
-        }
-
-        fn grains(view: &UnitPricesViewModel) -> Vec<(Grain, bool)> {
-            view.grains
-                .iter()
-                .map(|choice| (choice.grain, choice.active))
-                .collect()
-        }
-
-        #[test]
-        fn z_cycles_week_day_hour_on_coingecko_and_each_finer_grain_asks_in_place() {
-            let mut btc = Finer::of(UnitId::SEED_BTC);
-            assert_eq!(btc.view().grain, Grain::Week, "the view opens at Week");
-            assert_eq!(
-                grains(&btc.view()),
-                [
-                    (Grain::Week, true),
-                    (Grain::Day, false),
-                    (Grain::Hour, false)
-                ]
-            );
-            assert!(
-                btc.view()
-                    .hints
-                    .iter()
-                    .any(|hint| hint.chord == "z" && hint.action == "grain")
-            );
-
-            btc.press(UnitPricesEvent::CycleGrain);
-            let day = btc.view();
-            assert_eq!(day.grain, Grain::Day);
-            assert_eq!(day.chart_heading, "Daily close");
-            assert_eq!(day.columns.week, "Day");
-            assert_eq!(
-                day.empty.as_deref(),
-                Some("Fetching daily prices from CoinGecko…")
-            );
-            assert!(
-                btc.last_url()
-                    .contains("/coins/bitcoin/market_chart/range?vs_currency=aud")
-            );
-            assert!(
-                btc.last_url().ends_with("&interval=daily"),
-                "{}",
-                btc.last_url()
-            );
-            assert_eq!(
-                fact(&day, "Last price"),
-                "148,212.40 AUD · 5 minutes ago",
-                "figures stay weekly"
-            );
-
-            btc.press(UnitPricesEvent::CycleGrain);
-            assert_eq!(btc.view().grain, Grain::Hour);
-            assert_eq!(btc.view().chart_heading, "Hourly close");
-            assert_eq!(
-                btc.view().empty.as_deref(),
-                Some("Fetching hourly prices from CoinGecko…")
-            );
-            assert!(!btc.last_url().contains("interval"), "{}", btc.last_url());
-
-            btc.press(UnitPricesEvent::CycleGrain);
-            assert_eq!(btc.view().grain, Grain::Week);
-            assert_eq!(btc.view().rows.len(), 52);
-        }
-
-        #[test]
-        fn frankfurter_offers_day_alone_and_a_manual_unit_no_finer_grain() {
-            let mut eur_id = None;
-            let mut eur = Finer::with(UnitId::SEED_BTC, |ports| {
-                eur_id = Some(priced_on(ports, FRANKFURTER, "EUR"));
-            });
-            eur.presenter = UnitPricesPresenter::new(
-                eur.presenter.ports.clone(),
-                eur.presenter.clock.clone(),
-                unit_prices_keymap(&KeyBindingConfig::default()),
-                eur_id.expect("added"),
-            )
-            .with_fetching(Some(eur.prices.fetching().clone()));
-            assert_eq!(
-                grains(&eur.view()),
-                [(Grain::Week, true), (Grain::Day, false)]
-            );
-            eur.press(UnitPricesEvent::CycleGrain);
-            assert_eq!(eur.view().grain, Grain::Day);
-            assert!(
-                eur.last_url()
-                    .starts_with("https://api.frankfurter.dev/v2/rates?base=EUR&quotes=AUD")
-            );
-            eur.press(UnitPricesEvent::CycleGrain);
-            assert_eq!(eur.view().grain, Grain::Week, "no Hour to step to");
-
-            let mut vas = Finer::of(UnitId::SEED_VAS);
-            vas.press(UnitPricesEvent::CycleGrain);
-            assert_eq!(vas.view().grain, Grain::Week);
-            assert!(vas.view().grains.is_empty());
-            assert!(!vas.view().hints.iter().any(|hint| hint.chord == "z"));
-            vas.press(UnitPricesEvent::SetGrain(Grain::Day));
-            assert_eq!(vas.view().grain, Grain::Week);
-            assert_eq!(vas.sent(), 0);
-        }
-
-        #[test]
-        fn landed_daily_prices_show_newest_first_with_change_against_the_day_before_and_write_nothing()
-         {
-            let mut btc = Finer::of(UnitId::SEED_BTC);
-            let weeks_before = btc
-                .prices
-                .ports()
-                .borrow()
-                .units
-                .unit(UnitId::SEED_BTC)
-                .expect("btc")
-                .prices;
-            btc.press(UnitPricesEvent::SetGrain(Grain::Day));
-            let today = btc.today();
-            let (two, one) = (today.add_days(-2), today.add_days(-1));
-            btc.answer(200, &coingecko_days(&[(two, "100"), (one, "110")]));
-
-            let view = btc.view();
-            assert_eq!(view.empty, None);
-            assert_eq!(view.rows.len(), 2, "a day with no price is absent");
-            assert_eq!(view.rows[0].week, one);
-            assert_eq!(view.rows[0].close, "110.00");
-            assert_eq!(view.rows[0].change, "+10.00%");
-            assert_eq!(view.rows[1].change, "—");
-            assert!(view.rows[0].selected);
-            assert_eq!(view.chart.len(), 2);
-            assert!(!view.chart[0].candle, "a close-only day is a tick");
-            assert_eq!(btc.prices.notices(), [], "no Toast");
-            assert_eq!(
-                btc.prices
-                    .ports()
-                    .borrow()
-                    .units
-                    .unit(UnitId::SEED_BTC)
-                    .expect("btc")
-                    .prices,
-                weeks_before,
-                "nothing finer than a week is written"
-            );
-
-            btc.press(UnitPricesEvent::Move(Step::Next));
-            assert!(btc.view().rows[1].selected);
-        }
-
-        #[test]
-        fn hourly_prices_bucket_by_the_local_hour() {
-            let mut btc = Finer::of(UnitId::SEED_BTC);
-            // Ten hours east of UTC: noon UTC is 10 pm there, so an hour read in UTC is wrong.
-            btc.prices.set_zone(10 * 3600);
-            btc.press(UnitPricesEvent::SetGrain(Grain::Hour));
-            let noon = Timestamp::at(btc.today(), TimeOfDay::hms(12, 0, 0));
-            let instant = |minutes: u64| (noon + Duration::from_mins(minutes)).unix_millis();
-            btc.answer(
-                200,
-                &format!(
-                    r#"{{"prices":[[{},10],[{},12],[{},11]]}}"#,
-                    instant(5),
-                    instant(40),
-                    instant(65)
-                ),
-            );
-
-            let view = btc.view();
-            let starts: Vec<_> = view.rows.iter().map(|row| row.at.time()).collect();
-            assert_eq!(starts, [TimeOfDay::hms(23, 0, 0), TimeOfDay::hms(22, 0, 0)]);
-            assert_eq!(view.rows[1].open, "10.00");
-            assert_eq!(view.rows[1].close, "12.00");
-            assert!(
-                view.rows[0].label.contains("1:00") || view.rows[0].label.contains("13:00"),
-                "{}",
-                view.rows[0].label
-            );
-        }
-
-        #[test]
-        fn a_day_window_steps_a_week_and_stops_at_coingeckos_365_days() {
-            let mut btc = Finer::of(UnitId::SEED_BTC);
-            btc.press(UnitPricesEvent::SetGrain(Grain::Day));
-            let today = btc.today();
-            let current = btc.view().window;
-            assert_eq!(
-                current,
-                format!(
-                    "{} – {}",
-                    format_date(today.add_days(-90), None),
-                    format_date(today, None)
-                )
-            );
-            assert!(!btc.view().can_go_later);
-
-            btc.press(UnitPricesEvent::Earlier);
-            let earlier = today.add_days(-7);
-            assert!(btc.view().window.ends_with(&format_date(earlier, None)));
-            assert!(btc.view().can_go_later);
-            btc.press(UnitPricesEvent::Later);
-            assert_eq!(btc.view().window, current);
-
-            // A window reaching past 365 days back is never asked for.
-            for _ in 0..39 {
-                btc.press(UnitPricesEvent::Earlier);
-            }
-            assert!(btc.router.calls.is_empty(), "{:?}", btc.router.calls);
-            let furthest = btc.view().window;
-            btc.press(UnitPricesEvent::Earlier);
-            assert_eq!(btc.view().window, furthest, "[ stops at the reach");
-            assert_eq!(
-                btc.router.take(),
-                [RouterCall::Notice(Notice::Status(
-                    "No older daily prices from CoinGecko.".into()
-                ))]
-            );
-        }
-
-        #[test]
-        fn an_hour_window_is_seven_days_stepped_a_day_and_stops_at_364_days() {
-            let mut btc = Finer::of(UnitId::SEED_BTC);
-            btc.press(UnitPricesEvent::SetGrain(Grain::Hour));
-            let today = btc.today();
-            assert!(
-                btc.view()
-                    .window
-                    .starts_with(&format_date(today.add_days(-6), None))
-            );
-            btc.press(UnitPricesEvent::Earlier);
-            assert!(
-                btc.view()
-                    .window
-                    .ends_with(&format_date(today.add_days(-1), None))
-            );
-            for _ in 0..364 {
-                btc.press(UnitPricesEvent::Earlier);
-            }
-            assert_eq!(
-                btc.router.calls.last(),
-                Some(&RouterCall::Notice(Notice::Status(
-                    "No older hourly prices from CoinGecko.".into()
-                )))
-            );
-            assert!(
-                btc.view()
-                    .window
-                    .starts_with(&format_date(today.add_days(-364), None))
-            );
-        }
-
-        #[test]
-        fn a_failure_shows_in_place_with_no_toast_and_no_held_failure_and_z_back_asks_again() {
-            let mut btc = Finer::of(UnitId::SEED_BTC);
-            btc.press(UnitPricesEvent::SetGrain(Grain::Day));
-            btc.answer(404, "{}");
-
-            assert_eq!(
-                btc.view().empty.as_deref(),
-                Some(
-                    "Couldn't fetch: CoinGecko has no bitcoin in AUD. Press z to go back to weekly."
-                )
-            );
-            assert_eq!(btc.prices.notices(), []);
-            let ports = btc.prices.ports().borrow();
-            let catalogue = btc.prices.sources().catalogue();
-            let coingecko = catalogue.source(COINGECKO).expect("built in");
-            let unit = ports.units.unit(UnitId::SEED_BTC).expect("btc");
-            let fetching = btc.prices.fetching().borrow();
-            assert_eq!(fetching.unit_fetch(&unit, &coingecko), None);
-            assert_eq!(fetching.source_fetch(&coingecko), None);
-            assert!(!fetching.source_backing_off(&coingecko, btc.prices.now()));
-            drop((fetching, catalogue, ports));
-
-            let sent = btc.sent();
-            btc.press(UnitPricesEvent::CycleGrain);
-            btc.press(UnitPricesEvent::CycleGrain);
-            btc.press(UnitPricesEvent::CycleGrain);
-            assert_eq!(btc.view().grain, Grain::Day);
-            assert_eq!(btc.sent(), sent + 2, "Hour, then Day again");
-        }
-
-        #[test]
-        fn offline_and_rate_limited_back_the_source_off_quietly() {
-            let mut btc = Finer::of(UnitId::SEED_BTC);
-            btc.press(UnitPricesEvent::SetGrain(Grain::Day));
-            btc.answer_with(TransportOutcome::Failed(TransportError::Offline));
-
-            assert_eq!(
-                btc.view().empty.as_deref(),
-                Some("Couldn't fetch: couldn't reach CoinGecko. Press z to go back to weekly.")
-            );
-            let _ports = btc.prices.ports().borrow();
-            let catalogue = btc.prices.sources().catalogue();
-            let coingecko = catalogue.source(COINGECKO).expect("built in");
-            assert!(
-                btc.prices
-                    .fetching()
-                    .borrow()
-                    .source_backing_off(&coingecko, btc.prices.now())
-            );
-            assert_eq!(
-                btc.prices.fetching().borrow().source_fetch(&coingecko),
-                None
-            );
-            assert_eq!(btc.prices.notices(), []);
-        }
-
-        #[test]
-        fn a_retry_after_is_waited_out_in_place_and_back_off_is_ignored() {
-            let mut btc = Finer::of(UnitId::SEED_BTC);
-            btc.press(UnitPricesEvent::SetGrain(Grain::Day));
-            let response = btc
-                .prices
-                .transport()
-                .answer_last_with(429, "{}", Some("40"));
-            btc.prices.land(response);
-            assert!(
-                btc.view()
-                    .empty
-                    .as_deref()
-                    .is_some_and(|text| text.contains("asked to be called less often"))
-            );
-
-            // Backing off doesn't refuse it, but the Retry-After holds it in the queue.
-            btc.press(UnitPricesEvent::SetGrain(Grain::Week));
-            btc.press(UnitPricesEvent::SetGrain(Grain::Day));
-            let sent = btc.sent();
-            assert_eq!(
-                btc.view().empty.as_deref(),
-                Some("Waiting for CoinGecko, 40 s…")
-            );
-            btc.later(Duration::from_secs(41));
-            btc.prices.pump();
-            assert_eq!(btc.sent(), sent + 1);
-            assert_eq!(
-                btc.view().empty.as_deref(),
-                Some("Fetching daily prices from CoinGecko…")
-            );
-        }
-
-        #[test]
-        fn a_request_waits_behind_its_sources_round_and_a_scheduled_check_skips_it_meanwhile() {
-            let mut btc = Finer::of(UnitId::SEED_BTC);
-            // Past CoinGecko's 15 minutes, so btc is due.
-            btc.later(Duration::from_hours(1));
-            let today = btc.today();
-            let now = btc.prices.now();
-            let started =
-                btc.prices
-                    .fetching()
-                    .borrow_mut()
-                    .check(&*btc.prices.ports().borrow(), today, now);
-            assert_eq!(started, [COINGECKO]);
-            let round = btc.sent();
-
-            btc.press(UnitPricesEvent::SetGrain(Grain::Day));
-            assert_eq!(btc.sent(), round, "queued behind the round");
-            assert_eq!(
-                btc.view().empty.as_deref(),
-                Some("Fetching daily prices from CoinGecko…")
-            );
-            btc.answer(200, r#"{"bitcoin":{"aud":150000}}"#);
-            assert_eq!(btc.sent(), round + 1, "sent once the round landed");
-            assert!(btc.last_url().contains("market_chart"));
-
-            btc.later(Duration::from_hours(2));
-            let started = btc.prices.fetching().borrow_mut().check(
-                &*btc.prices.ports().borrow(),
-                today,
-                btc.prices.now(),
-            );
-            assert!(started.is_empty(), "the daily request counts as in flight");
-        }
-
-        #[test]
-        fn a_past_window_is_cached_for_the_session_and_a_current_one_for_15_minutes() {
-            let mut btc = Finer::of(UnitId::SEED_BTC);
-            btc.press(UnitPricesEvent::SetGrain(Grain::Day));
-            btc.answer(200, &coingecko_days(&[]));
-            btc.press(UnitPricesEvent::Earlier);
-            btc.answer(200, &coingecko_days(&[]));
-            let sent = btc.sent();
-
-            btc.later(Duration::from_mins(10));
-            btc.press(UnitPricesEvent::Later);
-            btc.press(UnitPricesEvent::Earlier);
-            assert_eq!(btc.sent(), sent, "both served from the cache");
-            assert_eq!(
-                btc.view().empty.as_deref(),
-                Some("No daily prices in this window.")
-            );
-
-            btc.later(Duration::from_mins(10));
-            btc.press(UnitPricesEvent::Later);
-            assert_eq!(
-                btc.sent(),
-                sent + 1,
-                "the current window refetches after 15 minutes"
-            );
-            btc.press(UnitPricesEvent::Earlier);
-            assert_eq!(
-                btc.sent(),
-                sent + 1,
-                "the past window stays for the session"
-            );
-        }
-
-        #[test]
-        fn yahoo_asks_hourly_bars_back_to_700_days() {
-            let mut bhp = None;
-            let mut view = Finer::with(UnitId::SEED_BTC, |ports| {
-                bhp = Some(priced_on(ports, crate::YAHOO_FINANCE, "BHP.AX"));
-            });
-            view.presenter = UnitPricesPresenter::new(
-                view.presenter.ports.clone(),
-                view.presenter.clock.clone(),
-                unit_prices_keymap(&KeyBindingConfig::default()),
-                bhp.expect("added"),
-            )
-            .with_fetching(Some(view.prices.fetching().clone()));
-            view.press(UnitPricesEvent::SetGrain(Grain::Hour));
-            assert!(
-                view.last_url().starts_with(
-                    "https://query1.finance.yahoo.com/v8/finance/chart/BHP.AX?period1="
-                ) && view.last_url().ends_with("&interval=1h"),
-                "{}",
-                view.last_url()
-            );
-            for _ in 0..694 {
-                view.press(UnitPricesEvent::Earlier);
-            }
-            assert!(view.router.calls.is_empty(), "{:?}", view.router.calls);
-            view.press(UnitPricesEvent::Earlier);
-            assert_eq!(
-                view.router.take(),
-                [RouterCall::Notice(Notice::Status(
-                    "No older hourly prices from Yahoo Finance.".into()
-                ))]
-            );
-        }
-
-        #[test]
-        fn a_change_to_the_units_link_drops_its_series() {
-            let mut btc = Finer::of(UnitId::SEED_BTC);
-            btc.press(UnitPricesEvent::SetGrain(Grain::Day));
-            btc.answer(200, &coingecko_days(&[(btc.today(), "1")]));
-            assert_eq!(btc.view().rows.len(), 1);
-
-            let mut unit = btc
-                .prices
-                .ports()
-                .borrow()
-                .units
-                .unit(UnitId::SEED_BTC)
-                .expect("btc");
-            unit.link.symbol = "wrapped-bitcoin".into();
-            btc.prices.ports().borrow_mut().units.upsert_unit(unit);
-            assert!(
-                btc.view().rows.is_empty(),
-                "the old link's series no longer shows"
-            );
-            let sent = btc.sent();
-            btc.press(UnitPricesEvent::CycleGrain);
-            btc.press(UnitPricesEvent::SetGrain(Grain::Day));
-            assert_eq!(btc.sent(), sent + 2);
-            assert!(btc.last_url().contains("/coins/wrapped-bitcoin/"));
-        }
     }
 }

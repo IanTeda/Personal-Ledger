@@ -17,6 +17,7 @@ use lib_core::Clock;
 use lib_core::configuration::KeyBindingConfig;
 use lib_database::{Domain, LedgerPorts, Stores, WriteFailure, Writer};
 use lib_locale::format::upper;
+use lib_prices::presenter::PRICE_CHECK;
 use lib_shell::palette::{PaletteCommand, palette_keymap};
 use lib_shell::window_size::{MIN_COLUMNS, MIN_ROWS};
 use lib_shell::{ClientCommand, WindowSize};
@@ -26,7 +27,6 @@ use lib_shell::{
 };
 use lib_toast::{Display, Notice, ToastKind, Toasts};
 use lib_tracing::{LOG_CAPACITY, LogBuffer};
-use lib_units::presenter::PRICE_CHECK;
 use lib_viper::dialog::{DialogInput, DialogRouter};
 use lib_viper::keymap::{ArgumentValue, Keymap};
 use lib_viper::presenter::Presenter as _;
@@ -153,7 +153,7 @@ pub struct Shell {
     /// The device's Price Sources and their API keys, in `personal-ledger.conf`, which each Ledger
     /// opened fetches with and which outlive it (#1855). A `Shell` built without Configuration
     /// reads none and writes none.
-    price_sources: lib_units::SharedPriceSources,
+    price_sources: lib_prices::SharedPriceSources,
     /// The recent `tracing` events `main` captures, which Settings › Logs shows. A `Shell` built
     /// without one holds an empty buffer nothing feeds.
     logs: LogBuffer,
@@ -257,7 +257,7 @@ struct OpenLedger {
     writer: Option<Writer>,
     /// The Ledger's prices, whose responses are landed on each tick. Dropped with the Ledger, so
     /// in-flight work is dropped without writing (ADR-0062).
-    prices: Option<lib_units::presenter::LedgerPrices>,
+    prices: Option<lib_prices::presenter::LedgerPrices>,
     /// What is left until the next scheduled price check, counted down a tick at a time.
     price_check_in: Duration,
 }
@@ -303,7 +303,7 @@ impl Shell {
             settings_page: Rc::default(),
             settings_values: Rc::default(),
             config_writer: ConfigWriter::default(),
-            price_sources: Rc::new(lib_price_feed::ConfPriceSourcesFile::default()),
+            price_sources: Rc::new(lib_prices_fetch::ConfPriceSourcesFile::default()),
             logs: LogBuffer::new(LOG_CAPACITY),
             outside: Box::new(System),
             assistants: Rc::new(RefCell::new(AssistantsHost::detached(
@@ -538,7 +538,7 @@ impl Shell {
         values.configuration = Configuration::from_config(config, &writer);
         values.ledger_folder = config.general.data().to_path_buf();
         drop(values);
-        self.price_sources = Rc::new(lib_price_feed::ConfPriceSourcesFile::over(writer.clone()));
+        self.price_sources = Rc::new(lib_prices_fetch::ConfPriceSourcesFile::over(writer.clone()));
         self.config_writer = writer;
         self
     }
@@ -568,7 +568,7 @@ impl Shell {
         // The Units' price fetching, on a feed of this Ledger's own, dropped with it (ADR-0062).
         let feed = self.price_feeds.as_ref().and_then(|feeds| feeds());
         let prices = feed.map(|feed| {
-            let prices = lib_units::presenter::LedgerPrices::open(
+            let prices = lib_prices::presenter::LedgerPrices::open(
                 units.ports.clone(),
                 units.sources.clone(),
                 feed.transport,
@@ -576,6 +576,7 @@ impl Shell {
                 clock,
             );
             units.fetching = Some(prices.fetching());
+            units.pricing = prices.pricing();
             prices
         });
         OpenLedger {
@@ -626,7 +627,7 @@ impl Shell {
         };
         let mut notices: Vec<Notice> = Vec::new();
         // Each response is its own input, so a Unit's backfilled weeks are one commit.
-        while prices.land_next(&mut notices) == lib_units::presenter::Received::Landed {
+        while prices.land_next(&mut notices) == lib_prices::presenter::Received::Landed {
             ledger.units.commit();
         }
         prices.pump(&mut notices);
@@ -8945,8 +8946,8 @@ mod tests {
 
         /// The sample with btc priced just now, so only what a test adds is due, and EUR with no
         /// price, open on a fake feed.
-        fn fetching() -> (Shell, lib_units::fake::FakeTransport) {
-            let (transport, responses) = lib_units::fake::FakeTransport::channel();
+        fn fetching() -> (Shell, lib_prices::fake::FakeTransport) {
+            let (transport, responses) = lib_prices::fake::FakeTransport::channel();
             // The Shell's Ledger reads the Shell's Clock, so btc is priced by it too.
             let clock = test_clock();
             let mut fakes = lib_database::FakeStores::sample(clock.today());

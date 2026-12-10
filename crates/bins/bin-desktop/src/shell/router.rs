@@ -253,7 +253,7 @@ pub struct Root {
     keybindings: KeyBindingConfig,
     /// The device's Price Sources and their API keys, in `personal-ledger.conf`: held here, not
     /// on the Open Ledger, so they outlive it (#1855).
-    price_sources: lib_units::SharedPriceSources,
+    price_sources: lib_prices::SharedPriceSources,
     /// The configuration file Settings writes, which a THIS DEVICE page names on the status line.
     configuration_file: Option<std::path::PathBuf>,
     /// Everything built on the Ledger file, `None` with no Ledger open: the one source of truth
@@ -329,7 +329,7 @@ impl Root {
             #[cfg(debug_assertions)]
             debug_toast_kind: 0,
             keybindings: keybindings.clone(),
-            price_sources: Rc::new(lib_price_feed::ConfPriceSourcesFile::default()),
+            price_sources: Rc::new(lib_prices_fetch::ConfPriceSourcesFile::default()),
             creation,
             folders,
             configuration_file: snapshot.file.clone(),

@@ -110,7 +110,7 @@ pub struct OpenLedger {
     /// Polls the writer's failure channel; dropped with the Ledger, which stops it.
     _write_failures: Task<()>,
     /// The Ledger's prices, where each price response lands, `None` with no price feed installed.
-    pub(super) prices: Option<Rc<std::cell::RefCell<lib_units::presenter::LedgerPrices>>>,
+    pub(super) prices: Option<Rc<std::cell::RefCell<lib_prices::presenter::LedgerPrices>>>,
     /// Polls the price feed's response channel; dropped with the Ledger, which stops it and drops
     /// the responses still to come.
     _price_responses: Option<Task<()>>,
@@ -126,7 +126,7 @@ impl OpenLedger {
     pub fn build(
         file: LedgerFile,
         keybindings: &KeyBindingConfig,
-        sources: &lib_units::SharedPriceSources,
+        sources: &lib_prices::SharedPriceSources,
         clock: &lib_core::Clock,
         settings: &Entity<SettingsView>,
         cx: &mut Context<'_, Root>,
@@ -153,7 +153,7 @@ impl OpenLedger {
         // The Units' price fetching, on a feed of this Ledger's own, dropped with it (ADR-0062).
         let prices = crate::price_feed::feed(cx).map(|feed| {
             Rc::new(std::cell::RefCell::new(
-                lib_units::presenter::LedgerPrices::open(
+                lib_prices::presenter::LedgerPrices::open(
                     ports.units(),
                     sources.clone(),
                     feed.transport,

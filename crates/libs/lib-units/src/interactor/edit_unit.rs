@@ -1,7 +1,7 @@
 use lib_core::UnitId;
 
-use crate::protocols::{PriceSourcesFile, UnitRepository};
-use crate::{Error, Precision, PriceLink, Result, UnitKind, UnitRow, price_source_exists};
+use crate::protocols::{UnitPricing, UnitRepository};
+use crate::{Error, Precision, PriceLink, Result, UnitKind, UnitRow};
 
 /// Edit a Unit's code, name, Kind, Precision and Price Source link. The id stays, so editing the code leaves
 /// whatever names the Unit on it.
@@ -17,13 +17,9 @@ pub struct EditUnit {
 
 impl EditUnit {
     /// Returns the Unit as written.
-    pub fn run(
-        self,
-        units: &mut dyn UnitRepository,
-        price_sources: &dyn PriceSourcesFile,
-    ) -> Result<UnitRow> {
+    pub fn run(self, units: &mut dyn UnitRepository, pricing: &dyn UnitPricing) -> Result<UnitRow> {
         let (id, kind) = (self.id, self.kind);
-        let outcome = self.apply(units, price_sources);
+        let outcome = self.apply(units, pricing);
         match &outcome {
             Ok(_) => tracing::info!(unit_id = %id, ?kind, "Edited a Unit"),
             Err(refusal) => {
@@ -33,16 +29,10 @@ impl EditUnit {
         outcome
     }
 
-    fn apply(
-        self,
-        units: &mut dyn UnitRepository,
-        price_sources: &dyn PriceSourcesFile,
-    ) -> Result<UnitRow> {
+    fn apply(self, units: &mut dyn UnitRepository, pricing: &dyn UnitPricing) -> Result<UnitRow> {
         let mut unit = units.unit(self.id).ok_or(Error::UnitGone)?;
         // A link this device lacks the source of is kept as it is, never refused or rewritten.
-        if self.link.source != unit.link.source
-            && !price_source_exists(&price_sources.price_source_records(), &self.link.source)
-        {
+        if self.link.source != unit.link.source && pricing.linked(&self.link).is_none() {
             return Err(Error::PriceSourceGone);
         }
         if units.unit(self.link.quote).is_none() {
@@ -58,7 +48,7 @@ impl EditUnit {
 mod tests {
 
     use super::*;
-    use crate::fake::{InMemoryPorts, InMemoryPriceSourcesFile};
+    use crate::fake::{FakeUnitPricing, InMemoryPorts};
     use crate::interactor::DeactivateUnit;
     use crate::presenter::test_support;
 
@@ -76,7 +66,7 @@ mod tests {
     #[test]
     fn editing_a_unit_writes_its_fields_and_keeps_its_id_and_price_in_the_same_quote() {
         let mut ports = InMemoryPorts::sample(test_support::now());
-        let sources = InMemoryPriceSourcesFile::default();
+        let sources = FakeUnitPricing::default();
         let btc = ports.units.unit(UnitId::SEED_BTC).unwrap();
 
         let edited = edit(UnitId::SEED_BTC, btc.link.clone())
@@ -96,7 +86,7 @@ mod tests {
     #[test]
     fn changing_the_quote_unit_clears_the_weekly_prices() {
         let mut ports = InMemoryPorts::sample(test_support::now());
-        let sources = InMemoryPriceSourcesFile::default();
+        let sources = FakeUnitPricing::default();
         let mut link = ports.units.unit(UnitId::SEED_BTC).unwrap().link;
         link.quote = UnitId::SEED_VAS;
 
@@ -110,7 +100,7 @@ mod tests {
     #[test]
     fn editing_a_deactivated_unit_keeps_it_deactivated() {
         let mut ports = InMemoryPorts::sample(test_support::now());
-        let sources = InMemoryPriceSourcesFile::default();
+        let sources = FakeUnitPricing::default();
         DeactivateUnit(UnitId::SEED_BTC)
             .run(&mut ports.units, &ports.base_unit)
             .unwrap();
@@ -126,7 +116,7 @@ mod tests {
     #[test]
     fn editing_a_unit_that_is_gone_is_refused_and_nothing_is_written() {
         let mut ports = InMemoryPorts::sample(test_support::now());
-        let sources = InMemoryPriceSourcesFile::default();
+        let sources = FakeUnitPricing::default();
         let before = ports.clone();
 
         assert_eq!(
@@ -140,7 +130,7 @@ mod tests {
     #[test]
     fn a_link_to_a_price_source_that_is_gone_is_refused_and_nothing_is_written() {
         let mut ports = InMemoryPorts::sample(test_support::now());
-        let sources = InMemoryPriceSourcesFile::default();
+        let sources = FakeUnitPricing::default();
         let before = ports.clone();
         let gone = PriceLink {
             source: "Gone broker".into(),
@@ -158,7 +148,7 @@ mod tests {
     #[test]
     fn a_quote_unit_that_is_gone_is_refused_and_nothing_is_written() {
         let mut ports = InMemoryPorts::sample(test_support::now());
-        let sources = InMemoryPriceSourcesFile::default();
+        let sources = FakeUnitPricing::default();
         let before = ports.clone();
         let mut link = ports.units.unit(UnitId::SEED_BTC).unwrap().link;
         link.quote = UnitId::new();
@@ -173,7 +163,7 @@ mod tests {
     #[test]
     fn a_unit_can_be_quoted_in_itself() {
         let mut ports = InMemoryPorts::sample(test_support::now());
-        let sources = InMemoryPriceSourcesFile::default();
+        let sources = FakeUnitPricing::default();
 
         let edited = edit(UnitId::SEED_BTC, PriceLink::manual(UnitId::SEED_BTC))
             .run(&mut ports.units, &sources)

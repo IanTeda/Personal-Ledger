@@ -579,7 +579,7 @@ fn the_base_glyph_follows_the_unit_picked_on_ledger(app: &mut TestAppContext) {
 fn the_menus_test_entry_tests_the_source_and_its_edit_dialogs_button_tests_inline(
     app: &mut TestAppContext,
 ) {
-    let (transport, responses) = lib_units::fake::FakeTransport::channel();
+    let (transport, responses) = lib_prices::fake::FakeTransport::channel();
     let mut ui = Harness::fetching(app, (transport.clone(), responses), |_| {});
     ui.resize_to(WindowSize::Large);
     ui.press("g s");
@@ -787,7 +787,7 @@ fn a_click_on_price_history_selects_nothing(app: &mut TestAppContext) {
 
 #[gpui::test]
 fn clicking_a_source_whose_round_failed_shows_its_reason_and_last_fetch(app: &mut TestAppContext) {
-    let (transport, responses) = lib_units::fake::FakeTransport::channel();
+    let (transport, responses) = lib_prices::fake::FakeTransport::channel();
     let ui = Harness::fetching(app, (transport.clone(), responses), |fakes| {
         fakes.units.units.units.push(lib_units::UnitRow::new(
             "EUR".into(),
@@ -805,7 +805,7 @@ fn clicking_a_source_whose_round_failed_shows_its_reason_and_last_fetch(app: &mu
     let (request, _) = transport.requests()[0].clone();
     transport.answer(
         request,
-        lib_units::TransportOutcome::Answered {
+        lib_prices::TransportOutcome::Answered {
             status: 401,
             body: String::new(),
             retry_after: None,
@@ -846,7 +846,7 @@ fn clicking_a_source_whose_round_failed_shows_its_reason_and_last_fetch(app: &mu
 fn fetch_price_now_is_in_the_unit_and_source_row_menus_and_the_pane_and_clicking_it_fetches(
     app: &mut TestAppContext,
 ) {
-    let (transport, responses) = lib_units::fake::FakeTransport::channel();
+    let (transport, responses) = lib_prices::fake::FakeTransport::channel();
     let ui = Harness::fetching(app, (transport.clone(), responses), |_| {});
     let mut ui = to_units_at(ui, WindowSize::XLarge);
 

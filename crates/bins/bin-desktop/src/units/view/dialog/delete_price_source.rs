@@ -3,8 +3,8 @@
 //! The Presenter reads every key.
 
 use gpui::{AnyElement, App, div, prelude::*, px};
+use lib_prices::presenter::{DeletePriceSourcePresenter, DeletePriceSourceViewModel};
 use lib_shell::Hint;
-use lib_units::presenter::{DeletePriceSourcePresenter, DeletePriceSourceViewModel};
 
 use super::refusal;
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};

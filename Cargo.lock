@@ -745,7 +745,8 @@ dependencies = [
  "lib_locale_build",
  "lib_mcp",
  "lib_payees",
- "lib_price_feed",
+ "lib_prices",
+ "lib_prices_fetch",
  "lib_settings",
  "lib_shell",
  "lib_tag_removal",
@@ -819,7 +820,8 @@ dependencies = [
  "lib_locale_build",
  "lib_mcp",
  "lib_payees",
- "lib_price_feed",
+ "lib_prices",
+ "lib_prices_fetch",
  "lib_settings",
  "lib_shell",
  "lib_toast",
@@ -5155,11 +5157,30 @@ dependencies = [
 ]
 
 [[package]]
-name = "lib_price_feed"
+name = "lib_prices"
+version = "0.1.0"
+dependencies = [
+ "bigdecimal",
+ "lib_core",
+ "lib_list_cursor",
+ "lib_locale",
+ "lib_locale_build",
+ "lib_toast",
+ "lib_units",
+ "lib_viper",
+ "secrecy",
+ "serde_json",
+ "thiserror 2.0.20",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "lib_prices_fetch"
 version = "0.1.0"
 dependencies = [
  "lib_config",
- "lib_units",
+ "lib_prices",
  "reqwest",
  "rustls",
  "secrecy",
@@ -5327,7 +5348,6 @@ dependencies = [
  "lib_locale_build",
  "lib_toast",
  "lib_viper",
- "secrecy",
  "serde_json",
  "thiserror 2.0.20",
  "tracing",
