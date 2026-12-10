@@ -9,15 +9,11 @@
 //!   view is a state of the page Presenter, drawn in place of the tables.
 //! - `view/dialog.rs` and `view/dialog/` are each Dialog Presenter's `DialogView`, hosted in a
 //!   generic `ModuleDialog` (ADR-0056).
-//! - `view/page/sources.rs` is the Price Sources table Presenter's `PageView`, a second
-//!   `ModulePage` ([`PriceSourcesPage`]) held beside the Units page, never drawn or keyed: it
-//!   answers the Units page's Add price source… and fetch hand-offs (#1869). The Price Sources
-//!   themselves are Settings › Price Sources (`price_sources/`, #1859).
-//! - `view/page/tables.rs` is [`UnitsView`], the one Settings page hosting both: it offers each
-//!   key to the Units page and draws it with PRICE HISTORY.
-//! - `router.rs` is both Routers, answering the Units page's hand-offs on the hand-off table (Open
-//!   source is a Reveal of Settings › Price Sources), and the module's entry point
-//!   ([`units_page`]).
+//! - `view/page/tables.rs` is [`UnitsView`], the Settings page hosting it: it offers each key to
+//!   the Units page and draws it with PRICE HISTORY.
+//! - `router.rs` is the Router, handing the Units page's Add price source… and fetch to Settings ›
+//!   Price Sources (`price_sources/`, #1878), whose Dialog opens over Units (Open source is a
+//!   Reveal of that page), and the module's entry point ([`units_page`]).
 //!
 //! The ports are `lib_units::SharedPorts`, which `LedgerPorts::units()` hands the page and its
 //! Dialogs with usage and holdings read from the other domains' stores (#1052, #1084), beside the
@@ -28,10 +24,10 @@ mod view;
 
 use std::rc::Rc;
 
-use gpui::{App, WeakEntity};
+use gpui::App;
 use lib_core::configuration::KeyBindingConfig;
 use lib_prices::SharedPriceSources;
-use lib_prices::presenter::{DevicePricing, LedgerPricing, PriceSourcesTablePresenter};
+use lib_prices::presenter::{DevicePricing, LedgerPricing};
 use lib_units::presenter::UnitsPagePresenter;
 use lib_units::{SharedPorts, UnitPricing};
 pub use router::units_page;
@@ -48,9 +44,6 @@ use crate::shell::view::module_page::ModulePage;
 /// The Units Settings page: the page Presenter, its prices view among its states, in the generic
 /// page Entity.
 pub type UnitsPage = ModulePage<UnitsPagePresenter>;
-
-/// The Price Sources table beside the Units table: its Presenter in the generic page Entity.
-pub type PriceSourcesPage = ModulePage<PriceSourcesTablePresenter>;
 
 /// The Units page as the UI tests read it: its view model.
 #[doc(hidden)]
@@ -95,9 +88,9 @@ pub struct UnitsSetup {
     /// The Open Ledger's price fetching, which the price source forms test through; `None` with
     /// no price feed, when they offer no test.
     pub fetching: Option<lib_prices::SharedFetching>,
-    /// The hand-off table beside the Units page, where its Router answers its hand-offs (fetch, add
-    /// a Unit's source); `None` until [`UnitsView`] hosts both.
-    pub price_sources: Option<WeakEntity<PriceSourcesPage>>,
+    /// Settings › Price Sources as Settings holds it now, where the Router hands the Units page's
+    /// Add price source… and fetch (#1878).
+    pub price_sources: crate::price_sources::CurrentPriceSourcesPage,
 }
 
 impl UnitsSetup {
@@ -130,30 +123,7 @@ impl UnitsSetup {
             dialog_keys,
             clock,
             fetching,
-            price_sources: None,
-        };
-        (presenter, setup)
-    }
-
-    /// The Price Sources table's Presenter beside the Units page, its keys from `config`, and its
-    /// Setup: this one's, with no table of its own to hand off to.
-    pub fn price_sources(&self, config: &KeyBindingConfig) -> (PriceSourcesTablePresenter, Self) {
-        let presenter = PriceSourcesTablePresenter::new(
-            self.ports.clone(),
-            self.sources.clone(),
-            self.clock.clone(),
-            config,
-        )
-        .with_fetching(self.fetching.clone());
-        let setup = Self {
-            ports: self.ports.clone(),
-            sources: self.sources.clone(),
-            pricing: self.pricing.clone(),
-            deletion: self.deletion.clone(),
-            dialog_keys: self.dialog_keys.clone(),
-            clock: self.clock.clone(),
-            fetching: self.fetching.clone(),
-            price_sources: None,
+            price_sources: crate::price_sources::CurrentPriceSourcesPage::default(),
         };
         (presenter, setup)
     }

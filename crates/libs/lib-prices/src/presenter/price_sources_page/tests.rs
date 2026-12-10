@@ -512,3 +512,157 @@ fn with_no_device_tests_t_sends_nothing() {
     page.handle(PriceSourcesPageEvent::Test, &mut router);
     assert!(router.calls.is_empty());
 }
+
+/// Points the sample's BTC at source `source`.
+fn btc_on(page: &Page, source: &str) {
+    let mut ports = page.prices.ports().borrow_mut();
+    let btc = ports
+        .units
+        .units
+        .iter_mut()
+        .find(|unit| unit.id == UnitId::SEED_BTC)
+        .expect("the sample has btc");
+    btc.link.source = source.into();
+}
+
+fn activity(page: &Page) -> Vec<String> {
+    page.view()
+        .activity
+        .into_iter()
+        .map(|line| line.text)
+        .collect()
+}
+
+#[test]
+fn add_linked_source_opens_the_add_dialog_only_for_a_unit_not_on_this_device() {
+    let mut page = Page::open();
+    assert_eq!(
+        page.send(PriceSourcesPageEvent::AddLinkedSource(UnitId::SEED_BTC)),
+        [],
+        "BTC's CoinGecko is on this device"
+    );
+
+    btc_on(&page, "Rates");
+    assert_eq!(
+        page.send(PriceSourcesPageEvent::AddLinkedSource(UnitId::SEED_BTC)),
+        [RouterCall::OpenDialog(
+            PriceSourcesDialog::AddPriceSourceFor(UnitId::SEED_BTC)
+        )]
+    );
+    assert_eq!(
+        page.view().open_dialog,
+        Some(PriceSourcesDialog::AddPriceSourceFor(UnitId::SEED_BTC))
+    );
+}
+
+#[test]
+fn a_linked_sources_save_fetches_the_unit_and_toasts_and_logs_even_docked() {
+    let mut page = Page::open();
+    page.send(PriceSourcesPageEvent::SetDocked(true));
+    btc_on(&page, "Rates");
+    page.send(PriceSourcesPageEvent::AddLinkedSource(UnitId::SEED_BTC));
+    AddPriceSource {
+        name: "Rates".into(),
+        endpoint: crate::Endpoint {
+            address: "https://rates.example".into(),
+            request: "/{symbol}".into(),
+            price_path: "/rate".into(),
+            auth: crate::PriceSourceAuth::None,
+            headers: Vec::new().into(),
+            batch: None,
+            history: None,
+        },
+        updates: Updates::Hourly,
+    }
+    .run(&**page.prices.sources())
+    .expect("added");
+
+    let calls = page.send(PriceSourcesPageEvent::DialogClosed(Some(
+        PriceSourcesOutcome::SourceSaved {
+            name: "Rates".into(),
+            key_stored: None,
+        },
+    )));
+
+    assert_eq!(texts(&calls), ["Saved price source Rates"]);
+    assert_eq!(activity(&page), ["Saved price source Rates"]);
+    assert_eq!(
+        page.prices.transport().urls(),
+        ["https://rates.example/bitcoin"],
+        "BTC now reads Rates, so it fetches"
+    );
+}
+
+#[test]
+fn fetch_unit_sends_its_fetch() {
+    let mut page = Page::open();
+    page.send(PriceSourcesPageEvent::FetchUnit(UnitId::SEED_BTC));
+    assert_eq!(page.prices.transport().requests().len(), 1, "BTC is asked");
+}
+
+#[test]
+fn fetch_unit_on_a_source_needing_a_key_toasts_and_logs_it_missing_even_docked() {
+    let mut page = Page::open();
+    page.send(PriceSourcesPageEvent::SetDocked(true));
+    page.prices
+        .sources()
+        .push(crate::PriceSourceRecord::Custom(crate::CustomSource {
+            id: PriceSourceId::new(),
+            name: "Rates".into(),
+            endpoint: crate::Endpoint {
+                address: "https://rates.example".into(),
+                request: "/{symbol}".into(),
+                price_path: "/rate".into(),
+                auth: crate::PriceSourceAuth::ApiKey {
+                    placement: crate::KeyPlacement::Header,
+                    name: "x-key".into(),
+                    optional: false,
+                },
+                headers: Vec::new().into(),
+                batch: None,
+                history: None,
+            },
+            updates: Updates::Hourly,
+        }));
+    btc_on(&page, "Rates");
+
+    let calls = page.send(PriceSourcesPageEvent::FetchUnit(UnitId::SEED_BTC));
+
+    let missing = "Couldn't fetch from Rates: no API key on this device";
+    assert!(page.prices.transport().requests().is_empty());
+    assert_eq!(
+        calls,
+        [RouterCall::Notice(Notice::Toast(
+            ToastKind::Warning,
+            missing.into()
+        ))]
+    );
+    assert_eq!(activity(&page), [missing]);
+}
+
+#[test]
+fn fetch_all_starts_a_round_per_fetching_source_and_toasts_and_logs_each_even_docked() {
+    let mut page = Page::open();
+    page.send(PriceSourcesPageEvent::SetDocked(true));
+
+    let calls = page.send(PriceSourcesPageEvent::FetchAll);
+
+    let started = texts(&calls);
+    assert_eq!(started, ["Fetching prices from CoinGecko…"]);
+    assert_eq!(page.prices.transport().requests().len(), 1);
+    assert_eq!(activity(&page), started);
+}
+
+#[test]
+fn the_unit_hand_offs_do_nothing_with_no_ledger_open() {
+    let mut page = Page::closed();
+    assert_eq!(page.send(PriceSourcesPageEvent::FetchAll), []);
+    assert_eq!(
+        page.send(PriceSourcesPageEvent::FetchUnit(UnitId::SEED_BTC)),
+        []
+    );
+    assert_eq!(
+        page.send(PriceSourcesPageEvent::AddLinkedSource(UnitId::SEED_BTC)),
+        []
+    );
+}

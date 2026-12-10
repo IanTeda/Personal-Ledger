@@ -19,8 +19,9 @@ use crate::shell::view::page_router::PageRouter;
 pub(super) type Router<'a, 'b> = PageRouter<'a, 'b, PriceSourcesPagePresenter, Option<SharedPorts>>;
 
 impl PriceSourcesRouter for Router<'_, '_> {
-    /// The Add, Edit and Delete price source Dialogs. Add price source… for a Unit is the Units
-    /// page's, so it has no Presenter here.
+    /// The Add, Edit and Delete price source Dialogs, and Add price source… for a Unit, which the
+    /// Units page hands off and which needs the Open Ledger's Units. Each opens over whichever page
+    /// shows, its outcome landing here.
     fn open_dialog(&mut self, dialog: PriceSourcesDialog) -> bool {
         let setup = self.setup;
         let (ports, sources, keys) = (
@@ -33,7 +34,14 @@ impl PriceSourcesRouter for Router<'_, '_> {
                 let form = PriceSourceFormPresenter::add(ports, sources, keys);
                 self.open(testing(form, setup));
             }
-            PriceSourcesDialog::AddPriceSourceFor(_) => return false,
+            PriceSourcesDialog::AddPriceSourceFor(unit) => {
+                let Some(form) = ports.and_then(|ports| {
+                    PriceSourceFormPresenter::add_for(ports, sources, unit, keys)
+                }) else {
+                    return false;
+                };
+                self.open(testing(form, setup));
+            }
             PriceSourcesDialog::EditPriceSource(id) => {
                 let Some(form) = PriceSourceFormPresenter::edit(ports, sources, id, keys) else {
                     return false;

@@ -2303,6 +2303,51 @@ fn p_adds_the_missing_source_under_its_name_and_the_unit_reads_it_and_fetches(
 }
 
 #[gpui::test]
+fn at_x_large_p_saves_with_a_toast_and_the_save_is_in_price_sources_activity_after_open_source(
+    app: &mut TestAppContext,
+) {
+    let (transport, responses) = lib_prices::fake::FakeTransport::channel();
+    let mut ui = on_btc_not_on_this_device(app, (transport.clone(), responses));
+
+    ui.press("p");
+    ui.press("tab");
+    type_word(&mut ui, "https://broker.example");
+    ui.press("tab");
+    type_word(&mut ui, "/q/{symbol}");
+    ui.press("tab");
+    type_word(&mut ui, "/last");
+    ui.press("enter");
+
+    assert_eq!(ui.dialog(), None);
+    assert_eq!(ui.settings_frame().page, "Units", "Units stays showing");
+    assert!(
+        visible_toasts(&mut ui).contains(&(
+            "Success".to_string(),
+            "Saved price source Broker".to_string()
+        )),
+        "Price Sources isn't showing, so the save Toasts at X-Large too"
+    );
+    assert_eq!(
+        transport.urls(),
+        ["https://broker.example/q/bitcoin"],
+        "f's fetch of the Unit still goes out once its source is saved"
+    );
+
+    ui.press("o");
+    assert_eq!(ui.settings_frame().page, "PriceSources");
+    let activity: Vec<String> = ui
+        .settings::<SettingsPriceSourcesPageSnapshot>()
+        .activity
+        .into_iter()
+        .map(|line| line.text)
+        .collect();
+    assert!(
+        activity.contains(&"Saved price source Broker".to_string()),
+        "{activity:?}"
+    );
+}
+
+#[gpui::test]
 fn cancel_on_add_price_source_leaves_the_unit_not_on_this_device(app: &mut TestAppContext) {
     let (transport, responses) = lib_prices::fake::FakeTransport::channel();
     let mut ui = on_btc_not_on_this_device(app, (transport.clone(), responses));

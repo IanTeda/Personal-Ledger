@@ -5,15 +5,20 @@
 //! the Client hands in and takes away ([`PriceSourcesPagePresenter::set_ledger`]) without the page
 //! losing its selection or ACTIVITY.
 //!
-//! It is not the table beside Units ([`super::PriceSourcesTablePresenter`]), which stays as it is
-//! until #1859; the two share the row and pane building. Every Test here runs through the device's
-//! tests ([`super::DevicePriceTests`]), a Ledger open or not; Fetch now runs through the Open
-//! Ledger's fetching.
+//! On the Desktop it also answers the Units page's pricing hand-offs (#1878): Add price source…
+//! ([`PriceSourcesPageEvent::New`] and [`PriceSourcesPageEvent::AddLinkedSource`]), fetch a Unit
+//! and fetch all. The page isn't showing while Units hands off, so what those start always Toasts
+//! and is logged in ACTIVITY, whatever its docking.
+//!
+//! It is not the table beside Units ([`super::PriceSourcesTablePresenter`]), which the TUI keeps;
+//! the two share the row and pane building and the Unit hand-offs. Every Test here runs through the
+//! device's tests ([`super::DevicePriceTests`]), a Ledger open or not; Fetch now runs through the
+//! Open Ledger's fetching.
 
-use lib_core::{Clock, PriceSourceId};
+use lib_core::{Clock, PriceSourceId, UnitId};
 use lib_list_cursor::{Step, resolve, step_id};
 use lib_locale::format::format_time_minutes;
-use lib_toast::{Notice, ToastKind};
+use lib_toast::{Notice, Notify, ToastKind};
 use lib_viper::keymap::{DELETE, EDIT, KeyBindingConfig, Keymap, MOVE_DOWN, MOVE_UP, NEW};
 use lib_viper::presenter::{PagePresenter, Presenter};
 use lib_viper::view::{Hint, count};
@@ -25,6 +30,7 @@ use super::price_sources_table::{
     tell_started,
 };
 use super::source_pane::{PaneInput, pane_of};
+use super::unit_hand_offs;
 use crate::fetching::SharedFetching;
 use crate::interactor::FetchSource;
 use crate::keymap::{FETCH, TEST, price_sources_page_keymap};
@@ -61,6 +67,13 @@ pub enum PriceSourcesPageEvent {
     SetDocked(bool),
     /// The open Dialog closed, with what its confirm did or `None` when cancelled.
     DialogClosed(Option<PriceSourcesOutcome>),
+    /// The Units page's `UnitsRouter::add_linked_source`: the Add Dialog for the source Unit `id`'s
+    /// link names, only while this device lacks it, the Unit fetched once it is saved.
+    AddLinkedSource(UnitId),
+    /// The Units page's `UnitsRouter::fetch_unit`: the Unit's price now, from its source.
+    FetchUnit(UnitId),
+    /// The Units page's `UnitsRouter::fetch_all`: every fetching source, one round each.
+    FetchAll,
 }
 
 /// The Open Ledger as the page reads it: its Units, its fetching (`None` with no price feed) and
@@ -261,6 +274,65 @@ impl PriceSourcesPagePresenter {
                 self.menu = menu;
             }
             PriceSourcesPageEvent::DialogClosed(outcome) => self.closed(outcome, router),
+            PriceSourcesPageEvent::AddLinkedSource(id) => {
+                let not_on_device = self.ledger.as_ref().is_some_and(|ledger| {
+                    unit_hand_offs::not_on_device(
+                        &*ledger.ports.borrow(),
+                        &self.sources.catalogue(),
+                        id,
+                    )
+                });
+                if not_on_device {
+                    self.open(PriceSourcesDialog::AddPriceSourceFor(id), router);
+                }
+            }
+            PriceSourcesPageEvent::FetchUnit(id) => self.fetch_unit(id, router),
+            PriceSourcesPageEvent::FetchAll => {
+                let Some((ledger, fetching)) = self.ledger_and_fetching() else {
+                    return;
+                };
+                let mut logged = Logged::new(router);
+                unit_hand_offs::fetch_all(
+                    &*ledger.ports.borrow(),
+                    &self.sources.catalogue(),
+                    &fetching,
+                    self.clock.now(),
+                    &mut logged,
+                );
+                self.log_all(logged.toasts);
+            }
+        }
+    }
+
+    /// The Open Ledger and its fetching, `None` with none open or no price feed.
+    fn ledger_and_fetching(&self) -> Option<(PageLedger, SharedFetching)> {
+        let ledger = self.ledger.clone()?;
+        let fetching = ledger.fetching.clone()?;
+        Some((ledger, fetching))
+    }
+
+    /// Units' `f` on Unit `id`: what it comes to Toasts and is logged in ACTIVITY, since the page
+    /// isn't showing whatever its docking.
+    fn fetch_unit(&mut self, id: UnitId, router: &mut dyn PriceSourcesRouter) {
+        let Some((ledger, fetching)) = self.ledger_and_fetching() else {
+            return;
+        };
+        let mut logged = Logged::new(router);
+        unit_hand_offs::fetch_unit(
+            &*ledger.ports.borrow(),
+            &self.sources.catalogue(),
+            &fetching,
+            self.clock.now(),
+            id,
+            &mut logged,
+        );
+        self.log_all(logged.toasts);
+    }
+
+    /// Logs each of `texts` in ACTIVITY in turn, so the last is at the top.
+    fn log_all(&mut self, texts: Vec<String>) {
+        for text in texts {
+            self.log(text);
         }
     }
 
@@ -288,8 +360,18 @@ impl PriceSourcesPagePresenter {
         }
         router.notify(Notice::Changed(outcome.changed(dialog)));
         self.log(outcome.activity());
-        if !self.docked {
+        // Only Units opens the Add Dialog for a Unit, and the page isn't showing there.
+        let from_units = matches!(dialog, Some(PriceSourcesDialog::AddPriceSourceFor(_)));
+        if !self.docked || from_units {
             router.notify(Notice::Toast(ToastKind::Success, outcome.toast()));
+        }
+        // The Unit now reads the source it names, so it fetches at once.
+        if let (
+            PriceSourcesOutcome::SourceSaved { .. },
+            Some(PriceSourcesDialog::AddPriceSourceFor(id)),
+        ) = (&outcome, dialog)
+        {
+            self.fetch_unit(id, router);
         }
     }
 
@@ -534,7 +616,7 @@ impl PriceSourcesPagePresenter {
 
     /// What a test with no Unit of its own is quoted in: the Open Ledger's base Unit, or with none
     /// open the Locale's Currency, which no Unit holds.
-    fn quote(&self) -> (Option<lib_core::UnitId>, String) {
+    fn quote(&self) -> (Option<UnitId>, String) {
         match &self.ledger {
             Some(ledger) => {
                 let ports = ledger.ports.borrow();
@@ -602,6 +684,30 @@ impl PriceSourcesPagePresenter {
             hints.push(Hint::new(chord(FETCH), lib_units::msg::units_hint_fetch()));
         }
         hints
+    }
+}
+
+/// The page's Router for a Units hand-off, noting each Toast it passes on for ACTIVITY.
+struct Logged<'r, 'a> {
+    router: &'r mut (dyn PriceSourcesRouter + 'a),
+    toasts: Vec<String>,
+}
+
+impl<'r, 'a> Logged<'r, 'a> {
+    fn new(router: &'r mut (dyn PriceSourcesRouter + 'a)) -> Self {
+        Self {
+            router,
+            toasts: Vec::new(),
+        }
+    }
+}
+
+impl Notify for Logged<'_, '_> {
+    fn notify(&mut self, notice: Notice) {
+        if let Notice::Toast(_, text) = &notice {
+            self.toasts.push(text.clone());
+        }
+        self.router.notify(notice);
     }
 }
 

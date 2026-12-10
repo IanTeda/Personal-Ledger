@@ -27,7 +27,9 @@ use crate::{
     institutions::{InstitutionsPage, institutions_page},
     inventory::{InventoryPage, inventory_page},
     payees::{PayeesPage, payees_page},
-    price_sources::{PriceSourcesPage, PriceSourcesSetup, price_sources_page},
+    price_sources::{
+        CurrentPriceSourcesPage, PriceSourcesPage, PriceSourcesSetup, price_sources_page,
+    },
     settings::{
         SettingsPage,
         about::{AboutPage, about_page},
@@ -93,6 +95,8 @@ pub struct SettingsPages {
     pub ai_assistants: Entity<AssistantsPage>,
     /// Settings › Price Sources, the device's: it stands with no Ledger open (#1858).
     pub price_sources: Entity<PriceSourcesPage>,
+    /// Where the Units page's hand-offs find `price_sources`, set each time it is built (#1878).
+    pub current_price_sources: CurrentPriceSourcesPage,
     /// The Dialog keys the This device pages' Dialogs read as they open, which a rebind replaces.
     pub dialog_keys: LiveDialogKeys,
     /// The This Ledger pages, `None` with no Ledger open.
@@ -184,7 +188,7 @@ impl LedgerPages {
             summaries,
             _ledger_changed,
             ledger: cx.new(|cx| ledger_page(ledger, config, announcer, cx)),
-            units: units_page(units.0, units.1, announcer.clone(), config, cx),
+            units: units_page(units.0, units.1, announcer.clone(), cx),
             institutions: institutions_page(institutions.0, institutions.1, announcer.clone(), cx),
             accounts: accounts_page(accounts.0, accounts.1, announcer.clone(), cx),
             categories: categories_page(categories.0, categories.1, announcer.clone(), cx),
@@ -249,6 +253,11 @@ impl SettingsPages {
             log_feed,
             about: cx.new(|cx| about_page(env!("CARGO_PKG_VERSION"), config, cx)),
             ai_assistants,
+            current_price_sources: {
+                let current = CurrentPriceSourcesPage::default();
+                current.set(&price_sources);
+                current
+            },
             price_sources,
             dialog_keys,
             ledger: None,
@@ -314,12 +323,12 @@ impl SettingsPages {
     }
 
     /// The pages a composite page hosts inside it, each its own `ModulePage`: the Units page's
-    /// two tables (#1869). Empty for every other page, and for a page not built.
+    /// table (#1869). Empty for every other page, and for a page not built.
     pub fn hosted(&self, page: SettingsPage, cx: &App) -> Vec<gpui::AnyView> {
         match (page, self.ledger.as_ref()) {
             (SettingsPage::Units, Some(pages)) => {
                 let view = pages.units.read(cx);
-                vec![view.units().clone().into(), view.sources().clone().into()]
+                vec![view.units().clone().into()]
             }
             _ => Vec::new(),
         }

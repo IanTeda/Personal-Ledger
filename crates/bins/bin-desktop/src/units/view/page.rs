@@ -4,8 +4,7 @@
 //! the Dialogs' landing are the generic page's. Where the pointer opened a row's menu is the View's
 //! widget state.
 //!
-//! The Price Sources table is a second page (`sources.rs`) beside it, and [`UnitsView`]
-//! (`tables.rs`) hosts both as the one Settings page (#1869).
+//! [`UnitsView`] (`tables.rs`) hosts it as the Settings page, with PRICE HISTORY below X-Large.
 //!
 //! A Unit's prices view (`prices.rs`) is a state of the page Presenter, drawn in place of the
 //! tables while it shows: the Presenter's keymap is then the view's, and `Esc` closes it back to
@@ -16,7 +15,6 @@ mod history;
 mod pane;
 mod prices;
 mod render;
-mod sources;
 mod tables;
 
 use gpui::{AnyElement, App, Context, IntoElement as _, Pixels, Point, Window};

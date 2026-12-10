@@ -15,6 +15,7 @@ mod price_sources_page;
 mod price_sources_table;
 mod pricing;
 mod source_pane;
+mod unit_hand_offs;
 
 use lib_core::{Clock, PriceSourceId};
 use lib_list_cursor::Step;

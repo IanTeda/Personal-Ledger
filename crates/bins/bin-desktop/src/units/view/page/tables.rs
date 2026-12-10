@@ -1,10 +1,6 @@
 //! [`UnitsView`], the Units Settings page: the Units table's page, drawn with PRICE HISTORY below
-//! X-Large (#1859). The Price Sources have their own Settings page, so no table of them is drawn
-//! or keyed here; the view still holds the [`PriceSourcesTablePresenter`]'s page out of sight,
-//! the one that answers the Units page's Add price source… and fetch hand-offs, so their Dialog
-//! lands and their fetch runs as it did.
-//!
-//! [`PriceSourcesTablePresenter`]: lib_prices::presenter::PriceSourcesTablePresenter
+//! X-Large (#1859). The Price Sources have their own Settings page, which also answers the Units
+//! page's Add price source… and fetch hand-offs (#1878), so nothing of them is held here.
 
 use gpui::{
     AnyElement, AnyView, App, Context, Entity, EventEmitter, IntoElement, Keystroke, Render,
@@ -18,17 +14,13 @@ use crate::shell::view::module_page::{PageCue, PageLayout, PageView};
 use crate::shell::view::page_handle::{PageHandle, PageKey, PageSignals, SettingsPageHandle};
 use crate::shell::view::statusline::PageStatus;
 use crate::shell::view::window_size::{WindowSize, WindowSizeExt as _};
-use crate::units::{PriceSourcesPage, UnitsPage};
+use crate::units::UnitsPage;
 use crate::view::event::ViewEvent;
 use crate::view::help::HelpGroup;
 
-/// The Units Settings page: the Units table's page, and the Price Sources hand-off target held
-/// beside it.
+/// The Units Settings page: the Units table's page.
 pub struct UnitsView {
     units: Entity<UnitsPage>,
-    /// Answers the Units page's hand-offs (Add price source…, fetch). Never drawn, keyed or told
-    /// the Window Size, so its outcomes land as Toasts, not in a pane nobody sees.
-    sources: Entity<PriceSourcesPage>,
 }
 
 /// The page's own events are the Units page's; it raises none, but hosts follow it as they do any
@@ -36,23 +28,14 @@ pub struct UnitsView {
 impl EventEmitter<ViewEvent> for UnitsView {}
 
 impl UnitsView {
-    /// Hosts `units`, with `sources` beside it as its hand-off target.
-    pub fn new(
-        units: Entity<UnitsPage>,
-        sources: Entity<PriceSourcesPage>,
-        _cx: &mut Context<'_, Self>,
-    ) -> Self {
-        Self { units, sources }
+    /// Hosts `units`.
+    pub fn new(units: Entity<UnitsPage>, _cx: &mut Context<'_, Self>) -> Self {
+        Self { units }
     }
 
     /// The Units table's page.
     pub fn units(&self) -> &Entity<UnitsPage> {
         &self.units
-    }
-
-    /// The hand-off target's page.
-    pub fn sources(&self) -> &Entity<PriceSourcesPage> {
-        &self.sources
     }
 }
 
@@ -101,41 +84,24 @@ impl PageHandle for Entity<UnitsView> {
         units.escape(cx)
     }
 
-    /// Whether the Units page or a hand-off's Dialog is open.
     fn has_open(&self, cx: &App) -> bool {
-        let view = self.read(cx);
-        view.units.has_open(cx) || view.sources.has_open(cx)
+        let units = self.read(cx).units.clone();
+        units.has_open(cx)
     }
 
-    /// The Units page takes every cue; the hand-off target only what is not the Window Size or the
-    /// keyboard, neither of which it has.
     fn cue(&self, cue: PageCue, cx: &mut App) {
-        let (units, sources) = {
-            let view = self.read(cx);
-            (view.units.clone(), view.sources.clone())
-        };
+        let units = self.read(cx).units.clone();
         units.cue(cue, cx);
-        if matches!(cue, PageCue::LedgerChanged | PageCue::Entered) {
-            sources.cue(cue, cx);
-        }
     }
 
     fn rebind(&self, keys: &KeyBindingConfig, cx: &mut App) {
-        let (units, sources) = {
-            let view = self.read(cx);
-            (view.units.clone(), view.sources.clone())
-        };
+        let units = self.read(cx).units.clone();
         units.rebind(keys, cx);
-        sources.rebind(keys, cx);
     }
 
     fn display(&self, display: PageDisplay, cx: &mut App) {
-        let (units, sources) = {
-            let view = self.read(cx);
-            (view.units.clone(), view.sources.clone())
-        };
+        let units = self.read(cx).units.clone();
         units.display(display, cx);
-        sources.display(display, cx);
     }
 
     fn keys(&self, cx: &App) -> Vec<PageBinding> {
@@ -162,16 +128,11 @@ impl PageHandle for Entity<UnitsView> {
         self.clone().into()
     }
 
-    /// Both pages' events (the hand-off target's Dialogs reach the Shell through them), and the
-    /// page's own changes.
+    /// The Units page's events, and the page's own changes.
     fn subscribe(&self, signals: &PageSignals, cx: &mut App) -> Vec<Subscription> {
-        let (units, sources) = {
-            let view = self.read(cx);
-            (view.units.clone(), view.sources.clone())
-        };
+        let units = self.read(cx).units.clone();
         let mut subscriptions = signals.follow(self, cx);
         subscriptions.extend(units.subscribe(signals, cx));
-        subscriptions.extend(sources.subscribe(signals, cx));
         subscriptions
     }
 }

@@ -18,12 +18,12 @@ use lib_viper::presenter::{PagePresenter, Presenter};
 use lib_viper::view::Hint;
 
 use super::PriceSourcesOutcome;
-use super::fetch_text::{failure_name, round_failed_toast, wait_begun_toast};
+use super::fetch_text::{failure_name, round_failed_toast};
 use super::land;
 use super::price_source_test::PriceSourceTest;
 use super::source_pane::{PaneInput, source_pane};
 use crate::fetching::{FetchFailure, PriceFetching, SharedFetching};
-use crate::interactor::{FetchAll, FetchNow, FetchSource};
+use crate::interactor::FetchSource;
 use crate::protocols::{
     PriceSourcesDialog, PriceSourcesRouter, RefusedSourceFile, SharedPorts, SharedPriceSources,
     SourceCatalogue, SourceFileRefusal,
@@ -537,22 +537,8 @@ impl PriceSourcesTablePresenter {
         }
     }
 
-    /// Whether Unit `id`'s link names a source this device lacks.
     fn not_on_device(&self, id: UnitId) -> bool {
-        let ports = self.ports.borrow();
-        ports
-            .units()
-            .unit(id)
-            .is_some_and(|unit| self.sources.catalogue().linked(&unit.link).is_none())
-    }
-
-    /// Whether `f` fetches `unit`: there is fetching, the Unit is active and its source fetches.
-    fn fetches(&self, unit: &UnitRow, sources: &[PriceSource<'_>]) -> bool {
-        self.fetching.is_some()
-            && unit.is_active
-            && sources
-                .iter()
-                .any(|source| source.is_named_by(&unit.link.source) && source.endpoint().is_some())
+        super::unit_hand_offs::not_on_device(&*self.ports.borrow(), &self.sources.catalogue(), id)
     }
 
     /// Tests source `id` on the first Unit (by code) it values, or with none opens its Edit
@@ -582,45 +568,18 @@ impl PriceSourcesTablePresenter {
         }
     }
 
-    /// Asks the Unit's source for its price; the response writes it. A Unit fetching isn't
-    /// offered on is left alone. Never undoable, so it raises no `Notice::Changed`. A source
-    /// needing a key this Client doesn't have sends nothing and says so in a Warning Toast.
     fn fetch_unit(&mut self, id: UnitId, router: &mut dyn PriceSourcesRouter) {
         let Some(fetching) = &self.fetching else {
             return;
         };
-        let ports = self.ports.borrow();
-        let offered = ports
-            .units()
-            .unit(id)
-            .is_some_and(|unit| self.fetches(&unit, &self.sources.catalogue().sources()));
-        if !offered {
-            return;
-        }
-        // Any other refusal is logged by the Interactor; the checks above leave none but a race.
-        let now = self.clock.now();
-        let sent = FetchNow { id }.run(&*ports, &mut fetching.borrow_mut(), now);
-        if sent.is_ok() {
-            // Held by its source's `Retry-After`, it says so once, as the wait begins.
-            if let Some(toast) = wait_begun_toast(&mut fetching.borrow_mut(), now) {
-                router.notify(toast);
-            }
-            return;
-        }
-        if !matches!(sent, Err(Error::KeyMissing)) {
-            return;
-        }
-        let catalogue = self.sources.catalogue();
-        if let Some(source) = ports
-            .units()
-            .unit(id)
-            .and_then(|unit| catalogue.linked(&unit.link))
-        {
-            router.notify(Notice::Toast(
-                ToastKind::Warning,
-                round_failed_toast(FetchFailure::KeyMissing, source.name),
-            ));
-        }
+        super::unit_hand_offs::fetch_unit(
+            &*self.ports.borrow(),
+            &self.sources.catalogue(),
+            fetching,
+            self.clock.now(),
+            id,
+            router,
+        );
     }
 
     /// Asks one Price Source for every Unit it values, as one round.
@@ -633,14 +592,17 @@ impl PriceSourcesTablePresenter {
         tell_started(&self.sources.catalogue(), &[(id, outcome)], true, router);
     }
 
-    /// Every fetching source, one round each.
     fn fetch_all(&mut self, router: &mut dyn PriceSourcesRouter) {
         let Some(fetching) = &self.fetching else {
             return;
         };
-        let ports = self.ports.borrow();
-        let outcomes = FetchAll.run(&*ports, &mut fetching.borrow_mut(), self.clock.now());
-        tell_started(&self.sources.catalogue(), &outcomes, false, router);
+        super::unit_hand_offs::fetch_all(
+            &*self.ports.borrow(),
+            &self.sources.catalogue(),
+            fetching,
+            self.clock.now(),
+            router,
+        );
     }
 
     /// The legend, with Fetch price while the selected source offers it (`fetch`).

@@ -168,6 +168,7 @@ impl SettingsView {
             self.pages.dialog_keys.clone(),
             cx,
         );
+        self.pages.current_price_sources.set(&page);
         self.pages.price_sources = page;
         self.pages.frame(self.window_size, cx);
         self._page_subscriptions = subscribe_pages(&self.pages, cx);
@@ -223,9 +224,11 @@ impl SettingsView {
         &mut self,
         announcer: &Entity<Announcer>,
         config: &KeyBindingConfig,
-        setup: SettingsSetup,
+        mut setup: SettingsSetup,
         cx: &mut Context<'_, Self>,
     ) {
+        // The Units page hands Add price source… and fetch to Settings › Price Sources (#1878).
+        setup.units.1.price_sources = self.pages.current_price_sources.clone();
         let pages = LedgerPages::new(announcer, config, setup, cx);
         self.pages.open_ledger(pages, self.window_size, cx);
         // Subscribed afresh, so a swapped-out Ledger's pages leave no subscription behind.
