@@ -9,6 +9,18 @@ pub fn name_key(name: &str) -> String {
     name.trim().to_lowercase()
 }
 
+/// Whether two names have the same key. Matched once per source per Unit, so an ASCII pair, the
+/// usual name, compares without allocating: for ASCII, `eq_ignore_ascii_case` on the trimmed
+/// names is exactly `to_lowercase` equality, so it agrees with `name_key`.
+pub fn same_name(a: &str, b: &str) -> bool {
+    let (ta, tb) = (a.trim(), b.trim());
+    if ta.is_ascii() && tb.is_ascii() {
+        ta.eq_ignore_ascii_case(tb)
+    } else {
+        name_key(a) == name_key(b)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -19,5 +31,23 @@ mod tests {
         assert_eq!(name_key("Ölbot"), "ölbot");
         assert_eq!(name_key("  Claude Ä "), "claude ä");
         assert_ne!(name_key("Claude Code"), name_key("ClaudeCode"));
+    }
+
+    #[test]
+    fn same_name_agrees_with_comparing_keys() {
+        for (a, b) in [
+            (" Broker ", "broker"),
+            ("Ölbot", "ölbot"),
+            ("Broker", "Brokers"),
+        ] {
+            assert_eq!(
+                same_name(a, b),
+                name_key(a) == name_key(b),
+                "{a:?} vs {b:?}"
+            );
+        }
+        assert!(same_name(" Broker ", "broker"));
+        assert!(same_name("Ölbot", "ölbot"));
+        assert!(!same_name("Broker", "Brokers"));
     }
 }

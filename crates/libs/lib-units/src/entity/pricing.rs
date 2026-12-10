@@ -43,16 +43,9 @@ impl Updates {
     }
 }
 
-/// Whether two Custom source names are the same name: trimmed, ignoring case.
+/// Whether two Custom source names are the same name: trimmed, ignoring case, by `lib_core`'s one rule.
 pub fn same_name(a: &str, b: &str) -> bool {
-    let (a, b) = (a.trim(), b.trim());
-    // Matched once per source per Unit, so an ASCII pair, the usual name, compares without
-    // allocating; any other falls back to the shared name key, so the Unicode rule lives once.
-    if a.is_ascii() && b.is_ascii() {
-        a.eq_ignore_ascii_case(b)
-    } else {
-        lib_core::name_key::name_key(a) == lib_core::name_key::name_key(b)
-    }
+    lib_core::name_key::same_name(a, b)
 }
 
 /// Whether `key` is a fixed key, Manual entry's or a built-in's, which a link names exactly.
