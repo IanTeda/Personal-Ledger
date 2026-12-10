@@ -4,6 +4,7 @@
 //! tests, and its confirmed outcome landing back on the page.
 
 use gpui::{AppContext as _, Context, Entity};
+use lib_prices::SharedFetching;
 use lib_prices::presenter::{
     DeletePriceSourcePresenter, PriceSourceFormPresenter, PriceSourcesPagePresenter,
 };
@@ -16,7 +17,13 @@ use crate::shell::view::module_page::ModulePage;
 use crate::shell::view::page_router::PageRouter;
 
 /// The page's Router for one call, lent the Open Ledger's Units the Presenter held as it began.
-pub(super) type Router<'a, 'b> = PageRouter<'a, 'b, PriceSourcesPagePresenter, Option<SharedPorts>>;
+pub(super) type Router<'a, 'b> = PageRouter<'a, 'b, PriceSourcesPagePresenter, Lent>;
+
+/// What the page lends its Router: the Open Ledger's Units and the device's tests.
+pub(super) struct Lent {
+    pub ports: Option<SharedPorts>,
+    pub tests: Option<SharedFetching>,
+}
 
 impl PriceSourcesRouter for Router<'_, '_> {
     /// The Add, Edit and Delete price source Dialogs, and Add price source… for a Unit, which the
@@ -25,14 +32,14 @@ impl PriceSourcesRouter for Router<'_, '_> {
     fn open_dialog(&mut self, dialog: PriceSourcesDialog) -> bool {
         let setup = self.setup;
         let (ports, sources, keys) = (
-            self.lent.clone(),
+            self.lent.ports.clone(),
             setup.sources.clone(),
             setup.dialog_keys.get(),
         );
         match dialog {
             PriceSourcesDialog::AddPriceSource => {
                 let form = PriceSourceFormPresenter::add(ports, sources, keys);
-                self.open(testing(form, setup));
+                self.open(testing(form, setup, self.lent.tests.clone()));
             }
             PriceSourcesDialog::AddPriceSourceFor(unit) => {
                 let Some(form) = ports.and_then(|ports| {
@@ -40,13 +47,13 @@ impl PriceSourcesRouter for Router<'_, '_> {
                 }) else {
                     return false;
                 };
-                self.open(testing(form, setup));
+                self.open(testing(form, setup, self.lent.tests.clone()));
             }
             PriceSourcesDialog::EditPriceSource(id) => {
                 let Some(form) = PriceSourceFormPresenter::edit(ports, sources, id, keys) else {
                     return false;
                 };
-                self.open(testing(form, setup));
+                self.open(testing(form, setup, self.lent.tests.clone()));
             }
             PriceSourcesDialog::DeletePriceSource(id) => {
                 let Some(delete) = DeletePriceSourcePresenter::new(ports, sources, id, keys) else {
@@ -62,21 +69,25 @@ impl PriceSourcesRouter for Router<'_, '_> {
     fn open_symbol_test(&mut self, id: PriceSourceId) -> bool {
         let setup = self.setup;
         let Some(form) = PriceSourceFormPresenter::edit(
-            self.lent.clone(),
+            self.lent.ports.clone(),
             setup.sources.clone(),
             id,
             setup.dialog_keys.get(),
         ) else {
             return false;
         };
-        self.open(testing(form, setup).on_symbol());
+        self.open(testing(form, setup, self.lent.tests.clone()).on_symbol());
         true
     }
 }
 
-/// `form` testing through the device's tests, when there is a price feed.
-fn testing(form: PriceSourceFormPresenter, setup: &PriceSourcesSetup) -> PriceSourceFormPresenter {
-    form.with_testing(setup.tests.clone(), setup.clock.clone())
+/// `form` testing through `tests`, the device's, when there is a price feed.
+fn testing(
+    form: PriceSourceFormPresenter,
+    setup: &PriceSourcesSetup,
+    tests: Option<SharedFetching>,
+) -> PriceSourceFormPresenter {
+    form.with_testing(tests, setup.clock.clone())
 }
 
 /// The module's entry point: its Settings page, `presenter` routed over `setup`. It reads no

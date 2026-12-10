@@ -27,9 +27,7 @@ use crate::{
     institutions::{InstitutionsPage, institutions_page},
     inventory::{InventoryPage, inventory_page},
     payees::{PayeesPage, payees_page},
-    price_sources::{
-        CurrentPriceSourcesPage, PriceSourcesPage, PriceSourcesSetup, price_sources_page,
-    },
+    price_sources::{PriceSourcesPage, PriceSourcesSetup, price_sources_page},
     settings::{
         SettingsPage,
         about::{AboutPage, about_page},
@@ -95,8 +93,6 @@ pub struct SettingsPages {
     pub ai_assistants: Entity<AssistantsPage>,
     /// Settings › Price Sources, the device's: it stands with no Ledger open (#1858).
     pub price_sources: Entity<PriceSourcesPage>,
-    /// Where the Units page's hand-offs find `price_sources`, set each time it is built (#1878).
-    pub current_price_sources: CurrentPriceSourcesPage,
     /// The Dialog keys the This device pages' Dialogs read as they open, which a rebind replaces.
     pub dialog_keys: LiveDialogKeys,
     /// The This Ledger pages, `None` with no Ledger open.
@@ -211,12 +207,16 @@ impl LedgerPages {
 impl SettingsPages {
     /// The This device pages, with no Ledger open, General and Display writing to `device` and
     /// showing `snapshot`, what it read as the window opened, Logs reading local time through
-    /// `clock`, their keys built from `config`, each framed in `window_size`.
+    /// `clock`, Price Sources over the device's `sources` testing through `tests`, their keys built from `config`, each framed in `window_size`.
     pub fn new(
         device: DevicePorts,
         snapshot: &DeviceSnapshot,
         config: &KeyBindingConfig,
         clock: lib_core::Clock,
+        (sources, tests): (
+            lib_prices::SharedPriceSources,
+            Option<lib_prices::SharedFetching>,
+        ),
         window_size: WindowSize,
         cx: &mut Context<'_, SettingsView>,
     ) -> Self {
@@ -225,15 +225,8 @@ impl SettingsPages {
             &lib_shell::dialog_keymap(config),
         ));
         let ai_assistants = ai_assistants_page(&clock, config, dialog_keys.clone(), cx);
-        // No Price Sources until the composition root hands over the device's (`host_price_sources`).
-        let price_sources = price_sources_page_over(
-            lib_prices::fake::no_sources(),
-            None,
-            &clock,
-            config,
-            dialog_keys.clone(),
-            cx,
-        );
+        let price_sources =
+            price_sources_page_over(sources, tests, &clock, config, dialog_keys.clone(), cx);
         let pages = Self {
             general: cx.new(|cx| general_page(device.clone(), snapshot.clone(), config, cx)),
             display: cx.new(|cx| display_page(device, snapshot.clone(), config, cx)),
@@ -253,11 +246,6 @@ impl SettingsPages {
             log_feed,
             about: cx.new(|cx| about_page(env!("CARGO_PKG_VERSION"), config, cx)),
             ai_assistants,
-            current_price_sources: {
-                let current = CurrentPriceSourcesPage::default();
-                current.set(&price_sources);
-                current
-            },
             price_sources,
             dialog_keys,
             ledger: None,
@@ -367,7 +355,6 @@ pub(super) fn price_sources_page_over(
         presenter,
         PriceSourcesSetup {
             sources,
-            tests,
             clock: clock.clone(),
             dialog_keys,
         },

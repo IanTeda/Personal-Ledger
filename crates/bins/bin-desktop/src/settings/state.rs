@@ -83,11 +83,23 @@ impl SettingsView {
         snapshot: &DeviceSnapshot,
         config: &KeyBindingConfig,
         clock: lib_core::Clock,
+        price_sources: (
+            lib_prices::SharedPriceSources,
+            Option<lib_prices::SharedFetching>,
+        ),
         cx: &mut Context<'_, Self>,
     ) -> Self {
         // Not yet drawn: the Window Size the View starts at, until `Root` tells it the window's.
         let window_size = WindowSize::Large;
-        let pages = SettingsPages::new(device.clone(), snapshot, config, clock, window_size, cx);
+        let pages = SettingsPages::new(
+            device.clone(),
+            snapshot,
+            config,
+            clock,
+            price_sources,
+            window_size,
+            cx,
+        );
         let _page_subscriptions = subscribe_pages(&pages, cx);
         let frame = SettingsFramePresenter::new(
             SettingsFrameSetup {
@@ -145,36 +157,6 @@ impl SettingsView {
         });
     }
 
-    /// The device's Price Sources and the tests every Test on Settings › Price Sources runs
-    /// through, which the composition root reads after the Settings View is built: the page is
-    /// built afresh over them, timed by `clock`, its keys from `config`, then told the Open
-    /// Ledger, `ledger`.
-    pub fn host_price_sources(
-        &mut self,
-        (sources, tests): (
-            lib_prices::SharedPriceSources,
-            Option<lib_prices::SharedFetching>,
-        ),
-        clock: &lib_core::Clock,
-        config: &KeyBindingConfig,
-        ledger: Option<lib_prices::presenter::PageLedger>,
-        cx: &mut Context<'_, Self>,
-    ) {
-        let page = super::pages::price_sources_page_over(
-            sources,
-            tests,
-            clock,
-            config,
-            self.pages.dialog_keys.clone(),
-            cx,
-        );
-        self.pages.current_price_sources.set(&page);
-        self.pages.price_sources = page;
-        self.pages.frame(self.window_size, cx);
-        self._page_subscriptions = subscribe_pages(&self.pages, cx);
-        self.price_sources_ledger(ledger, cx);
-    }
-
     /// A Ledger opened, `Some`, or closed, `None`: Settings › Price Sources keeps its selection
     /// and ACTIVITY, and repaints VALUES, LAST UPDATED, the pane and `f` on it.
     pub fn price_sources_ledger(
@@ -224,11 +206,9 @@ impl SettingsView {
         &mut self,
         announcer: &Entity<Announcer>,
         config: &KeyBindingConfig,
-        mut setup: SettingsSetup,
+        setup: SettingsSetup,
         cx: &mut Context<'_, Self>,
     ) {
-        // The Units page hands Add price source… and fetch to Settings › Price Sources (#1878).
-        setup.units.1.price_sources = self.pages.current_price_sources.clone();
         let pages = LedgerPages::new(announcer, config, setup, cx);
         self.pages.open_ledger(pages, self.window_size, cx);
         // Subscribed afresh, so a swapped-out Ledger's pages leave no subscription behind.
@@ -942,8 +922,23 @@ mod tests {
             lib_database::Stores::fake(lib_database::FakeStores::sample(today)).0,
         );
         let clock = lib_core::Clock::fixed(today);
+        let announcer = cx.new(|_| Announcer::default());
+        let view = cx.new(|cx| {
+            SettingsView::new(
+                DevicePorts::new(Rc::new(lib_settings::fake::InMemoryDeviceFile::default())),
+                &DeviceSnapshot::default(),
+                &KeyBindingConfig::default(),
+                clock.clone(),
+                (
+                    Rc::new(lib_prices_fetch::ConfPriceSourcesFile::default()),
+                    None,
+                ),
+                cx,
+            )
+        });
+        let price_sources = view.read_with(cx, |view, _| view.pages.price_sources.clone());
         let setup = SettingsSetup {
-            units: crate::units::UnitsSetup::sample(&storage, &clock),
+            units: crate::units::UnitsSetup::sample(&storage, &clock, price_sources),
             institutions: crate::institutions::InstitutionsSetup::sample(&storage),
             payees: crate::payees::PayeesSetup::sample(&storage, &clock),
             document_types: crate::document_types::DocumentTypesSetup::sample(&storage),
@@ -964,16 +959,6 @@ mod tests {
             }),
             ledger: storage.settings_ledger(),
         };
-        let announcer = cx.new(|_| Announcer::default());
-        let view = cx.new(|cx| {
-            SettingsView::new(
-                DevicePorts::new(Rc::new(lib_settings::fake::InMemoryDeviceFile::default())),
-                &DeviceSnapshot::default(),
-                &KeyBindingConfig::default(),
-                clock.clone(),
-                cx,
-            )
-        });
         view.update(cx, |view, cx| {
             for page in SettingsPage::ALL {
                 assert_eq!(

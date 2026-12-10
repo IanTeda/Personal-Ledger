@@ -1,7 +1,7 @@
 //! Settings › Price Sources' concern of `Root` (#1858): the device's Price Source tests, on a feed
 //! of their own that outlives every Ledger, so a Test asked with no Ledger open, or before one
 //! closes, still lands its Toast; polling them as `price_responses.rs` polls a Ledger's prices; and
-//! telling the page each Ledger that opens or closes. An `impl Root` block.
+//! reading what the page needs of the Open Ledger. An `impl Root` block.
 
 use std::cell::RefCell;
 use std::path::Path;
@@ -21,31 +21,30 @@ pub(super) struct DeviceTests {
     _poll: Task<()>,
 }
 
+impl DeviceTests {
+    /// What every Test on Settings › Price Sources runs through.
+    pub(super) fn fetching(&self) -> lib_prices::SharedFetching {
+        self.tests.borrow().fetching()
+    }
+}
+
 impl Root {
-    /// Builds the device's tests on a feed of their own, if one builds, and hosts Settings ›
-    /// Price Sources over the device's Price Sources, told the Open Ledger. Called once, after the
-    /// Ledger the Client starts on has taken its feed.
-    pub(super) fn host_price_sources(&mut self, cx: &mut Context<'_, Self>) {
-        let clock = self.presenter.clock();
-        self.device_tests = crate::price_feed::feed(cx).map(|feed| DeviceTests {
+    /// The device's tests on a feed of their own, if one builds, polled for as long as they are
+    /// held.
+    pub(super) fn device_tests(
+        sources: lib_prices::SharedPriceSources,
+        clock: &lib_core::Clock,
+        cx: &mut Context<'_, Self>,
+    ) -> Option<DeviceTests> {
+        crate::price_feed::device_feed(cx).map(|feed| DeviceTests {
             tests: Rc::new(RefCell::new(DevicePriceTests::new(
                 feed.transport,
                 feed.responses,
-                self.price_sources.clone(),
+                sources,
                 clock.clone(),
             ))),
             _poll: Self::listen_for_device_tests(cx),
-        });
-        let tests = self
-            .device_tests
-            .as_ref()
-            .map(|device| device.tests.borrow().fetching());
-        let ledger = self.price_sources_ledger();
-        let sources = self.price_sources.clone();
-        let keybindings = self.keybindings.clone();
-        self.settings.update(cx, |view, cx| {
-            view.host_price_sources((sources, tests), clock, &keybindings, ledger, cx);
-        });
+        })
     }
 
     /// What Settings › Price Sources reads of the Open Ledger: its Units, its fetching and its

@@ -48,7 +48,7 @@ fn selected(ui: &mut Harness<'_>) -> String {
 /// The Shell at Large with no Ledger open, testing through `device`, on Settings › Price Sources
 /// opened from its index entry.
 fn without_ledger<'a>(app: &'a mut TestAppContext, device: Channel) -> Harness<'a> {
-    Harness::install_feeds(app, vec![device]);
+    Harness::install_feeds(app, None, Some(device));
     let mut ui = Harness::starting_on(
         app,
         Started::NoLedger,
@@ -70,7 +70,7 @@ fn on_ledger<'a>(
     ledger: Channel,
     device: Channel,
 ) -> Harness<'a> {
-    Harness::install_feeds(app, vec![ledger, device]);
+    Harness::install_feeds(app, Some(ledger), Some(device));
     let mut ui = Harness::arrange(app, |_| {});
     ui.resize_to(size);
     ui.press("g s");
@@ -328,7 +328,8 @@ fn clicking_a_source_whose_round_failed_shows_its_reason_and_last_fetch(app: &mu
     let (device, device_responses) = FakeTransport::channel();
     Harness::install_feeds(
         app,
-        vec![(transport.clone(), responses), (device, device_responses)],
+        Some((transport.clone(), responses)),
+        Some((device, device_responses)),
     );
     let mut ui = Harness::arrange(app, |fakes| {
         fakes.units.units.units.push(lib_units::UnitRow::new(

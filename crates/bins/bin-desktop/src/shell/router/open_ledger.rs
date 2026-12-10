@@ -172,6 +172,10 @@ impl OpenLedger {
             dialog_keys.clone(),
             clock.clone(),
             keybindings,
+            // Settings builds the page once, so the Units page's hand-offs hold it (#1878).
+            settings
+                .read(cx)
+                .page::<lib_prices::presenter::PriceSourcesPagePresenter>(cx),
         );
         let institutions_setup = crate::institutions::InstitutionsSetup::new(
             ports.institutions(),

@@ -200,6 +200,12 @@ impl PriceSourcesPagePresenter {
     pub fn ledger_ports(&self) -> Option<SharedPorts> {
         self.ledger.as_ref().map(|ledger| ledger.ports.clone())
     }
+
+    /// The device's tests every Test on the page runs through, `None` with no price feed: what a
+    /// Dialog the page opens tests through.
+    pub fn tests(&self) -> Option<SharedFetching> {
+        self.tests.clone()
+    }
 }
 
 impl Presenter for PriceSourcesPagePresenter {

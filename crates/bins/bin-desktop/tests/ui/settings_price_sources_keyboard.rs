@@ -66,7 +66,7 @@ fn visible_toasts(ui: &mut Harness<'_>) -> Vec<String> {
 
 /// The Shell on the Sample Ledger, fetching through `ledger` and testing through `device`.
 fn on_ledger<'a>(app: &'a mut TestAppContext, ledger: Channel, device: Channel) -> Harness<'a> {
-    Harness::install_feeds(app, vec![ledger, device]);
+    Harness::install_feeds(app, Some(ledger), Some(device));
     Harness::arrange(app, |_| {})
 }
 
@@ -76,7 +76,7 @@ fn without_ledger<'a>(
     device: Channel,
     sources: Vec<lib_prices::PriceSourceRecord>,
 ) -> Harness<'a> {
-    Harness::install_feeds(app, vec![device]);
+    Harness::install_feeds(app, None, Some(device));
     Harness::starting_on(
         app,
         Started::NoLedger,
@@ -430,7 +430,11 @@ fn a_ledger_closing_and_opening_keeps_the_page_its_selection_and_activity(
     new_ledger(&household);
     let (ledger, ledger_responses) = FakeTransport::channel();
     let (device, responses) = FakeTransport::channel();
-    Harness::install_feeds(app, vec![(ledger, ledger_responses), (device, responses)]);
+    Harness::install_feeds(
+        app,
+        Some((ledger, ledger_responses)),
+        Some((device, responses)),
+    );
     let started = bin_desktop::start_on(&config_for(&household), common::today());
     assert!(matches!(started, Started::Opened { .. }));
     let mut ui = Harness::starting(app, started, PersistedState::default());
@@ -1291,10 +1295,8 @@ fn a_scheduled_round_that_fails_shows_its_reason_in_last_updated_and_flags_the_r
     let (device, device_responses) = FakeTransport::channel();
     Harness::install_feeds(
         app,
-        vec![
-            (ledger.clone(), ledger_responses),
-            (device, device_responses),
-        ],
+        Some((ledger.clone(), ledger_responses)),
+        Some((device, device_responses)),
     );
     let mut ui = Harness::arrange(app, |fakes| {
         fakes.units.units.units.push(lib_units::UnitRow::new(

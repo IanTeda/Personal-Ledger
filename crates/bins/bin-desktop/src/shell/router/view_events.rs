@@ -162,6 +162,7 @@ mod tests {
                 lib_settings::DevicePorts::new(std::rc::Rc::new(
                     lib_settings::fake::InMemoryDeviceFile::default(),
                 )),
+                std::rc::Rc::new(lib_prices_fetch::ConfPriceSourcesFile::default()),
                 &KeyBindingConfig::default(),
                 std::rc::Rc::new(std::cell::RefCell::new(
                     lib_ledger_creation::fake::InMemoryLedgerCreation::default(),

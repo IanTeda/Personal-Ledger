@@ -410,37 +410,40 @@ impl<'a> Harness<'a> {
         sources: Vec<lib_prices::PriceSourceRecord>,
         arrange: impl FnOnce(&mut FakeStores),
     ) -> Self {
-        // The one Ledger the Shell opens takes the channel; a second would build no feed.
-        let responses = RefCell::new(Some(responses));
-        app.update(|cx| {
-            bin_desktop::price_feed::install(
-                move || {
-                    Some(bin_desktop::price_feed::Feed {
-                        transport: Rc::new(transport.clone()),
-                        responses: responses.borrow_mut().take()?,
-                    })
-                },
-                cx,
-            );
-        });
+        Self::install_feeds(app, Some((transport, responses)), None);
         Self::arrange_with(app, sources, arrange)
     }
 
-    /// Installs a price feed handing out `channels` in order, one to each feed built: the Ledger
-    /// the Shell starts on takes the first, if one opens, then the device's Price Source tests the
-    /// next (#1858). A feed asked for once they are all handed out builds none.
+    /// Installs the price feeds: `ledger`'s channel goes to the one Ledger the Shell opens (a
+    /// second would build no feed) and `device`'s to the device's Price Source tests (#1858), each
+    /// through its own builder. A `None` builds no feed for it.
     pub fn install_feeds(
         app: &mut TestAppContext,
-        channels: Vec<(
+        ledger: Option<(
+            lib_prices::fake::FakeTransport,
+            std::sync::mpsc::Receiver<lib_prices::PriceResponse>,
+        )>,
+        device: Option<(
             lib_prices::fake::FakeTransport,
             std::sync::mpsc::Receiver<lib_prices::PriceResponse>,
         )>,
     ) {
-        let channels = RefCell::new(std::collections::VecDeque::from(channels));
+        let ledger = RefCell::new(ledger);
+        let device = RefCell::new(device);
         app.update(|cx| {
             bin_desktop::price_feed::install(
                 move || {
-                    let (transport, responses) = channels.borrow_mut().pop_front()?;
+                    let (transport, responses) = ledger.borrow_mut().take()?;
+                    Some(bin_desktop::price_feed::Feed {
+                        transport: Rc::new(transport),
+                        responses,
+                    })
+                },
+                cx,
+            );
+            bin_desktop::price_feed::install_device(
+                move || {
+                    let (transport, responses) = device.borrow_mut().take()?;
                     Some(bin_desktop::price_feed::Feed {
                         transport: Rc::new(transport),
                         responses,

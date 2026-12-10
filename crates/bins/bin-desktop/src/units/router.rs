@@ -77,9 +77,7 @@ impl UnitsRouter for PageRouter<'_, '_, UnitsPagePresenter> {
 impl PageRouter<'_, '_, UnitsPagePresenter> {
     /// `event` on Settings › Price Sources as Settings holds it now, joining this input.
     fn hand_off(&mut self, event: PriceSourcesPageEvent) {
-        let Some(page) = self.setup.price_sources.get() else {
-            return;
-        };
+        let page = self.setup.price_sources.clone();
         page.update(self.cx, |page, cx| page.send(event, cx));
     }
 }

@@ -179,18 +179,16 @@ pub fn build(
         focus_handle,
         clock,
         device.ports(),
+        device.price_sources(),
         &bindings.keybindings,
         creation,
         folders,
         cx,
     );
     shell.configuration = configuration;
-    shell.price_sources = device.price_sources();
     if let Some(ledger) = ledger {
         shell.open_ledger(ledger, cx);
     }
-    // After the Ledger, whose feed a UI test hands out first.
-    shell.host_price_sources(cx);
     shell.state.start_sidebar_minimised = shell.display_output(cx).start_sidebar_minimised;
     shell.restore_settings_page(settings_page, cx);
     shell.set_explorer_filters(persisted.explorer_filters);
@@ -258,7 +256,7 @@ pub struct Root {
     /// on the Open Ledger, so they outlive it (#1855).
     price_sources: lib_prices::SharedPriceSources,
     /// The device's Price Source tests, which every Test on Settings › Price Sources runs
-    /// through, `None` with no price feed or before `build` hosts them (#1858).
+    /// through, `None` with no price feed (#1858).
     device_tests: Option<device_price_tests::DeviceTests>,
     /// The configuration file Settings writes, which a THIS DEVICE page names on the status line.
     configuration_file: Option<std::path::PathBuf>,
@@ -304,14 +302,28 @@ impl Root {
         focus_handle: FocusHandle,
         clock: lib_core::Clock,
         device: DevicePorts,
+        price_sources: lib_prices::SharedPriceSources,
         keybindings: &KeyBindingConfig,
         creation: SharedLedgerCreation,
         folders: Rc<dyn LedgerFolders>,
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let snapshot = device.snapshot();
-        let settings =
-            cx.new(|cx| SettingsView::new(device, &snapshot, keybindings, clock.clone(), cx));
+        // Before Settings, whose Price Sources page runs every Test through them.
+        let device_tests = Self::device_tests(price_sources.clone(), &clock, cx);
+        let tests = device_tests
+            .as_ref()
+            .map(device_price_tests::DeviceTests::fetching);
+        let settings = cx.new(|cx| {
+            SettingsView::new(
+                device,
+                &snapshot,
+                keybindings,
+                clock.clone(),
+                (price_sources.clone(), tests),
+                cx,
+            )
+        });
         let mut _settings_subscriptions = settings.subscribe(&Self::page_signals(cx), cx);
         // The frame's Router says which page the person moved to, for Back and Forward.
         _settings_subscriptions.push(cx.subscribe(&settings, |shell, _, PageChanged(page), cx| {
@@ -335,8 +347,8 @@ impl Root {
             #[cfg(debug_assertions)]
             debug_toast_kind: 0,
             keybindings: keybindings.clone(),
-            price_sources: Rc::new(lib_prices_fetch::ConfPriceSourcesFile::default()),
-            device_tests: None,
+            price_sources,
+            device_tests,
             creation,
             folders,
             configuration_file: snapshot.file.clone(),

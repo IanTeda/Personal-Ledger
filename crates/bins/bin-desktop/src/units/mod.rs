@@ -85,14 +85,18 @@ pub struct UnitsSetup {
     /// The Open Ledger's price fetching, which the price source forms test through; `None` with
     /// no price feed, when they offer no test.
     pub fetching: Option<lib_prices::SharedFetching>,
-    /// Settings › Price Sources as Settings holds it now, where the Router hands the Units page's
-    /// Add price source… and fetch (#1878).
-    pub price_sources: crate::price_sources::CurrentPriceSourcesPage,
+    /// Settings › Price Sources, where the Router hands the Units page's Add price source… and
+    /// fetch (#1878).
+    pub price_sources: gpui::Entity<crate::price_sources::PriceSourcesPage>,
 }
 
 impl UnitsSetup {
     /// The page's Presenter, with its keys, and the Unit prices view's, from `config`, dated by
     /// `clock`, fetching through `fetching` when the Ledger has a price feed, and its Setup.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each is a separate thing the Units page is built on; bundling them would only rename the list"
+    )]
     pub fn new(
         ports: SharedPorts,
         sources: SharedPriceSources,
@@ -101,6 +105,7 @@ impl UnitsSetup {
         dialog_keys: crate::dialog_keys::LiveDialogKeys,
         clock: lib_core::Clock,
         config: &KeyBindingConfig,
+        price_sources: gpui::Entity<crate::price_sources::PriceSourcesPage>,
     ) -> (UnitsPagePresenter, Self) {
         let pricing: Rc<dyn UnitPricing> = match &fetching {
             Some(fetching) => Rc::new(LedgerPricing::new(
@@ -120,7 +125,7 @@ impl UnitsSetup {
             dialog_keys,
             clock,
             fetching,
-            price_sources: crate::price_sources::CurrentPriceSourcesPage::default(),
+            price_sources,
         };
         (presenter, setup)
     }
@@ -131,11 +136,12 @@ impl UnitsSetup {
     pub fn sample(
         ports: &lib_database::LedgerPorts,
         clock: &lib_core::Clock,
+        price_sources: gpui::Entity<crate::price_sources::PriceSourcesPage>,
     ) -> (UnitsPagePresenter, Self) {
         let config = KeyBindingConfig::default();
         Self::new(
             ports.units(),
-            lib_prices::fake::no_sources(),
+            Rc::new(lib_prices_fetch::ConfPriceSourcesFile::default()),
             None,
             ports.unit_deletion(),
             crate::dialog_keys::LiveDialogKeys::new(lib_viper::dialog::DialogKeys::of(
@@ -143,6 +149,7 @@ impl UnitsSetup {
             )),
             clock.clone(),
             &config,
+            price_sources,
         )
     }
 }

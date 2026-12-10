@@ -17,7 +17,7 @@ use lib_prices::presenter::{
 mod dialog;
 mod table;
 
-use super::router::Router;
+use super::router::{Lent, Router};
 use super::{PriceSourcesPage, PriceSourcesSetup};
 use crate::settings::SettingsPage;
 use crate::shell::view::module_page::{ModulePage, PageCue, PageDraw, PageView, SettingsPageView};
@@ -37,15 +37,18 @@ impl PageView for PriceSourcesPagePresenter {
     /// the Settings View as a write lands.
     const REPAINTS: &'static [Domain] = &[];
 
-    /// Lends the Router the Open Ledger's Units, which a Dialog it opens reads.
+    /// Lends the Router the Open Ledger's Units and the device's tests, which a Dialog it opens reads.
     fn with_router<R>(
         presenter: &mut Self,
         setup: &PriceSourcesSetup,
         cx: &mut Context<'_, ModulePage<Self>>,
         handle: impl FnOnce(&mut Self, &mut <Self as lib_viper::presenter::Presenter>::Router<'_>) -> R,
     ) -> R {
-        let ports = presenter.ledger_ports();
-        handle(presenter, &mut Router::lending(setup, cx, ports))
+        let lent = Lent {
+            ports: presenter.ledger_ports(),
+            tests: presenter.tests(),
+        };
+        handle(presenter, &mut Router::lending(setup, cx, lent))
     }
 
     /// X-Large docks the detail pane, which the Presenter takes only as a change.
