@@ -412,21 +412,14 @@ impl PriceSourcesPagePresenter {
         let ledger_open = self.ledger.is_some();
         let facts = RowFacts {
             catalogue: &catalogue,
-            units: &units,
+            units: ledger_open.then_some(units.as_slice()),
             now,
             fetching,
         };
         let rows = sources
             .iter()
             .map(|source| {
-                let mut line = source_line(&facts, source, selection == Some(source.id));
-                // The device keeps no fetch time of its own, so with no Ledger open a fetching
-                // source's LAST UPDATED is blank; Manual entry never fetches, so keeps its —.
-                if !ledger_open && source.endpoint().is_some() {
-                    line.last_updated = String::new();
-                    line.not_fetched = false;
-                    line.failed = false;
-                }
+                let line = source_line(&facts, source, selection == Some(source.id));
                 let values = if ledger_open {
                     let codes: Vec<&str> = by_code
                         .iter()

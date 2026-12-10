@@ -417,7 +417,7 @@ impl PriceSourcesTablePresenter {
         let fetching_on = fetching.is_some();
         let facts = RowFacts {
             catalogue: &catalogue,
-            units: &units,
+            units: Some(units.as_slice()),
             now,
             fetching,
         };
@@ -628,10 +628,11 @@ impl PriceSourcesTablePresenter {
 }
 
 /// What a source's row reads beside the source: the device's catalogue, the Units it reads its
-/// LAST UPDATED from, the time and the fetching state, `None` with no fetching.
+/// LAST UPDATED from (`None` with no Ledger open, so no fetch time is known), the time and the
+/// fetching state, `None` with no fetching.
 pub(super) struct RowFacts<'a> {
     pub catalogue: &'a SourceCatalogue,
-    pub units: &'a [UnitRow],
+    pub units: Option<&'a [UnitRow]>,
     pub now: Timestamp,
     pub fetching: Option<&'a PriceFetching>,
 }
@@ -644,7 +645,8 @@ pub(super) fn source_line(
     source: &PriceSource<'_>,
     selected: bool,
 ) -> SourceLine {
-    let fetched = last_fetched(facts.units, source);
+    let ledger_open = facts.units.is_some();
+    let fetched = facts.units.and_then(|units| last_fetched(units, source));
     let fetches = source.endpoint().is_some();
     let asked = facts
         .fetching
@@ -662,15 +664,20 @@ pub(super) fn source_line(
             .map_or_else(lib_units::msg::units_none, |endpoint| {
                 endpoint.address.to_string()
             }),
-        last_updated: match (fetched, round_failure) {
+        last_updated: match (ledger_open, fetched, round_failure) {
             _ if !fetches => lib_units::msg::units_none(),
+            (false, _, _) => String::new(),
             _ if asked => lib_units::msg::units_fetching(),
-            (_, Some(reason)) => failure_name(reason),
-            (Some(at), None) => ago(facts.now.since(at)),
-            (None, None) => lib_units::msg::units_not_fetched_yet(),
+            (true, _, Some(reason)) => failure_name(reason),
+            (true, Some(at), None) => ago(facts.now.since(at)),
+            (true, None, None) => lib_units::msg::units_not_fetched_yet(),
         },
-        not_fetched: fetches && !asked && fetched.is_none() && round_failure.is_none(),
-        failed: round_failure.is_some(),
+        not_fetched: ledger_open
+            && fetches
+            && !asked
+            && fetched.is_none()
+            && round_failure.is_none(),
+        failed: ledger_open && round_failure.is_some(),
         overridden: facts
             .catalogue
             .overridden_by(source.id)
@@ -2297,5 +2304,95 @@ mod tests {
                 assert!(on.prices.transport().requests().is_empty());
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod row_facts_tests {
+    use std::rc::Rc;
+
+    use lib_core::{Date, TimeOfDay, Timestamp};
+    use lib_units::UnitId;
+
+    use super::*;
+    use crate::fake::InMemoryPriceSourcesFile;
+    use crate::presenter::test_support::{locale, now, sourced};
+    use crate::{FRANKFURTER, MANUAL_ENTRY, Precision, PriceLink, UnitKind};
+
+    fn eur_fetched_five_minutes_before_now() -> UnitRow {
+        let at = Timestamp::at(Date::ymd(2026, 10, 21), TimeOfDay::hms(9, 25, 0));
+        let mut eur = UnitRow::new(
+            "EUR".into(),
+            "Euro".into(),
+            UnitKind::Currency,
+            Precision::of_kind(UnitKind::Currency),
+            PriceLink {
+                source: "frankfurter".into(),
+                symbol: "EUR".into(),
+                quote: UnitId::SEED_AUD,
+            },
+        );
+        eur.record_price("1.65".parse().expect("a decimal"), at.date_utc(), at);
+        eur
+    }
+
+    #[test]
+    fn with_no_ledger_a_built_in_sources_last_updated_is_blank_and_unflagged() {
+        locale();
+        let (_, _, sources): (_, _, Rc<InMemoryPriceSourcesFile>) = sourced();
+        let catalogue = sources.catalogue();
+        let facts = RowFacts {
+            catalogue: &catalogue,
+            units: None,
+            now: now(),
+            fetching: None,
+        };
+        let frankfurter = catalogue.source(FRANKFURTER).expect("a built-in source");
+
+        let line = source_line(&facts, &frankfurter, false);
+
+        assert_eq!(line.last_updated, "");
+        assert!(!line.not_fetched);
+        assert!(!line.failed);
+    }
+
+    #[test]
+    fn with_no_ledger_manual_entry_last_updated_reads_a_dash() {
+        locale();
+        let (_, _, sources): (_, _, Rc<InMemoryPriceSourcesFile>) = sourced();
+        let catalogue = sources.catalogue();
+        let facts = RowFacts {
+            catalogue: &catalogue,
+            units: None,
+            now: now(),
+            fetching: None,
+        };
+        let manual = catalogue.source(MANUAL_ENTRY).expect("Manual entry");
+
+        let line = source_line(&facts, &manual, false);
+
+        assert_eq!(line.last_updated, lib_units::msg::units_none());
+        assert!(!line.not_fetched);
+        assert!(!line.failed);
+    }
+
+    #[test]
+    fn with_units_fetched_and_no_fetching_last_updated_still_shows_the_time() {
+        locale();
+        let (_, _, sources): (_, _, Rc<InMemoryPriceSourcesFile>) = sourced();
+        let catalogue = sources.catalogue();
+        let units = [eur_fetched_five_minutes_before_now()];
+        let facts = RowFacts {
+            catalogue: &catalogue,
+            units: Some(units.as_slice()),
+            now: now(),
+            fetching: None,
+        };
+        let frankfurter = catalogue.source(FRANKFURTER).expect("a built-in source");
+
+        let line = source_line(&facts, &frankfurter, false);
+
+        assert_eq!(line.last_updated, "5 minutes ago");
+        assert!(!line.not_fetched);
     }
 }
