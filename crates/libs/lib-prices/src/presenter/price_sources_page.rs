@@ -6,9 +6,10 @@
 //! losing its selection or ACTIVITY.
 //!
 //! On the Desktop it also answers the Units page's pricing hand-offs (#1878): Add price source…
-//! ([`PriceSourcesPageEvent::New`] and [`PriceSourcesPageEvent::AddLinkedSource`]), fetch a Unit
-//! and fetch all. The page isn't showing while Units hands off, so what those start always Toasts
-//! and is logged in ACTIVITY, whatever its docking.
+//! ([`PriceSourcesPageEvent::NewFromUnits`] and [`PriceSourcesPageEvent::AddLinkedSource`]), fetch
+//! a Unit and fetch all. The page isn't showing while Units hands off, so what those start always
+//! Toasts and is logged in ACTIVITY, whatever its docking; the page's own `n` only does so below
+//! X-Large.
 //!
 //! It is not the table beside Units ([`super::PriceSourcesTablePresenter`]), which the TUI keeps;
 //! the two share the row and pane building and the Unit hand-offs. Every Test here runs through the
@@ -51,6 +52,9 @@ pub enum PriceSourcesPageEvent {
     Activate(PriceSourceId),
     /// `n` and the **+** over the table: the Add price source Dialog.
     New,
+    /// The Units page's `UnitsRouter::add_source`: the same Add price source Dialog as `New`, but
+    /// its outcome Toasts whatever the page's docking, as every Units hand-off's does.
+    NewFromUnits,
     /// `e`, `d`, `t` and `f` on the selected source.
     Edit,
     Delete,
@@ -65,7 +69,8 @@ pub enum PriceSourcesPageEvent {
     Menu(MenuAction),
     /// A detail pane button: `action` on the source, as its menu entry runs it.
     Action(MenuAction, PriceSourceId),
-    /// Whether the detail pane is docked (X-Large), which sends outcomes to ACTIVITY.
+    /// Whether the detail pane is docked (X-Large), which sends the outcomes of the page's own
+    /// Dialogs to ACTIVITY alone. A Dialog a Units hand-off opened Toasts either way.
     SetDocked(bool),
     /// The open Dialog closed, with what its confirm did or `None` when cancelled.
     DialogClosed(Option<PriceSourcesOutcome>),
@@ -130,6 +135,14 @@ pub struct PriceSourcesPageViewModel {
     pub ledger_open: bool,
 }
 
+/// Where the open Dialog was started: by the page itself, or by a Units hand-off, whose outcome
+/// always Toasts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Origin {
+    Page,
+    Units,
+}
+
 pub struct PriceSourcesPagePresenter {
     sources: SharedPriceSources,
     clock: Clock,
@@ -143,7 +156,8 @@ pub struct PriceSourcesPagePresenter {
     menu: Option<PriceSourceId>,
     docked: bool,
     activity: Vec<ActivityLine>,
-    open_dialog: Option<PriceSourcesDialog>,
+    /// The open Dialog and where it was started.
+    open_dialog: Option<(PriceSourcesDialog, Origin)>,
 }
 
 impl PriceSourcesPagePresenter {
@@ -244,7 +258,12 @@ impl PriceSourcesPagePresenter {
                 self.selected = Some(id);
                 self.run(MenuAction::EditSource, id, router);
             }
-            PriceSourcesPageEvent::New => self.open(PriceSourcesDialog::AddPriceSource, router),
+            PriceSourcesPageEvent::New => {
+                self.open(PriceSourcesDialog::AddPriceSource, Origin::Page, router);
+            }
+            PriceSourcesPageEvent::NewFromUnits => {
+                self.open(PriceSourcesDialog::AddPriceSource, Origin::Units, router);
+            }
             PriceSourcesPageEvent::Edit | PriceSourcesPageEvent::Open => {
                 self.run_on_selection(MenuAction::EditSource, router);
             }
@@ -285,7 +304,11 @@ impl PriceSourcesPagePresenter {
                     )
                 });
                 if not_on_device {
-                    self.open(PriceSourcesDialog::AddPriceSourceFor(id), router);
+                    self.open(
+                        PriceSourcesDialog::AddPriceSourceFor(id),
+                        Origin::Units,
+                        router,
+                    );
                 }
             }
             PriceSourcesPageEvent::FetchUnit(id) => self.fetch_unit(id, router),
@@ -353,7 +376,8 @@ impl PriceSourcesPagePresenter {
         outcome: Option<PriceSourcesOutcome>,
         router: &mut dyn PriceSourcesRouter,
     ) {
-        let dialog = self.open_dialog.take();
+        let open = self.open_dialog.take();
+        let dialog = open.map(|(dialog, _)| dialog);
         let Some(outcome) = outcome else {
             return;
         };
@@ -370,9 +394,9 @@ impl PriceSourcesPagePresenter {
         }
         router.notify(Notice::Changed(outcome.changed(dialog)));
         self.log(outcome.activity());
-        // Only Units opens the Add Dialog for a Unit, and the page isn't showing there.
-        let from_units = matches!(dialog, Some(PriceSourcesDialog::AddPriceSourceFor(_)));
-        if !self.docked || from_units {
+        // A Units hand-off's Dialog Toasts even docked: the page isn't showing there.
+        let started_by_units = open.is_some_and(|(_, origin)| origin == Origin::Units);
+        if !self.docked || started_by_units {
             router.notify(Notice::Toast(ToastKind::Success, outcome.toast()));
         }
         // The Unit now reads the source it names, so it fetches at once.
@@ -489,7 +513,7 @@ impl PriceSourcesPagePresenter {
                     PriceSourcesPageEvent::Action,
                 )
             }),
-            open_dialog: self.open_dialog,
+            open_dialog: self.open_dialog.map(|(dialog, _)| dialog),
             ledger_open,
         }
     }
@@ -539,9 +563,19 @@ impl PriceSourcesPagePresenter {
         match action {
             MenuAction::FetchNow => self.fetch_source(id, router),
             MenuAction::TestSource => self.test_source(id, router),
-            MenuAction::EditSource => self.open(PriceSourcesDialog::EditPriceSource(id), router),
+            MenuAction::EditSource => {
+                self.open(
+                    PriceSourcesDialog::EditPriceSource(id),
+                    Origin::Page,
+                    router,
+                );
+            }
             MenuAction::DeleteSource => {
-                self.open(PriceSourcesDialog::DeletePriceSource(id), router);
+                self.open(
+                    PriceSourcesDialog::DeletePriceSource(id),
+                    Origin::Page,
+                    router,
+                );
             }
             MenuAction::Prices
             | MenuAction::EditUnit
@@ -551,9 +585,14 @@ impl PriceSourcesPagePresenter {
         }
     }
 
-    fn open(&mut self, dialog: PriceSourcesDialog, router: &mut dyn PriceSourcesRouter) {
+    fn open(
+        &mut self,
+        dialog: PriceSourcesDialog,
+        origin: Origin,
+        router: &mut dyn PriceSourcesRouter,
+    ) {
         if router.open_dialog(dialog) {
-            self.open_dialog = Some(dialog);
+            self.open_dialog = Some((dialog, origin));
         }
     }
 
@@ -585,7 +624,7 @@ impl PriceSourcesPagePresenter {
         }
         let SourceOrigin::BuiltIn(built_in) = source.origin else {
             if matches!(source.origin, SourceOrigin::Custom(_)) && router.open_symbol_test(id) {
-                self.open_dialog = Some(PriceSourcesDialog::EditPriceSource(id));
+                self.open_dialog = Some((PriceSourcesDialog::EditPriceSource(id), Origin::Page));
             }
             return;
         };

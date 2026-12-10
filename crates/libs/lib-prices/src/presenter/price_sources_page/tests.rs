@@ -416,6 +416,38 @@ fn select_moves_the_selection_to_the_source() {
 }
 
 #[test]
+fn new_from_units_toasts_its_save_even_docked_and_logs_it() {
+    let mut page = Page::closed();
+    page.send(PriceSourcesPageEvent::SetDocked(true));
+    let calls = page.send(PriceSourcesPageEvent::NewFromUnits);
+    assert_eq!(
+        calls,
+        [RouterCall::OpenDialog(PriceSourcesDialog::AddPriceSource)]
+    );
+    let saved = PriceSourcesOutcome::SourceSaved {
+        name: "Broker".into(),
+        key_stored: None,
+    };
+    let calls = page.send(PriceSourcesPageEvent::DialogClosed(Some(saved)));
+    assert_eq!(texts(&calls), ["Saved price source Broker"]);
+    assert_eq!(activity(&page), ["Saved price source Broker"]);
+}
+
+#[test]
+fn new_docked_saves_without_a_toast_and_logs_it() {
+    let mut page = Page::closed();
+    page.send(PriceSourcesPageEvent::SetDocked(true));
+    page.send(PriceSourcesPageEvent::New);
+    let saved = PriceSourcesOutcome::SourceSaved {
+        name: "Broker".into(),
+        key_stored: None,
+    };
+    let calls = page.send(PriceSourcesPageEvent::DialogClosed(Some(saved)));
+    assert!(texts(&calls).is_empty(), "docked, ACTIVITY says it");
+    assert_eq!(activity(&page), ["Saved price source Broker"]);
+}
+
+#[test]
 fn a_save_lands_in_activity_and_toasts_below_x_large() {
     let mut page = Page::closed();
     page.send(PriceSourcesPageEvent::New);
