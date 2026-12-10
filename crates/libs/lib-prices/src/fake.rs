@@ -297,6 +297,8 @@ impl PriceSourcesFile for InMemoryPriceSourcesFile {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RouterCall {
     OpenDialog(PriceSourcesDialog),
+    /// The Edit Dialog on the source with its Symbol focused.
+    OpenSymbolTest(PriceSourceId),
     CloseDialog(Option<PriceSourcesOutcome>),
     Notice(Notice),
 }
@@ -318,6 +320,11 @@ impl PriceSourcesRouter for RecordingRouter {
     /// Always opens: the recording Router builds no Presenter that could fail.
     fn open_dialog(&mut self, dialog: PriceSourcesDialog) -> bool {
         self.calls.push(RouterCall::OpenDialog(dialog));
+        true
+    }
+
+    fn open_symbol_test(&mut self, id: PriceSourceId) -> bool {
+        self.calls.push(RouterCall::OpenSymbolTest(id));
         true
     }
 }

@@ -13,7 +13,7 @@ fn on_page(app: &mut TestAppContext) -> Harness<'_> {
 
 fn to_page(mut ui: Harness<'_>) -> Harness<'_> {
     ui.press("g s");
-    ui.press(&["j"; 16].join(" "));
+    ui.press(&["j"; 17].join(" "));
     assert_eq!(ui.settings_frame().page, "Backups");
     ui
 }

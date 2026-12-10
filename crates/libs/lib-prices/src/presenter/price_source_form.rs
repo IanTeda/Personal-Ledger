@@ -523,6 +523,16 @@ impl PriceSourceFormPresenter {
         self
     }
 
+    /// The form with its Symbol focused, ready for a symbol to test: `t` on a Custom source no Unit
+    /// uses opens its Edit Dialog so. A form with no test keeps its focus.
+    #[must_use]
+    pub fn on_symbol(mut self) -> Self {
+        if self.test.is_some() {
+            self.focused = PriceSourceField::Symbol;
+        }
+        self
+    }
+
     /// The Edit form for source `id`: a built-in's name, Updates and any key it takes, or a Custom
     /// source's every field, its key only as whether one is saved. `ports` are the Open Ledger's,
     /// `None` with none open. `None` for Manual entry, which has nothing to edit, or a source that

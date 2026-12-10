@@ -27,6 +27,7 @@ use crate::{
     institutions::{InstitutionsPage, institutions_page},
     inventory::{InventoryPage, inventory_page},
     payees::{PayeesPage, payees_page},
+    price_sources::{PriceSourcesPage, PriceSourcesSetup, price_sources_page},
     settings::{
         SettingsPage,
         about::{AboutPage, about_page},
@@ -90,6 +91,8 @@ pub struct SettingsPages {
     pub log_feed: Entity<LogFeed>,
     pub about: Entity<AboutPage>,
     pub ai_assistants: Entity<AssistantsPage>,
+    /// Settings › Price Sources, the device's: it stands with no Ledger open (#1858).
+    pub price_sources: Entity<PriceSourcesPage>,
     /// The Dialog keys the This device pages' Dialogs read as they open, which a rebind replaces.
     pub dialog_keys: LiveDialogKeys,
     /// The This Ledger pages, `None` with no Ledger open.
@@ -218,6 +221,15 @@ impl SettingsPages {
             &lib_shell::dialog_keymap(config),
         ));
         let ai_assistants = ai_assistants_page(&clock, config, dialog_keys.clone(), cx);
+        // No Price Sources until the composition root hands over the device's (`host_price_sources`).
+        let price_sources = price_sources_page_over(
+            lib_prices::fake::no_sources(),
+            None,
+            &clock,
+            config,
+            dialog_keys.clone(),
+            cx,
+        );
         let pages = Self {
             general: cx.new(|cx| general_page(device.clone(), snapshot.clone(), config, cx)),
             display: cx.new(|cx| display_page(device, snapshot.clone(), config, cx)),
@@ -237,6 +249,7 @@ impl SettingsPages {
             log_feed,
             about: cx.new(|cx| about_page(env!("CARGO_PKG_VERSION"), config, cx)),
             ai_assistants,
+            price_sources,
             dialog_keys,
             ledger: None,
         };
@@ -268,6 +281,7 @@ impl SettingsPages {
             SettingsPage::Logs => Some(&self.tracing),
             SettingsPage::About => Some(&self.about),
             SettingsPage::AiAssistants => Some(&self.ai_assistants),
+            SettingsPage::PriceSources => Some(&self.price_sources),
             SettingsPage::Ledger => ledger.map(|pages| &pages.ledger as &dyn SettingsPageHandle),
             SettingsPage::Units => ledger.map(|pages| &pages.units as &dyn SettingsPageHandle),
             SettingsPage::Institutions => {
@@ -322,6 +336,34 @@ impl SettingsPages {
     pub fn all(&self) -> impl Iterator<Item = &dyn SettingsPageHandle> {
         self.each().map(|(_, handle)| handle)
     }
+}
+
+/// Settings › Price Sources over the device's `sources`, a Dialog's Test running through `tests`
+/// (`None` with no price feed), its keys from `config`, and no Ledger open yet.
+pub(super) fn price_sources_page_over(
+    sources: lib_prices::SharedPriceSources,
+    tests: Option<lib_prices::SharedFetching>,
+    clock: &lib_core::Clock,
+    config: &KeyBindingConfig,
+    dialog_keys: LiveDialogKeys,
+    cx: &mut Context<'_, SettingsView>,
+) -> Entity<PriceSourcesPage> {
+    let presenter = lib_prices::presenter::PriceSourcesPagePresenter::new(
+        sources.clone(),
+        tests.clone(),
+        clock.clone(),
+        config,
+    );
+    price_sources_page(
+        presenter,
+        PriceSourcesSetup {
+            sources,
+            tests,
+            clock: clock.clone(),
+            dialog_keys,
+        },
+        cx,
+    )
 }
 
 /// Settings › AI assistants over the hosting the composition root installed, its keys from

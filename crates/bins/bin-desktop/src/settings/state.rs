@@ -145,6 +145,48 @@ impl SettingsView {
         });
     }
 
+    /// The device's Price Sources and the tests every Test on Settings › Price Sources runs
+    /// through, which the composition root reads after the Settings View is built: the page is
+    /// built afresh over them, timed by `clock`, its keys from `config`, then told the Open
+    /// Ledger, `ledger`.
+    pub fn host_price_sources(
+        &mut self,
+        (sources, tests): (
+            lib_prices::SharedPriceSources,
+            Option<lib_prices::SharedFetching>,
+        ),
+        clock: &lib_core::Clock,
+        config: &KeyBindingConfig,
+        ledger: Option<lib_prices::presenter::PageLedger>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let page = super::pages::price_sources_page_over(
+            sources,
+            tests,
+            clock,
+            config,
+            self.pages.dialog_keys.clone(),
+            cx,
+        );
+        self.pages.price_sources = page;
+        self.pages.frame(self.window_size, cx);
+        self._page_subscriptions = subscribe_pages(&self.pages, cx);
+        self.price_sources_ledger(ledger, cx);
+    }
+
+    /// A Ledger opened, `Some`, or closed, `None`: Settings › Price Sources keeps its selection
+    /// and ACTIVITY, and repaints VALUES, LAST UPDATED, the pane and `f` on it.
+    pub fn price_sources_ledger(
+        &mut self,
+        ledger: Option<lib_prices::presenter::PageLedger>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.pages.price_sources.update(cx, |page, cx| {
+            page.update_presenter(cx, |presenter| presenter.set_ledger(ledger));
+        });
+        cx.notify();
+    }
+
     /// The Client started: the AI assistants page brings the server up if it is switched on
     /// (ADR-0068), queueing an Error Toast for a failure.
     pub fn bring_up_assistants(&mut self, cx: &mut Context<'_, Self>) {
@@ -197,6 +239,8 @@ impl SettingsView {
             pages.summaries.invalidate();
             cx.notify();
         }
+        // Settings › Price Sources reads the Open Ledger's Units for VALUES and LAST UPDATED.
+        self.pages.price_sources.update(cx, |_, cx| cx.notify());
     }
 
     /// Drops the This Ledger pages with the Ledger they were built on. A This Ledger page on show
@@ -862,6 +906,9 @@ mod tests {
             }
             SettingsPage::AiAssistants => {
                 found::<lib_assistant::presenter::AssistantsPagePresenter>(view, cx)
+            }
+            SettingsPage::PriceSources => {
+                found::<lib_prices::presenter::PriceSourcesPagePresenter>(view, cx)
             }
             SettingsPage::General => found::<GeneralPresenter>(view, cx),
             SettingsPage::Ledger => found::<LedgerPresenter>(view, cx),

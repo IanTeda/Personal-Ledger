@@ -374,7 +374,10 @@ mod tests {
                 };
                 let expected = if unbuilt {
                     Some(Unavailable::NotYetBuilt)
-                } else if matches!(page, ActiveView::Settings(page) if !page.needs_ledger()) {
+                } else if matches!(page, ActiveView::Settings(page) if !page.needs_ledger())
+                    // Fetch now on This device's Price Sources fetches the Open Ledger's Units.
+                    && binding.command != lib_prices::keymap::FETCH
+                {
                     None
                 } else {
                     Some(Unavailable::NoOpenLedger)
@@ -510,12 +513,13 @@ mod tests {
                 continue;
             };
             // These pages' Commands are named by the page (`logs clear`, `document-types new`,
-            // `locations new`, `assistants new`) and have no bare noun, and Units and Institutions live on their
+            // `locations new`, `assistants new`, `price-sources new`) and have no bare noun, and Units and Institutions live on their
             // Settings page, whose name is `settings <page>`.
             if matches!(
                 page,
                 SettingsPage::Logs
                     | SettingsPage::AiAssistants
+                    | SettingsPage::PriceSources
                     | SettingsPage::Permissions
                     | SettingsPage::Documents
                     | SettingsPage::Inventory

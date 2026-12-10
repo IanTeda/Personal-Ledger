@@ -148,9 +148,9 @@ impl Dialog {
             PriceSourcesDialog::EditPriceSource(id) => Self::PriceSourceForm(Box::new(testing(
                 PriceSourceFormPresenter::edit(Some(ports), sources, id, keys)?,
             ))),
-            PriceSourcesDialog::DeletePriceSource(id) => {
-                Self::DeletePriceSource(DeletePriceSourcePresenter::new(ports, sources, id, keys)?)
-            }
+            PriceSourcesDialog::DeletePriceSource(id) => Self::DeletePriceSource(
+                DeletePriceSourcePresenter::new(Some(ports), sources, id, keys)?,
+            ),
         })
     }
 

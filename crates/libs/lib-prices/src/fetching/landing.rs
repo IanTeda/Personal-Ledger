@@ -82,6 +82,17 @@ impl PriceFetching {
         self.land_round(response, now, today, ports)
     }
 
+    /// Lands `response` on a device's tests at `now`, as [`Self::land`] lands a test's: anything
+    /// else is no device test's, so lands as nothing. It reads no Units, so a device with no Ledger
+    /// open lands its tests.
+    pub(crate) fn land_device_test(&mut self, response: &PriceResponse, now: Timestamp) -> Landing {
+        if self.tests.is_test(response) {
+            self.land_test(response, now)
+        } else {
+            Landing::Nothing
+        }
+    }
+
     /// Reads a test's `response`, holding a form's for the form and sending its history request
     /// once its price passed. Only a test answered by a Toast comes back.
     fn land_test(&mut self, response: &PriceResponse, now: Timestamp) -> Landing {

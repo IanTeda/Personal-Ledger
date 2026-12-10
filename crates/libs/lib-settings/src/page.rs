@@ -86,6 +86,8 @@ pub enum SettingsPage {
     About,
     /// `lib-assistant`'s page, which the Desktop hosts (#1755).
     AiAssistants,
+    /// `lib-prices`' page, which the Desktop hosts (#1858): the device's Price Sources.
+    PriceSources,
     /// Not built in either Client: listed by `:settings history` so the Command exists, and left
     /// out of [`Self::ALL`], the index and the picker until a page is built.
     History,
@@ -93,13 +95,14 @@ pub enum SettingsPage {
 
 impl SettingsPage {
     /// Every page, in index order: the mockups' THIS DEVICE group (`General · Display · AI
-    /// assistants · Logs · About`), then THIS LEDGER (`Ledger · Units · Institutions · Accounts ·
+    /// assistants · Price sources · Logs · About`), then THIS LEDGER (`Ledger · Units · Institutions · Accounts ·
     /// Categories · Tags · Payees · Documents · Inventory · Permissions · Sync server · Backup`). The mockups'
     /// History has no page yet.
-    pub const ALL: [SettingsPage; 17] = [
+    pub const ALL: [SettingsPage; 18] = [
         SettingsPage::General,
         SettingsPage::Display,
         SettingsPage::AiAssistants,
+        SettingsPage::PriceSources,
         SettingsPage::Logs,
         SettingsPage::About,
         SettingsPage::Ledger,
@@ -120,9 +123,12 @@ impl SettingsPage {
     /// a page (#933, ADR-0037).
     pub fn scope_group(self) -> ScopeGroup {
         match self {
-            Self::General | Self::Display | Self::Logs | Self::About | Self::AiAssistants => {
-                ScopeGroup::ThisDevice
-            }
+            Self::General
+            | Self::Display
+            | Self::Logs
+            | Self::About
+            | Self::AiAssistants
+            | Self::PriceSources => ScopeGroup::ThisDevice,
             Self::Ledger
             | Self::Units
             | Self::Institutions
@@ -165,6 +171,7 @@ impl SettingsPage {
             Self::Logs => msg::settings_section_logs(),
             Self::About => msg::settings_section_about(),
             Self::AiAssistants => msg::settings_section_ai_assistants(),
+            Self::PriceSources => msg::settings_section_price_sources(),
             Self::History => msg::settings_section_history(),
         }
     }
@@ -189,6 +196,7 @@ impl SettingsPage {
             Self::Logs => msg::settings_description_logs(),
             Self::About => msg::settings_description_about(),
             Self::AiAssistants => msg::settings_description_ai_assistants(),
+            Self::PriceSources => msg::settings_description_price_sources(),
             Self::History => msg::settings_description_history(),
         }
     }
@@ -197,7 +205,9 @@ impl SettingsPage {
     /// distinction the README says the UI must make legible (#63, #101, ADR-0014).
     pub fn scope_note(self, facts: ScopeFacts) -> String {
         match self {
-            Self::General | Self::Display | Self::AiAssistants => msg::settings_scope_this_device(),
+            Self::General | Self::Display | Self::AiAssistants | Self::PriceSources => {
+                msg::settings_scope_this_device()
+            }
             Self::Ledger | Self::History => msg::settings_scope_ledger(),
             Self::Units | Self::Institutions => msg::settings_scope_synced_change_sets(),
             Self::Accounts
@@ -243,6 +253,7 @@ impl SettingsPage {
             Self::Logs => "logs",
             Self::About => "about",
             Self::AiAssistants => "ai-assistants",
+            Self::PriceSources => "price-sources",
             Self::History => "history",
         }
     }
@@ -306,6 +317,7 @@ mod tests {
                 "general",
                 "display",
                 "ai-assistants",
+                "price-sources",
                 "logs",
                 "about",
                 "ledger",
@@ -334,7 +346,7 @@ mod tests {
             .iter()
             .position(|group| *group == ScopeGroup::ThisLedger)
             .expect("THIS LEDGER has pages");
-        assert_eq!(split, 5);
+        assert_eq!(split, 6);
         assert!(groups[..split].iter().all(|g| *g == ScopeGroup::ThisDevice));
         assert!(groups[split..].iter().all(|g| *g == ScopeGroup::ThisLedger));
         assert!(SettingsPage::ALL[split..].iter().all(|p| p.needs_ledger()));
@@ -344,7 +356,7 @@ mod tests {
     #[test]
     fn each_group_counts_its_own_pages_in_its_scope_line() {
         locale();
-        assert_eq!(ScopeGroup::ThisDevice.scope_line(), "5 pages");
+        assert_eq!(ScopeGroup::ThisDevice.scope_line(), "6 pages");
         assert_eq!(
             ScopeGroup::ThisLedger.scope_line(),
             "12 pages · synced with the Ledger"

@@ -16,6 +16,8 @@ pub use crate::inventory::SettingsInventorySnapshot;
 #[doc(hidden)]
 pub use crate::payees::SettingsPayeesSnapshot;
 #[doc(hidden)]
+pub use crate::price_sources::SettingsPriceSourcesPageSnapshot;
+#[doc(hidden)]
 pub use crate::settings::backups::SettingsBackupsSnapshot;
 #[doc(hidden)]
 pub use crate::settings::general::SettingsGeneralSnapshot;

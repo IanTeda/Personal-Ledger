@@ -32,6 +32,7 @@ lib_documents = { path = "../lib-documents" }
 lib_institutions = { path = "../lib-institutions" }
 lib_inventory = { path = "../lib-inventory" }
 lib_payees = { path = "../lib-payees" }
+lib_prices = { path = "../lib-prices" }
 lib_tags = { path = "../lib-tags" }
 lib_transactions = { path = "../lib-transactions" }
 lib_transaction_import = { path = "../lib-transaction-import" }

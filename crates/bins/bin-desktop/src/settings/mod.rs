@@ -103,9 +103,10 @@ pub fn icon(page: SettingsPage) -> DesktopIcon {
         // History isn't built, so never drawn: it borrows a built page's icon.
         SettingsPage::Logs | SettingsPage::History => DesktopIcon::SettingsLogs,
         // No icon of their own is drawn for them yet (16v, DESKTOP-227), so they borrow About's.
-        SettingsPage::About | SettingsPage::AiAssistants | SettingsPage::Permissions => {
-            DesktopIcon::SettingsAbout
-        }
+        SettingsPage::About
+        | SettingsPage::AiAssistants
+        | SettingsPage::PriceSources
+        | SettingsPage::Permissions => DesktopIcon::SettingsAbout,
     }
 }
 

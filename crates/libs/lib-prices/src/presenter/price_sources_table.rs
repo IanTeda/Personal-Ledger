@@ -9,10 +9,10 @@
 //! ([`PriceSourcesTableEvent::from_units`]), so one `[keybindings]` override moves both tables and
 //! the palette lists one set of Units Commands.
 
-use lib_core::{Clock, PriceSourceId, UnitId};
+use lib_core::{Clock, PriceSourceId, Timestamp, UnitId};
 use lib_list_cursor::{Step, resolve, step_id};
 use lib_locale::format::ago;
-use lib_toast::{Notice, ToastKind};
+use lib_toast::{Notice, Notify, ToastKind};
 use lib_viper::keymap::{DELETE, EDIT, KeyBindingConfig, Keymap, MOVE_DOWN, MOVE_UP, NEW};
 use lib_viper::presenter::{PagePresenter, Presenter};
 use lib_viper::view::Hint;
@@ -22,11 +22,11 @@ use super::fetch_text::{failure_name, round_failed_toast, wait_begun_toast};
 use super::land;
 use super::price_source_test::PriceSourceTest;
 use super::source_pane::{PaneInput, source_pane};
-use crate::fetching::{FetchFailure, SharedFetching};
+use crate::fetching::{FetchFailure, PriceFetching, SharedFetching};
 use crate::interactor::{FetchAll, FetchNow, FetchSource};
 use crate::protocols::{
     PriceSourcesDialog, PriceSourcesRouter, RefusedSourceFile, SharedPorts, SharedPriceSources,
-    SourceFileRefusal,
+    SourceCatalogue, SourceFileRefusal,
 };
 use crate::{Error, PriceSource, SourceOrigin, UnitRow, last_fetched, msg};
 use lib_units::keymap::{FETCH_NOW, NEXT_TABLE, TEST_SOURCE, units_page_keymap};
@@ -415,39 +415,15 @@ impl PriceSourcesTablePresenter {
         let fetching = self.fetching.as_ref().map(|fetching| fetching.borrow());
         let fetching = fetching.as_deref();
         let fetching_on = fetching.is_some();
+        let facts = RowFacts {
+            catalogue: &catalogue,
+            units: &units,
+            now,
+            fetching,
+        };
         let source_lines = sources
             .iter()
-            .map(|source| {
-                let fetched = last_fetched(&units, source);
-                let fetches = source.endpoint().is_some();
-                let asked = fetching.is_some_and(|fetching| fetching.source_asked_for(source.id));
-                let round_failure = fetching
-                    .and_then(|fetching| fetching.source_fetch(source))
-                    .and_then(|last| last.failure());
-                SourceLine {
-                    id: source.id,
-                    kind: SourceKind::of(source),
-                    name: source.name.to_string(),
-                    address: source
-                        .endpoint()
-                        .map_or_else(lib_units::msg::units_none, |endpoint| {
-                            endpoint.address.to_string()
-                        }),
-                    last_updated: match (fetched, round_failure) {
-                        _ if !fetches => lib_units::msg::units_none(),
-                        _ if asked => lib_units::msg::units_fetching(),
-                        (_, Some(reason)) => failure_name(reason),
-                        (Some(at), None) => ago(now.since(at)),
-                        (None, None) => lib_units::msg::units_not_fetched_yet(),
-                    },
-                    not_fetched: fetches && !asked && fetched.is_none() && round_failure.is_none(),
-                    failed: round_failure.is_some(),
-                    overridden: catalogue
-                        .overridden_by(source.id)
-                        .map(|path| msg::prices_source_overridden(&path.display().to_string())),
-                    selected: selection == Some(source.id),
-                }
-            })
+            .map(|source| source_line(&facts, source, selection == Some(source.id)))
             .collect();
         let selected = selection.and_then(|id| sources.iter().find(|source| source.id == id));
         let actions_of =
@@ -492,6 +468,7 @@ impl PriceSourcesTablePresenter {
                         activity: &self.activity,
                         now,
                         fetching,
+                        ledger_open: true,
                     },
                     selected,
                 )
@@ -653,7 +630,7 @@ impl PriceSourcesTablePresenter {
         };
         let ports = self.ports.borrow();
         let outcome = FetchSource { id }.run(&*ports, &mut fetching.borrow_mut(), self.clock.now());
-        self.tell_started(&[(id, outcome)], true, router);
+        tell_started(&self.sources.catalogue(), &[(id, outcome)], true, router);
     }
 
     /// Every fetching source, one round each.
@@ -663,49 +640,7 @@ impl PriceSourcesTablePresenter {
         };
         let ports = self.ports.borrow();
         let outcomes = FetchAll.run(&*ports, &mut fetching.borrow_mut(), self.clock.now());
-        self.tell_started(&outcomes, false, router);
-    }
-
-    /// Tells what asking each source came to: an Info Toast as its round starts, an Info Toast for
-    /// a source already out and a Warning Toast for a missing key; the rows read *Fetching…* until
-    /// it lands. A source no active Unit uses sends nothing; asked alone it says so.
-    fn tell_started(
-        &self,
-        outcomes: &[(PriceSourceId, Result<usize, Error>)],
-        alone: bool,
-        router: &mut dyn PriceSourcesRouter,
-    ) {
-        let catalogue = self.sources.catalogue();
-        let name = |id| {
-            catalogue
-                .source(id)
-                .map(|source| source.name.to_string())
-                .unwrap_or_default()
-        };
-        for (id, outcome) in outcomes {
-            match outcome {
-                Ok(0) if alone => {
-                    router.notify(Notice::Status(msg::prices_status_fetch_no_units(&name(
-                        *id,
-                    ))));
-                }
-                Ok(0) => {}
-                Ok(_) => router.notify(Notice::Toast(
-                    ToastKind::Info,
-                    msg::prices_toast_fetching(&name(*id)),
-                )),
-                Err(Error::AlreadyFetching) => router.notify(Notice::Toast(
-                    ToastKind::Info,
-                    msg::prices_toast_already_fetching(&name(*id)),
-                )),
-                Err(Error::KeyMissing) => router.notify(Notice::Toast(
-                    ToastKind::Warning,
-                    round_failed_toast(FetchFailure::KeyMissing, &name(*id)),
-                )),
-                // Gone or Manual entry: the rules that offer the action leave only a race.
-                Err(_) => {}
-            }
-        }
+        tell_started(&self.sources.catalogue(), &outcomes, false, router);
     }
 
     /// The legend, with Fetch price while the selected source offers it (`fetch`).
@@ -730,9 +665,102 @@ impl PriceSourcesTablePresenter {
     }
 }
 
+/// What a source's row reads beside the source: the device's catalogue, the Units it reads its
+/// LAST UPDATED from, the time and the fetching state, `None` with no fetching.
+pub(super) struct RowFacts<'a> {
+    pub catalogue: &'a SourceCatalogue,
+    pub units: &'a [UnitRow],
+    pub now: Timestamp,
+    pub fetching: Option<&'a PriceFetching>,
+}
+
+/// `source`'s row, `selected` or not: its name, address, LAST UPDATED from `facts`' Units and
+/// fetching, and the file that sets it when one above the user's does. Shared by the table beside
+/// Units and Settings › Price Sources.
+pub(super) fn source_line(
+    facts: &RowFacts<'_>,
+    source: &PriceSource<'_>,
+    selected: bool,
+) -> SourceLine {
+    let fetched = last_fetched(facts.units, source);
+    let fetches = source.endpoint().is_some();
+    let asked = facts
+        .fetching
+        .is_some_and(|fetching| fetching.source_asked_for(source.id));
+    let round_failure = facts
+        .fetching
+        .and_then(|fetching| fetching.source_fetch(source))
+        .and_then(|last| last.failure());
+    SourceLine {
+        id: source.id,
+        kind: SourceKind::of(source),
+        name: source.name.to_string(),
+        address: source
+            .endpoint()
+            .map_or_else(lib_units::msg::units_none, |endpoint| {
+                endpoint.address.to_string()
+            }),
+        last_updated: match (fetched, round_failure) {
+            _ if !fetches => lib_units::msg::units_none(),
+            _ if asked => lib_units::msg::units_fetching(),
+            (_, Some(reason)) => failure_name(reason),
+            (Some(at), None) => ago(facts.now.since(at)),
+            (None, None) => lib_units::msg::units_not_fetched_yet(),
+        },
+        not_fetched: fetches && !asked && fetched.is_none() && round_failure.is_none(),
+        failed: round_failure.is_some(),
+        overridden: facts
+            .catalogue
+            .overridden_by(source.id)
+            .map(|path| msg::prices_source_overridden(&path.display().to_string())),
+        selected,
+    }
+}
+
+/// Tells what asking each source came to: an Info Toast as its round starts, an Info Toast for a
+/// source already out and a Warning Toast for a missing key; the rows read *Fetching…* until it
+/// lands. A source no active Unit uses sends nothing; asked `alone` it says so.
+pub(super) fn tell_started<N: Notify + ?Sized>(
+    catalogue: &SourceCatalogue,
+    outcomes: &[(PriceSourceId, Result<usize, Error>)],
+    alone: bool,
+    router: &mut N,
+) {
+    let name = |id| {
+        catalogue
+            .source(id)
+            .map(|source| source.name.to_string())
+            .unwrap_or_default()
+    };
+    for (id, outcome) in outcomes {
+        match outcome {
+            Ok(0) if alone => {
+                router.notify(Notice::Status(msg::prices_status_fetch_no_units(&name(
+                    *id,
+                ))));
+            }
+            Ok(0) => {}
+            Ok(_) => router.notify(Notice::Toast(
+                ToastKind::Info,
+                msg::prices_toast_fetching(&name(*id)),
+            )),
+            Err(Error::AlreadyFetching) => router.notify(Notice::Toast(
+                ToastKind::Info,
+                msg::prices_toast_already_fetching(&name(*id)),
+            )),
+            Err(Error::KeyMissing) => router.notify(Notice::Toast(
+                ToastKind::Warning,
+                round_failed_toast(FetchFailure::KeyMissing, &name(*id)),
+            )),
+            // Gone or Manual entry: the rules that offer the action leave only a race.
+            Err(_) => {}
+        }
+    }
+}
+
 /// A configuration file whose Price Sources weren't read, as the table reports it: the file, why,
 /// and for a loose one the commands that restrict it, as AI Assistants reports its files.
-fn refused_line(refused: &RefusedSourceFile) -> String {
+pub(super) fn refused_line(refused: &RefusedSourceFile) -> String {
     let path = refused.path.display().to_string();
     match refused.refusal {
         SourceFileRefusal::NotRestricted { .. } => {

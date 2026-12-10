@@ -79,6 +79,8 @@ pub const OPEN_GENERAL: &str = "settings.open_general";
 pub const OPEN_DISPLAY: &str = "settings.open_display";
 /// `:settings ai-assistants`: opens the page.
 pub const OPEN_AI_ASSISTANTS: &str = "settings.open_ai_assistants";
+/// `:settings price-sources`: opens the page.
+pub const OPEN_PRICE_SOURCES: &str = "settings.open_price_sources";
 /// `:settings logs`: opens the page.
 pub const OPEN_LOGS: &str = "settings.open_logs";
 /// `:settings about`: opens the page.
@@ -135,6 +137,13 @@ pub const SETTINGS_PAGE_BINDINGS: &[Binding<SettingsFrameEvent>] = &[
         SettingsFrameEvent::OpenPage(SettingsPage::AiAssistants),
         "settings ai-assistants",
         msg::settings_command_ai_assistants,
+    ),
+    Binding::listed(
+        OPEN_PRICE_SOURCES,
+        "",
+        SettingsFrameEvent::OpenPage(SettingsPage::PriceSources),
+        "settings price-sources",
+        msg::settings_command_price_sources,
     ),
     Binding::listed(
         OPEN_LOGS,
@@ -718,7 +727,7 @@ mod tests {
         pages.push(SettingsPage::History);
 
         let listed: Vec<_> = keymap.bindings().collect();
-        assert_eq!(listed.len(), 18);
+        assert_eq!(listed.len(), 19);
         for page in pages {
             let name = format!("settings {}", page.id());
             let bound = listed

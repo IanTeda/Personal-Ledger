@@ -160,6 +160,8 @@ impl From<lib_settings::SettingsPage> for SettingsPage {
             Page::Logs => Self::Logs,
             Page::About => Self::About,
             Page::AiAssistants => Self::AiAssistants,
+            // The TUI keeps its Price Sources on Units until its redesign (#805).
+            Page::PriceSources => Self::Units,
             Page::History => Self::History,
         }
     }

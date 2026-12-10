@@ -86,6 +86,7 @@ Commands are named by one rule: every Command starts with its group's full plura
 | `:settings general` | — | on start, start view, Toasts, language and data folder | no |
 | `:settings display` | — | date format, row density, glyphs and colours | no |
 | `:settings ai-assistants` | — | Assistants that read your Ledger, and the server they connect to | no |
+| `:settings price-sources` | — | where prices come from, and their API keys | no |
 | `:settings logs` | — | this run's log, filtered by level | no |
 | `:settings about` | — | version, licence and where files are kept | no |
 | `:settings ledger` | — | Ledger name, owner, financial year and base unit | yes |
@@ -112,6 +113,11 @@ Commands are named by one rule: every Command starts with its group's full plura
 | `:assistants rotate [assistant]` | `r` | rotate an Assistant's token and show the new one once, the selected one by default | no |
 | `:assistants server` | `s` | switch the Assistant server on or off | no |
 | `:assistants port` | — | change the port the Assistant server listens on | no |
+| `:price-sources new` | `n` | add a Price Source | no |
+| `:price-sources edit` | `e` | edit the selected Price Source | no |
+| `:price-sources delete` | `d` | delete the selected Custom Price Source | no |
+| `:price-sources test` | `t` | test the selected Price Source | no |
+| `:price-sources fetch` | `f` | fetch the price of every Unit on the selected Price Source now | yes |
 | `:permissions approve` | `a` | switch the selected Assistant between Ask each time and Don't ask on this Ledger | yes |
 | `:permissions remove [assistant]` | `x` | remove an Assistant's Permission from this Ledger, the selected one by default | yes |
 | `:document-types new [name]` | `n` | add a Document Type | yes |
@@ -137,7 +143,7 @@ Commands are named by one rule: every Command starts with its group's full plura
 | — | `right` | expand the selected Location (on Inventory) | yes |
 | — | `left` | collapse the selected Location (on Inventory) | yes |
 
-**Naming rule:** each This ledger page with a domain behind it is also matched as `:<domain> settings`, a Command alias that runs the same Command and isn't listed as its own row. A page's own Commands start with the plural noun of what they manage (`sync-server`, `backups`, `logs`, `assistants`, `document-types`, `locations`, `areas`) and sit in the Settings group. `sync-server` stays singular because a Ledger syncs with one Sync Server. Every Settings page is its own Command rather than an Argument to `:settings`. With no Ledger open, every This ledger page and action is Unavailable, "No Ledger open".
+**Naming rule:** each This ledger page with a domain behind it is also matched as `:<domain> settings`, a Command alias that runs the same Command and isn't listed as its own row. A page's own Commands start with the plural noun of what they manage (`sync-server`, `backups`, `logs`, `assistants`, `price-sources`, `document-types`, `locations`, `areas`) and sit in the Settings group. `sync-server` stays singular because a Ledger syncs with one Sync Server. Every Settings page is its own Command rather than an Argument to `:settings`. With no Ledger open, every This ledger page and action is Unavailable, "No Ledger open". The `:price-sources` Commands are the Desktop's: the TUI keeps its Price Sources on Units until its redesign, so it lists them not yet built. `:price-sources fetch` is the one Price Sources Command that needs an Open Ledger, since it fetches that Ledger's Units.
 
 `:set <field> [value]`, which the TUI lists today, is dropped: Settings fields are edited on their pages, and the Colour Theme and Colour Appearance have their own Commands below.
 

@@ -301,4 +301,11 @@ pub trait PriceSourcesRouter: Notify {
     /// Builds `dialog`'s Presenter and hosts its View. Returns whether it opened: a Dialog on a
     /// row removed since it was asked for has no Presenter to build.
     fn open_dialog(&mut self, dialog: PriceSourcesDialog) -> bool;
+
+    /// The Edit price source Dialog on source `id` with its Symbol focused: Settings › Price
+    /// Sources' `t` on a Custom source no Unit of the Open Ledger uses, whose test needs a symbol
+    /// typed (#1872). A Client that can't focus a field opens the Edit Dialog as it is.
+    fn open_symbol_test(&mut self, id: PriceSourceId) -> bool {
+        self.open_dialog(PriceSourcesDialog::EditPriceSource(id))
+    }
 }

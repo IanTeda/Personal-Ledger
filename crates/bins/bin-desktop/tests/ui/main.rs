@@ -66,6 +66,8 @@ mod settings_logs_mouse;
 mod settings_mouse;
 mod settings_payees_keyboard;
 mod settings_payees_mouse;
+mod settings_price_sources_keyboard;
+mod settings_price_sources_mouse;
 mod settings_sync_server_keyboard;
 mod settings_sync_server_mouse;
 mod settings_tags_keyboard;

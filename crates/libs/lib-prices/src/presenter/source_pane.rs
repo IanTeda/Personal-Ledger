@@ -2,12 +2,12 @@
 //! selected source's PRICE SOURCE and VALUES, then the table's own ACTIVITY, in the pane types
 //! `lib-units`' Units table shares.
 
-use lib_core::{Timestamp, UnitId};
+use lib_core::{PriceSourceId, Timestamp, UnitId};
 use lib_locale::format::ago;
 use lib_units::UnitRow;
 use lib_units::presenter::{
-    ActivityLine, DetailPane, Fact, PaneGroup, SourceGroup, ValueLine, ValuesGroup, amount,
-    buttons, joined, not_fetched, updates_label, with_activity_of,
+    ActivityLine, DetailPane, Fact, MenuAction, PaneGroup, SourceGroup, ValueLine, ValuesGroup,
+    amount, buttons, joined, not_fetched, updates_label, with_activity_of,
 };
 
 use super::fetch_text::last_fetched;
@@ -26,6 +26,8 @@ pub(super) struct PaneInput<'a> {
     pub now: Timestamp,
     /// The Client's fetching state, for the Last fetch facts; `None` with no fetching.
     pub fetching: Option<&'a PriceFetching>,
+    /// Whether a Ledger is open: with none, VALUES says it shows an open Ledger's Units.
+    pub ledger_open: bool,
 }
 
 fn unit_of(units: &[UnitRow], id: UnitId) -> Option<&UnitRow> {
@@ -43,9 +45,19 @@ pub(super) fn source_pane(
     input: &PaneInput<'_>,
     source: Option<&PriceSource<'_>>,
 ) -> DetailPane<PriceSourcesTableEvent> {
+    pane_of(input, source, PriceSourcesTableEvent::Action)
+}
+
+/// The pane for the selected `source`, each button sending `button`'s event on it: shared by the
+/// table beside Units and Settings › Price Sources.
+pub(super) fn pane_of<E>(
+    input: &PaneInput<'_>,
+    source: Option<&PriceSource<'_>>,
+    button: fn(MenuAction, PriceSourceId) -> E,
+) -> DetailPane<E> {
     let groups = match source {
         Some(source) => vec![
-            PaneGroup::Source(source_group(input, source)),
+            PaneGroup::Source(source_group(input, source, button)),
             PaneGroup::Values(values_group(input, source)),
         ],
         None => Vec::new(),
@@ -55,10 +67,11 @@ pub(super) fn source_pane(
 
 /// A selected Price Source's PRICE SOURCE: what its Edit Dialog shows, read-only. Manual entry has
 /// only its title and note: it is neither edited nor deleted.
-fn source_group(
+fn source_group<E>(
     input: &PaneInput<'_>,
     source: &PriceSource<'_>,
-) -> SourceGroup<PriceSourcesTableEvent> {
+    button: fn(MenuAction, PriceSourceId) -> E,
+) -> SourceGroup<E> {
     let heading = lib_units::msg::units_price_sources_heading();
     let kind = SourceKind::of(source);
     let Some(endpoint) = source.endpoint() else {
@@ -166,7 +179,7 @@ fn source_group(
         note: (!custom).then(msg::prices_price_source_built_in_help),
         attribution: attribution(source, true),
         buttons: buttons(&source_actions(kind, input.fetching.is_some()), |action| {
-            PriceSourcesTableEvent::Action(action, source.id)
+            button(action, source.id)
         }),
     }
 }
@@ -227,7 +240,11 @@ fn values_group(input: &PaneInput<'_>, source: &PriceSource<'_>) -> ValuesGroup 
     });
     ValuesGroup {
         heading: msg::prices_pane_values(),
-        empty: rows.is_empty().then(msg::prices_pane_values_none),
+        empty: if input.ledger_open {
+            rows.is_empty().then(msg::prices_pane_values_none)
+        } else {
+            Some(msg::prices_pane_values_no_ledger())
+        },
         rows,
         note,
     }

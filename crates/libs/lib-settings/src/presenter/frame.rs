@@ -1074,7 +1074,7 @@ mod tests {
     #[test]
     fn stepping_from_the_last_this_device_page_with_no_ledger_is_refused_and_stays() {
         let mut frame = no_ledger();
-        send(&mut frame, [E::Move(Step::Next); 4]);
+        send(&mut frame, [E::Move(Step::Next); 5]);
         assert_eq!(frame.selected(), SettingsPage::About);
 
         let router = send(&mut frame, [E::Move(Step::Next)]);
@@ -1175,7 +1175,7 @@ mod tests {
     #[test]
     fn a_page_with_nothing_to_focus_opens_like_any_other() {
         let mut frame = frame();
-        send(&mut frame, [E::Move(Step::Next); 4]);
+        send(&mut frame, [E::Move(Step::Next); 5]);
         assert_eq!(frame.selected(), SettingsPage::About);
 
         send(&mut frame, [E::EnterPage]);
@@ -1314,8 +1314,8 @@ mod tests {
         let model = frame.view_model();
         assert!(model.index_page);
         assert_eq!(model.breadcrumb, None);
-        assert_eq!(model.index_count, "17 pages");
-        assert_eq!(model.groups[0].scope_line, "5 pages");
+        assert_eq!(model.index_count, "18 pages");
+        assert_eq!(model.groups[0].scope_line, "6 pages");
 
         send(&mut frame, [E::ClickIndexPage(SettingsPage::Display)]);
         let model = frame.view_model();

@@ -50,6 +50,7 @@ pub const LAYERS: &[lib_locale::runtime::Layer] = &[
     lib_institutions::msg::LAYER,
     lib_inventory::msg::LAYER,
     lib_payees::msg::LAYER,
+    lib_prices::msg::LAYER,
     lib_tags::msg::LAYER,
     lib_transactions::msg::LAYER,
     lib_units::msg::LAYER,
@@ -65,10 +66,11 @@ pub fn needs_ledger(effect: &Effect) -> bool {
         PaletteEffect::Shell(command) => command.needs_ledger(),
         PaletteEffect::Client { effect, .. } => match effect {
             ClientCommand::OpenSettingsPage(page) => page.needs_ledger(),
+            // Fetch now is the one Command on This device's Price Sources that needs a Ledger.
             ClientCommand::Module {
                 page: ModulePage::Settings(page),
-                ..
-            } => page.needs_ledger(),
+                command,
+            } => page.needs_ledger() || *command == lib_prices::keymap::FETCH,
             ClientCommand::Module { page, .. } => page.noun().needs_ledger(),
             ClientCommand::Colour { .. } => false,
         },
@@ -169,6 +171,10 @@ pub fn module_pages(config: &KeyBindingConfig) -> Vec<(ModulePage, Vec<PageBindi
             PageBinding::all_of(&lib_assistant::keymap::assistants_page_keymap(config)),
         ),
         (
+            ModulePage::Settings(SettingsPage::PriceSources),
+            PageBinding::all_of(&lib_prices::keymap::price_sources_page_keymap(config)),
+        ),
+        (
             ModulePage::Settings(SettingsPage::Permissions),
             PageBinding::all_of(&lib_assistant::keymap::permissions_page_keymap(config)),
         ),
@@ -257,6 +263,7 @@ fn settings_group(page: SettingsPage) -> CommandGroup {
         | SettingsPage::Logs
         | SettingsPage::About
         | SettingsPage::AiAssistants
+        | SettingsPage::PriceSources
         | SettingsPage::History => CommandGroup::Settings,
     }
 }

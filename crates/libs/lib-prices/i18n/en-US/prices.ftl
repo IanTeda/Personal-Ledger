@@ -25,6 +25,7 @@ prices-pane-source-custom = { $name } · custom
 prices-pane-manual-note = Prices you enter by hand.
 prices-pane-values = Values
 prices-pane-values-none = No units use this source.
+prices-pane-values-no-ledger = No Ledger open: VALUES shows an open Ledger's units.
 prices-pane-symbol = symbol
 prices-pane-symbol-value = { $label } { $symbol }
 prices-pane-quoted-in = quoted in { $code }
@@ -106,6 +107,7 @@ prices-price-source-delete-fallback = { $count ->
     [one] { $count } unit in the open ledger will read Not on this device and keeps its last price: { $codes }.
    *[other] { $count } units in the open ledger will read Not on this device and keep their last prices: { $codes }.
 }
+prices-price-source-delete-no-ledger = Units linked to it in any Ledger will read Not on this device until you add it again.
 prices-price-source-delete-confirm-label = Type { $name } to confirm
 prices-fetch-failure-offline = Offline
 prices-fetch-failure-rate-limited = Rate limited
@@ -189,3 +191,18 @@ prices-toast-test-failed = { $source } test: { $reason } · { $detail }
 prices-toast-already-testing = Already testing { $source }
 # A fetch failure's reason, as a Unit's Last fetch shows it: its name, then its detail.
 prices-fetch-reason = { $name }: { $detail }
+# Settings › Price Sources (#1858), a This device page.
+prices-page-heading-note = this device · { $count ->
+    [one] { $count } price source
+   *[other] { $count } price sources
+}
+prices-column-values = Values
+prices-page-note = Price sources and their API keys belong to this device, so every Ledger you open shares them. VALUES lists an open Ledger's units on each source; a unit picks its source in Edit unit on Units. Built-in sources can be renamed and retimed but not deleted. Manual entry never fetches.
+prices-activity-testing = Testing { $source } on { $symbol }
+prices-activity-fetching = Fetching { $source } into { $file }
+prices-status-fetch-needs-ledger = Fetch now needs an open Ledger: :open or :new first
+prices-command-new = add a Price Source
+prices-command-edit = edit the selected Price Source
+prices-command-delete = delete the selected Custom Price Source
+prices-command-test = test the selected Price Source
+prices-command-fetch = fetch the price of every Unit on the selected Price Source now

@@ -70,10 +70,12 @@ impl DialogView for PriceSourceFormPresenter {
     type Widgets = PriceSourceWidgets;
 
     fn kind(view: &PriceSourceFormViewModel) -> &'static str {
-        match (&view.endpoint, &view.usage) {
+        // An edit with no Ledger open has no usage line, so the title tells Add from Edit.
+        let adding = view.frame.title == lib_prices::msg::prices_price_source_add_title();
+        match (&view.endpoint, adding) {
             (None, _) => "EditBuiltInPriceSource",
-            (Some(_), None) => "AddPriceSource",
-            (Some(_), Some(_)) => "EditPriceSource",
+            (Some(_), true) => "AddPriceSource",
+            (Some(_), false) => "EditPriceSource",
         }
     }
 

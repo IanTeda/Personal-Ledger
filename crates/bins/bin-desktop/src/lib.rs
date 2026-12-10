@@ -35,6 +35,7 @@ mod payees;
 mod period;
 pub mod persistence;
 pub mod price_feed;
+mod price_sources;
 mod reversal;
 mod settings;
 pub mod shell;

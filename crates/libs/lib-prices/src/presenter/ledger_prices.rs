@@ -179,7 +179,7 @@ impl LedgerPrices {
             Landing::Test(result) => {
                 router.notify(PriceSourceTest::landed_toast(
                     &result,
-                    &*self.ports.borrow(),
+                    Some(&*self.ports.borrow()),
                 ));
             }
             Landing::Prices {

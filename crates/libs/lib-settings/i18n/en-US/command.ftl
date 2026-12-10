@@ -3,6 +3,7 @@
 settings-command-general = on start, start view, Toasts, language and data folder
 settings-command-display = date format, row density, glyphs and colours
 settings-command-ai-assistants = Assistants that read your Ledger, and the server they connect to
+settings-command-price-sources = where prices come from, and their API keys
 settings-command-logs = this run's log, filtered by level
 settings-command-about = version, licence and where files are kept
 settings-command-ledger = Ledger name, owner, financial year and base unit

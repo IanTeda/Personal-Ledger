@@ -16,7 +16,8 @@ use gpui::{
     SharedString, Window, div, point, prelude::*, px,
 };
 use lib_prices::presenter::{
-    PriceSourcesTableEvent, PriceSourcesTableViewModel, SourceColumns, SourceKind, SourceLine,
+    PriceSourcesPageEvent, PriceSourcesPageViewModel, PriceSourcesTableEvent,
+    PriceSourcesTableViewModel, SourceColumns, SourceKind, SourceLine,
 };
 use lib_toast::ToastKind;
 use lib_units::presenter::{
@@ -24,6 +25,7 @@ use lib_units::presenter::{
     UnitsPageViewModel, UnitsRow,
 };
 
+use crate::price_sources::PriceSourcesPage as SettingsPriceSourcesPage;
 use crate::shell::view::page_clicks::PresenterPage;
 use crate::units::{PriceSourcesPage, UnitsPage};
 use crate::{settings::SettingsPage, shell::view::page_clicks::PageClicks, theme::color};
@@ -45,6 +47,8 @@ const SOURCE_WIDTH: Pixels = px(130.0);
 const LAST_WIDTH: Pixels = px(130.0);
 const PRICE_SOURCE_NAME_WIDTH: Pixels = px(130.0);
 const PRICE_SOURCE_LAST_UPDATED_WIDTH: Pixels = px(130.0);
+/// Settings › Price Sources' VALUES column (`120px`).
+const PRICE_SOURCE_VALUES_WIDTH: Pixels = px(120.0);
 
 /// The Units table under its title and over its legend, and the row menu where the pointer
 /// opened it; the selection inverted while the table has `focused`.
@@ -127,6 +131,95 @@ pub(super) fn sources(
                 clicks,
                 PriceSourcesTableEvent::Menu,
                 PriceSourcesTableEvent::CloseMenu,
+                cx,
+            )
+        }))
+        .into_any_element()
+}
+
+/// Settings › Price Sources (DESKTOP-211): its kicker and **+** over NAME · SOURCE · VALUES ·
+/// LAST UPDATED, any configuration file whose sources weren't read, the note under the table, and
+/// the row menu where the pointer opened it; the selection inverted while the page has `focused`.
+pub(crate) fn price_sources_page(
+    view: &PriceSourcesPageViewModel,
+    clicks: &PageClicks<SettingsPriceSourcesPage>,
+    menu_at: Point<Pixels>,
+    focused: bool,
+    cx: &App,
+) -> AnyElement {
+    let PriceSourcesPageViewModel {
+        columns,
+        rows,
+        note,
+        sources_refused,
+        menu,
+        ..
+    } = view;
+    let last = rows.len().saturating_sub(1);
+    let table = table_frame("settings-price-sources-page-table", cx)
+        .child(
+            header_row(cx)
+                .child(header_cell(
+                    Some(PRICE_SOURCE_NAME_WIDTH),
+                    Some(&columns.name),
+                ))
+                .child(header_cell(None, Some(&columns.source)))
+                .child(header_cell(
+                    Some(PRICE_SOURCE_VALUES_WIDTH),
+                    Some(&columns.values),
+                ))
+                .child(header_cell(
+                    Some(PRICE_SOURCE_LAST_UPDATED_WIDTH),
+                    Some(&columns.last_updated),
+                )),
+        )
+        .children(rows.iter().enumerate().map(|(index, row)| {
+            let id = row.line.id;
+            source_row(
+                &row.line,
+                Some(&row.values),
+                (index, index == last),
+                RowClicks {
+                    activate: PriceSourcesPageEvent::Activate(id),
+                    select: PriceSourcesPageEvent::Select(id),
+                    open_menu: PriceSourcesPageEvent::OpenMenu(id),
+                },
+                clicks,
+                focused,
+                cx,
+            )
+        }));
+    div()
+        .flex()
+        .flex_col()
+        .child(table_title(
+            lib_locale::format::upper(&lib_units::msg::units_price_sources_heading()),
+            "settings-add-price-source",
+            clicks.send(PriceSourcesPageEvent::New),
+            cx,
+        ))
+        .child(table)
+        .children(
+            sources_refused
+                .iter()
+                .enumerate()
+                .map(|(index, line)| refused_file(line, index, cx)),
+        )
+        .child(
+            div()
+                .debug_selector(|| "price-sources-note".to_string())
+                .max_w(px(640.0))
+                .text_size(px(11.5))
+                .text_color(color::muted(cx))
+                .child(note.clone()),
+        )
+        .children(menu.clone().map(|menu| {
+            row_menu(
+                menu.entries,
+                menu_at,
+                clicks,
+                PriceSourcesPageEvent::Menu,
+                PriceSourcesPageEvent::CloseMenu,
                 cx,
             )
         }))
@@ -477,24 +570,39 @@ fn sources_table(
                     Some(&columns.last_updated),
                 )),
         )
-        .children(
-            sources.iter().enumerate().map(|(index, source)| {
-                source_row(source, index, index == last, clicks, focused, cx)
-            }),
-        )
+        .children(sources.iter().enumerate().map(|(index, source)| {
+            source_row(
+                source,
+                None,
+                (index, index == last),
+                RowClicks {
+                    activate: PriceSourcesTableEvent::Activate(source.id),
+                    select: PriceSourcesTableEvent::Select(source.id),
+                    open_menu: PriceSourcesTableEvent::OpenMenu(source.id),
+                },
+                clicks,
+                focused,
+                cx,
+            )
+        }))
 }
 
 /// One Price Sources row: its name, the address it fetches from (a muted — for Manual entry), the
 /// file that sets it when one above the user's does, and when it last did (a muted ✗ before the
 /// first fetch).
-fn source_row(
+fn source_row<P, E>(
     source: &SourceLine,
-    index: usize,
-    last: bool,
-    clicks: &PageClicks<PriceSourcesPage>,
+    values: Option<&str>,
+    (index, last): (usize, bool),
+    row: RowClicks<E>,
+    clicks: &PageClicks<P>,
     focused: bool,
     cx: &App,
-) -> impl IntoElement {
+) -> impl IntoElement
+where
+    P: PresenterPage<E>,
+    E: Clone + 'static,
+{
     let selection = Selection::of(source.selected, focused);
     let inverted = selection.inverted();
     let muted = if inverted {
@@ -531,11 +639,7 @@ fn source_row(
         SharedString::from(format!("price-source-row-{index}")),
         last,
         selection,
-        RowClicks {
-            activate: PriceSourcesTableEvent::Activate(source.id),
-            select: PriceSourcesTableEvent::Select(source.id),
-            open_menu: PriceSourcesTableEvent::OpenMenu(source.id),
-        },
+        row,
         clicks,
         cx,
     )
@@ -565,6 +669,15 @@ fn source_row(
                     .child(overridden)
             })),
     )
+    // VALUES, on Settings › Price Sources only: the codes of the open Ledger's Units on it.
+    .children(values.map(|values| {
+        div()
+            .debug_selector(move || format!("price-source-values-{index}"))
+            .w(PRICE_SOURCE_VALUES_WIDTH)
+            .flex_none()
+            .text_color(muted)
+            .child(values.to_string())
+    }))
     .child(last_updated.w(PRICE_SOURCE_LAST_UPDATED_WIDTH).flex_none())
 }
 

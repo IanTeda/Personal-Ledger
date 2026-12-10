@@ -426,6 +426,31 @@ impl<'a> Harness<'a> {
         Self::arrange_with(app, sources, arrange)
     }
 
+    /// Installs a price feed handing out `channels` in order, one to each feed built: the Ledger
+    /// the Shell starts on takes the first, if one opens, then the device's Price Source tests the
+    /// next (#1858). A feed asked for once they are all handed out builds none.
+    pub fn install_feeds(
+        app: &mut TestAppContext,
+        channels: Vec<(
+            lib_prices::fake::FakeTransport,
+            std::sync::mpsc::Receiver<lib_prices::PriceResponse>,
+        )>,
+    ) {
+        let channels = RefCell::new(std::collections::VecDeque::from(channels));
+        app.update(|cx| {
+            bin_desktop::price_feed::install(
+                move || {
+                    let (transport, responses) = channels.borrow_mut().pop_front()?;
+                    Some(bin_desktop::price_feed::Feed {
+                        transport: Rc::new(transport),
+                        responses,
+                    })
+                },
+                cx,
+            );
+        });
+    }
+
     /// Writes to the stores as something outside the app would, a sync or a second window: into
     /// memory, where the Shell reads, with no commit and no `LedgerChanged`, so nothing repaints
     /// until the test moves the Shell to read afresh.

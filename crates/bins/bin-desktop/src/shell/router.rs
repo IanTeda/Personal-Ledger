@@ -35,6 +35,7 @@ mod assistant_writes;
 mod caret_blink;
 mod commands;
 mod date_clock;
+mod device_price_tests;
 mod dialogs;
 mod explorer;
 mod focus;
@@ -74,9 +75,9 @@ pub use snapshots::{
     SettingsBackupsSnapshot, SettingsCategoriesSnapshot, SettingsDisplaySnapshot,
     SettingsDocumentTypesSnapshot, SettingsGeneralSnapshot, SettingsInstitutionsSnapshot,
     SettingsInventorySnapshot, SettingsLedgerSnapshot, SettingsLogsSnapshot,
-    SettingsPayeesSnapshot, SettingsPermissionsSnapshot, SettingsPriceSourcesSnapshot,
-    SettingsSnapshot, SettingsTagsSnapshot, SettingsUnitsSnapshot, StatusSnapshot, ToastSnapshot,
-    ToastsSnapshot, TransactionsSnapshot, UnitPricesSnapshot,
+    SettingsPayeesSnapshot, SettingsPermissionsSnapshot, SettingsPriceSourcesPageSnapshot,
+    SettingsPriceSourcesSnapshot, SettingsSnapshot, SettingsTagsSnapshot, SettingsUnitsSnapshot,
+    StatusSnapshot, ToastSnapshot, ToastsSnapshot, TransactionsSnapshot, UnitPricesSnapshot,
 };
 pub use write_failures::WRITE_FAILURE_POLL;
 
@@ -188,6 +189,8 @@ pub fn build(
     if let Some(ledger) = ledger {
         shell.open_ledger(ledger, cx);
     }
+    // After the Ledger, whose feed a UI test hands out first.
+    shell.host_price_sources(cx);
     shell.state.start_sidebar_minimised = shell.display_output(cx).start_sidebar_minimised;
     shell.restore_settings_page(settings_page, cx);
     shell.set_explorer_filters(persisted.explorer_filters);
@@ -254,6 +257,9 @@ pub struct Root {
     /// The device's Price Sources and their API keys, in `personal-ledger.conf`: held here, not
     /// on the Open Ledger, so they outlive it (#1855).
     price_sources: lib_prices::SharedPriceSources,
+    /// The device's Price Source tests, which every Test on Settings › Price Sources runs
+    /// through, `None` with no price feed or before `build` hosts them (#1858).
+    device_tests: Option<device_price_tests::DeviceTests>,
     /// The configuration file Settings writes, which a THIS DEVICE page names on the status line.
     configuration_file: Option<std::path::PathBuf>,
     /// Everything built on the Ledger file, `None` with no Ledger open: the one source of truth
@@ -330,6 +336,7 @@ impl Root {
             debug_toast_kind: 0,
             keybindings: keybindings.clone(),
             price_sources: Rc::new(lib_prices_fetch::ConfPriceSourcesFile::default()),
+            device_tests: None,
             creation,
             folders,
             configuration_file: snapshot.file.clone(),

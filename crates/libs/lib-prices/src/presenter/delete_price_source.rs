@@ -9,7 +9,7 @@ use lib_viper::view::{DialogFrame, Hint, TextFieldView, count};
 
 use super::{PriceSourcesOutcome, linked_codes};
 use crate::interactor::DeletePriceSource;
-use crate::protocols::{SharedPorts, SharedPriceSources};
+use crate::protocols::{SharedPorts, SharedPriceSources, UnitRepository};
 use crate::{Error, msg};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,7 +36,8 @@ pub struct DeletePriceSourceViewModel {
 }
 
 pub struct DeletePriceSourcePresenter {
-    ports: SharedPorts,
+    /// The Open Ledger's Units, `None` with no Ledger open.
+    ports: Option<SharedPorts>,
     sources: SharedPriceSources,
     /// The file that sets the source, an Override, which refuses the delete.
     overridden_by: Option<String>,
@@ -51,17 +52,21 @@ pub struct DeletePriceSourcePresenter {
 
 impl DeletePriceSourcePresenter {
     /// The Dialog for source `id`, or `None` when it is gone. Only a Custom source can be deleted,
-    /// but that is the Interactor's to refuse.
-    /// `keys` are the Dialog keymap's chords, which its hints show.
+    /// but that is the Interactor's to refuse. `ports` are the Open Ledger's, `None` with none
+    /// open: then it names no Units, and says the Units linked to it in any Ledger read Not on this
+    /// device. `keys` are the Dialog keymap's chords, which its hints show.
     pub fn new(
-        ports: SharedPorts,
+        ports: Option<SharedPorts>,
         sources: SharedPriceSources,
         id: PriceSourceId,
         keys: DialogKeys,
     ) -> Option<Self> {
         let catalogue = sources.catalogue();
         let name = catalogue.source(id)?.name.to_string();
-        let codes = linked_codes(&*ports.borrow(), &catalogue, id);
+        let codes = ports
+            .as_ref()
+            .map(|ports| linked_codes(&*ports.borrow(), &catalogue, id))
+            .unwrap_or_default();
         let overridden_by = catalogue
             .overridden_by(id)
             .map(|path| path.display().to_string());
@@ -108,7 +113,11 @@ impl Presenter for DeletePriceSourcePresenter {
                 hints: vec![super::cancel_hint()],
             },
             hints: super::status_legend(&self.keys, &[super::cancel_hint()]),
-            warning: msg::prices_price_source_delete_warning(units),
+            warning: if self.ports.is_some() {
+                msg::prices_price_source_delete_warning(units)
+            } else {
+                msg::prices_price_source_delete_no_ledger()
+            },
             fallback: (!self.codes.is_empty())
                 .then(|| msg::prices_price_source_delete_fallback(units, &self.codes.join(", "))),
             confirm: self.confirm_view(),
@@ -158,7 +167,10 @@ impl DeletePriceSourcePresenter {
             return;
         }
         // Its key goes with its section; no Ledger is touched.
-        let deleted = DeletePriceSource(self.id).run(&*self.sources, self.ports.borrow().units());
+        let deleted = match &self.ports {
+            Some(ports) => DeletePriceSource(self.id).run(&*self.sources, ports.borrow().units()),
+            None => DeletePriceSource(self.id).run(&*self.sources, &NoUnits),
+        };
         self.refusal = match deleted {
             Ok(deleted) => {
                 router.close(Some(PriceSourcesOutcome::SourceDeleted {
@@ -182,6 +194,19 @@ impl DeletePriceSourcePresenter {
             }
         };
     }
+}
+
+/// The Units with no Ledger open: none, so a delete strands none here.
+struct NoUnits;
+
+impl UnitRepository for NoUnits {
+    fn units(&self) -> Vec<crate::UnitRow> {
+        Vec::new()
+    }
+
+    fn upsert_unit(&mut self, _unit: crate::UnitRow) {}
+
+    fn delete_unit(&mut self, _id: lib_core::UnitId) {}
 }
 
 #[cfg(test)]
@@ -213,6 +238,44 @@ mod tests {
     }
 
     #[test]
+    fn with_no_ledger_open_it_names_no_units_and_deletes_stranding_none_here() {
+        let (_ports, _shared, sources) = sourced();
+        let source = AddPriceSource {
+            name: "Broker".into(),
+            endpoint: crate::built_in(COINGECKO).unwrap().endpoint.clone(),
+            updates: Updates::Daily,
+        }
+        .run(&*sources)
+        .unwrap();
+        let mut dialog = DeletePriceSourcePresenter::new(
+            None,
+            sources.clone(),
+            source.id,
+            DialogKeys::default(),
+        )
+        .unwrap();
+
+        let view = dialog.view_model();
+        assert_eq!(
+            view.warning,
+            "Units linked to it in any Ledger will read Not on this device until you add it again."
+        );
+        assert_eq!(view.fallback, None, "no reference box");
+
+        let calls = send(&mut dialog, typed("Broker"));
+        assert_eq!(
+            calls,
+            [RouterCall::CloseDialog(Some(
+                PriceSourcesOutcome::SourceDeleted {
+                    name: "Broker".into(),
+                    stranded: 0,
+                }
+            ))]
+        );
+        assert!(sources.catalogue().source(source.id).is_none());
+    }
+
+    #[test]
     fn deleting_a_custom_source_leaves_its_units_links_and_closes_with_the_count() {
         let (ports, shared, sources) = sourced();
         let source = AddPriceSource {
@@ -225,7 +288,7 @@ mod tests {
         ports.borrow_mut().units.units[1].link.source = source.name.clone();
         sources.put_key(source.id, "k3y");
         let mut dialog = DeletePriceSourcePresenter::new(
-            shared,
+            Some(shared),
             sources.clone(),
             source.id,
             DialogKeys::default(),
@@ -269,7 +332,7 @@ mod tests {
     fn a_built_in_or_a_gone_source_is_refused_as_text() {
         let (_ports, shared, sources) = sourced();
         let mut built_in = DeletePriceSourcePresenter::new(
-            shared.clone(),
+            Some(shared.clone()),
             sources.clone(),
             COINGECKO,
             DialogKeys::default(),
@@ -289,7 +352,7 @@ mod tests {
         .run(&*sources)
         .unwrap();
         let mut gone = DeletePriceSourcePresenter::new(
-            shared,
+            Some(shared),
             sources.clone(),
             source.id,
             DialogKeys::default(),
@@ -307,7 +370,7 @@ mod tests {
     fn its_text_field_is_the_typed_back_name_as_typed() {
         let (_, shared, sources) = sourced();
         let mut dialog = DeletePriceSourcePresenter::new(
-            shared,
+            Some(shared),
             sources.clone(),
             COINGECKO,
             DialogKeys::default(),
@@ -333,7 +396,7 @@ mod tests {
     fn deleting_takes_no_field_keys() {
         let (_, shared, sources) = sourced();
         let view = DeletePriceSourcePresenter::new(
-            shared,
+            Some(shared),
             sources.clone(),
             COINGECKO,
             DialogKeys::default(),
@@ -355,7 +418,7 @@ mod tests {
         .run(&*sources)
         .unwrap();
         let mut dialog = DeletePriceSourcePresenter::new(
-            shared,
+            Some(shared),
             sources.clone(),
             source.id,
             DialogKeys::default(),
@@ -397,7 +460,7 @@ mod tests {
         .run(&*sources)
         .unwrap();
         let mut dialog = DeletePriceSourcePresenter::new(
-            shared,
+            Some(shared),
             sources.clone(),
             source.id,
             DialogKeys::default(),

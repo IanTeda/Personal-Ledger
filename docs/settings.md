@@ -358,7 +358,7 @@ port = 7421
 
 ### Price Source Sections
 
-Each of this device's Price Sources is a section of its own, written whole by the Units page of bin-tui and bin-desktop when you add one, edit it or save its API key ([Units](units.md)). They are the device's, never the ledger's, and never travel with it: a unit names its source, and reads *Not on this device* on a device without it. Don't edit them while an app is running, since it rewrites them from what it holds.
+Each of this device's Price Sources is a section of its own, written whole when you add one, edit it or save its API key: by Settings › Price sources in the Desktop app (see Price sources page below), and by the Units page in the TUI and, until it moves, in the Desktop app ([Units](units.md)). They are the device's, never the ledger's, and never travel with it: a unit names its source, and reads *Not on this device* on a device without it. Don't edit them while an app is running, since it rewrites them from what it holds.
 
 A built-in source, CoinGecko, Yahoo Finance or Frankfurter, has a section only once you rename it, change its Updates or save its key, headed by its fixed key, such as `[Price-Source-coingecko]`, over `name`, `updates` (`every_15_minutes`, `hourly`, `daily` or `manual_only`) and an optional `api_key`. A custom source's section is headed by a slug of its name, such as `[Price-Source-my-feed]`, and adds its endpoint: `address`, `request`, `price_path`, `key_placement` (`param` or `header`) and `key_name` when it takes a key, `headers` (each `Name: value`, separated by `\n`), and a history request's five `history_` keys when it has one. A custom source is known by its name, ignoring case and spaces at either end, so the same name on two devices is the same source.
 
@@ -384,7 +384,7 @@ price_path = "/price"
 
 Settings in the Desktop app is paged, and the Settings index, the list of its pages, is where it rests at every window size. Opening Settings shows the index, and choosing an entry opens that page; nothing scrolls from one section into the next. In a narrow (Medium) window the index and each page take the View in turn. In a wider (Large or X-Large) window the index is also docked down the left: while the index shows, nothing is selected in the docked list and the row under the index's cursor is tinted, and while a page shows, its entry is selected there. The index lists its pages in two groups:
 
-- **This device:** General, Display, Logs and About. These belong to the computer you are on and never sync.
+- **This device:** General, Display, AI assistants, Price sources, Logs and About. These belong to the computer you are on and never sync.
 - **This ledger:** Ledger, Units, Institutions, Accounts, Categories, Tags, Payees, Documents, Inventory, Sync server and Backups. These are stored in the open Ledger, or act on its file.
 
 `j`, `k`, `[` and `]` run from the end of This device straight into This ledger, and the page picker lists the pages under the same two headings. The Desktop's History is the header's Undo list, not a Settings page (see History below).
@@ -477,6 +477,19 @@ The radios above the list choose how much to show: `error`, `warn`, `info` or `d
 - Press `c`, or click **Clear logs**, to empty the list. A dialog asks first; `Enter` clears and `Esc` keeps them. New entries keep arriving afterwards, and the console and log file keep their own copies.
 
 With nothing captured yet the list says "No log entries yet." When entries exist but the level hides them all, it says how many are hidden and suggests a more detailed level.
+
+### Price sources page
+
+Settings › Price sources (`:settings price-sources`, under This device) lists where prices come from: the built-in sources, any Custom source you added, and Manual entry. It is in the Desktop app only; the TUI keeps its Price Sources on the Units page for now. The sources and their API keys belong to this device, in `personal-ledger.conf` (see Price Source Sections above), so the page works with no Ledger open, and every Ledger you open shares them. The heading says how many there are, such as *this device · 4 price sources*, and the status line names the configuration file.
+
+The table lists NAME, SOURCE, VALUES and LAST UPDATED, sorted by name. With a Ledger open, VALUES lists the codes of its active units on each source (`—` when none) and LAST UPDATED is the newest last fetch among them; with no Ledger open both are blank. A unit picks its source in Edit unit on the Units page. Opening or closing a Ledger keeps the page and its selection; only VALUES, LAST UPDATED, the pane and Fetch now change.
+
+- `n` adds a source, `e` edits the selected one and `d` deletes it, once you type its name back. Only a Custom source can be deleted; deleting one with no Ledger open warns that units linked to it in any Ledger will read *Not on this device* until you add it again.
+- `t` tests the selected source in the background, its outcome a Toast: on the symbol of the first active unit that uses it when a Ledger is open, otherwise on a popular symbol for a built-in source. On a Custom source no unit uses, `t` opens its Edit dialog with the Symbol box ready for a symbol to test. A test writes nothing, and one still running when a Ledger opens or closes still lands.
+- `f` fetches now: the price of every active unit of the open Ledger on the selected source. It needs a Ledger open, and on a source no unit uses it sends nothing and says so.
+- Manual entry never fetches, so `e`, `d`, `t` and `f` do nothing on it.
+- Double-click a row to edit it, or right-click it for a menu of what it offers. The `:price-sources new`, `edit`, `delete`, `test` and `fetch` Commands run the same actions from anywhere, opening the page first; `:price-sources fetch` is unavailable with no Ledger open.
+- In the widest (X-Large) window a detail pane docks beside the table: PRICE SOURCE (the selected source and its buttons), VALUES (its units, or *No Ledger open: VALUES shows an open Ledger's units.*) and ACTIVITY, what you did on the page this session, newest first, kept as Ledgers open and close. A fetch's line names the Ledger file it fetched into. Below X-Large these outcomes are Toasts instead.
 
 ## The Settings screen in the TUI
 

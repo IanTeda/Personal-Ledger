@@ -52,7 +52,7 @@ fn j_and_k_move_the_index_cursor_without_opening_a_page(app: &mut TestAppContext
     ui.press("j");
     assert_eq!(ui.settings_frame().page, "Display");
     assert!(!ui.is_drawn("settings-page"));
-    ui.press("j j j j");
+    ui.press("j j j j j");
     assert_eq!(
         ui.settings_frame().page,
         "Ledger",
@@ -64,7 +64,7 @@ fn j_and_k_move_the_index_cursor_without_opening_a_page(app: &mut TestAppContext
 
 #[gpui::test]
 fn l_steps_into_a_page_and_h_or_escape_steps_back_out(app: &mut TestAppContext) {
-    let mut ui = in_page(app, 8, "Accounts");
+    let mut ui = in_page(app, 9, "Accounts");
 
     ui.press("h");
     assert!(!ui.settings_frame().page_focused);
@@ -78,7 +78,7 @@ fn l_steps_into_a_page_and_h_or_escape_steps_back_out(app: &mut TestAppContext) 
 fn the_page_on_show_survives_leaving_and_returning(app: &mut TestAppContext) {
     let mut ui = on_settings(app);
 
-    ui.press("j j j j j j j j");
+    ui.press("j j j j j j j j j");
     assert_eq!(ui.settings_frame().page, "Accounts");
     ui.press("g d");
     assert_eq!(ui.noun(), Noun::Dashboard);
@@ -89,10 +89,11 @@ fn the_page_on_show_survives_leaving_and_returning(app: &mut TestAppContext) {
 }
 
 /// Every page in index order: THIS DEVICE, then THIS LEDGER.
-const PAGES: [&str; 17] = [
+const PAGES: [&str; 18] = [
     "General",
     "Display",
     "AiAssistants",
+    "PriceSources",
     "Logs",
     "About",
     "Ledger",
@@ -246,7 +247,7 @@ fn at_medium_p_opens_the_picker_and_j_k_enter_jump_to_the_chosen_page(app: &mut 
         Some("Display")
     );
 
-    ui.press("j j j j");
+    ui.press("j j j j j");
     assert_eq!(ui.settings_frame().picker_chosen.as_deref(), Some("Ledger"));
     ui.press("k");
     assert_eq!(ui.settings_frame().picker_chosen.as_deref(), Some("About"));
@@ -605,7 +606,7 @@ fn at_medium_the_picker_lists_this_device_then_this_ledger(app: &mut TestAppCont
     assert!(tops.windows(2).all(|pair| pair[0] < pair[1]), "index order");
     // The THIS LEDGER heading opens a gap wider than a row between About and Ledger.
     let row = tops[1] - tops[0];
-    assert!(tops[5] - tops[4] > row);
+    assert!(tops[6] - tops[5] > row);
 }
 
 #[gpui::test]
@@ -613,7 +614,7 @@ fn with_no_ledger_open_a_bracket_onto_a_this_ledger_page_is_refused(app: &mut Te
     let mut ui = Harness::without_ledger(app);
     ui.resize_to(WindowSize::Medium);
     ui.press("g s enter");
-    ui.press("] ] ] ]");
+    ui.press("] ] ] ] ]");
     assert_eq!(ui.settings_frame().page, "About");
 
     ui.press("]");
@@ -647,7 +648,7 @@ fn with_no_ledger_open_enter_in_the_picker_on_a_this_ledger_page_is_refused(
     let mut ui = Harness::without_ledger(app);
     ui.resize_to(WindowSize::Medium);
     ui.press("g s enter p");
-    ui.press("j j j j j");
+    ui.press("j j j j j j");
     assert_eq!(ui.settings_frame().picker_chosen.as_deref(), Some("Ledger"));
 
     ui.press("enter");
@@ -728,7 +729,7 @@ fn at_x_large_the_index_docks_a_detail_pane_that_follows_j_and_k(app: &mut TestA
     ui.press("j");
     assert_eq!(ui.settings_frame().pane.as_deref(), Some("Display"));
     assert!(ui.is_drawn("settings-index-pane-Display"));
-    ui.press("j j j j");
+    ui.press("j j j j j");
     assert_eq!(ui.settings_frame().pane.as_deref(), Some("Ledger"));
     assert!(ui.settings_frame().pane_open_enabled);
     ui.press("k");
@@ -750,7 +751,7 @@ fn at_x_large_enter_opens_the_page_the_pane_shows_and_no_pane_docks_beside_a_pag
 ) {
     let mut ui = Harness::new(app);
     ui.resize_to(WindowSize::XLarge);
-    ui.press("g s j j j j j j");
+    ui.press("g s j j j j j j j");
     assert_eq!(ui.settings_frame().pane.as_deref(), Some("Units"));
 
     ui.press("enter");

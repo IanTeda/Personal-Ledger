@@ -19,6 +19,7 @@ mod error;
 pub mod fake;
 pub mod fetching;
 pub mod interactor;
+pub mod keymap;
 pub mod msg;
 pub mod presenter;
 pub mod protocols;

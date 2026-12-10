@@ -106,7 +106,8 @@ impl PriceSourcesRouter for PageRouter<'_, '_, PriceSourcesTablePresenter> {
                 self.open(testing(form, setup));
             }
             PriceSourcesDialog::DeletePriceSource(id) => {
-                let Some(delete) = DeletePriceSourcePresenter::new(ports, sources, id, keys) else {
+                let Some(delete) = DeletePriceSourcePresenter::new(Some(ports), sources, id, keys)
+                else {
                     return false;
                 };
                 self.open(delete);

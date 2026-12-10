@@ -238,6 +238,7 @@ impl ShellRouter for RootRouter<'_, '_> {
             .update(self.cx, |view, cx| view.close_ledger(cx));
         self.settings.update(self.cx, |view, cx| {
             view.assistants_ledger(lib_assistant::presenter::LedgerState::Closed, None, cx);
+            view.price_sources_ledger(None, cx);
         });
         self.set_last_ledger(None);
     }
@@ -467,8 +468,13 @@ impl RootRouter<'_, '_> {
             .as_ref()
             .and_then(OpenLedger::path)
             .map(Path::to_path_buf);
+        let price_sources = self
+            .open
+            .as_ref()
+            .map(super::device_price_tests::page_ledger);
         self.settings.update(self.cx, |view, cx| {
             view.assistants_ledger(lib_assistant::presenter::LedgerState::Open, path, cx);
+            view.price_sources_ledger(price_sources, cx);
         });
     }
 

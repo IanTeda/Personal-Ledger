@@ -6,10 +6,12 @@
 //! [`UnitPricing`](lib_units::UnitPricing) port.
 
 mod delete_price_source;
+mod device_price_tests;
 mod fetch_text;
 mod ledger_prices;
 mod price_source_form;
 mod price_source_test;
+mod price_sources_page;
 mod price_sources_table;
 mod pricing;
 mod source_pane;
@@ -27,6 +29,7 @@ use lib_viper::view::{Choice, DialogHint, Hint, count};
 pub use delete_price_source::{
     DeletePriceSourceEvent, DeletePriceSourcePresenter, DeletePriceSourceViewModel,
 };
+pub use device_price_tests::DevicePriceTests;
 #[cfg(test)]
 pub(crate) use ledger_prices::write_landing;
 pub use ledger_prices::{LedgerPrices, PRICE_CHECK, Received};
@@ -36,6 +39,10 @@ pub use price_source_form::{
 };
 pub use price_source_test::{
     HistoryResponseView, ResponseView, TestHistoryView, TestResultView, TestState,
+};
+pub use price_sources_page::{
+    PageColumns, PageLedger, PriceSourceRow, PriceSourcesPageEvent, PriceSourcesPagePresenter,
+    PriceSourcesPageViewModel,
 };
 pub use price_sources_table::{
     PriceSourcesTableEvent, PriceSourcesTablePresenter, PriceSourcesTableViewModel, SourceColumns,

@@ -17,8 +17,10 @@ use crate::fetching::{
     TestResult,
 };
 use crate::interactor::TestPriceSource;
+use crate::protocols::SourceCatalogue;
 use crate::protocols::UnitsPorts;
-use crate::{Error, UnitRow, msg};
+use crate::{Error, PriceSource, UnitRow, msg};
+use lib_core::UnitId;
 use lib_units::presenter::amount;
 
 /// How the last test went.
@@ -224,8 +226,30 @@ impl PriceSourceTest {
     ) -> Option<Notice> {
         let catalogue = fetching.borrow().catalogue();
         let source = catalogue.linked(&unit.link)?;
-        let endpoint = source.endpoint()?;
         let quote = ports.units().unit(unit.link.quote)?;
+        Self::symbol_in_background(
+            fetching,
+            clock,
+            &catalogue,
+            &source,
+            &unit.link.symbol,
+            (Some(quote.id), &quote.code),
+        )
+    }
+
+    /// Tests `source` on `symbol` quoted in `quote` (its Unit, `None` with no Ledger open, and its
+    /// code) in the background, as [`Self::in_background`] does: `t` on a source no Unit of the
+    /// Open Ledger uses, on a built-in's popular symbol. Manual entry, which never fetches, is
+    /// left alone.
+    pub(crate) fn symbol_in_background(
+        fetching: &SharedFetching,
+        clock: &Clock,
+        catalogue: &SourceCatalogue,
+        source: &PriceSource<'_>,
+        symbol: &str,
+        (quote, quote_code): (Option<UnitId>, &str),
+    ) -> Option<Notice> {
+        let endpoint = source.endpoint()?;
         if fetching.borrow().source_testing(source.id) {
             return Some(Notice::Toast(
                 ToastKind::Info,
@@ -236,9 +260,9 @@ impl PriceSourceTest {
             source: Some(source.id),
             source_name: source.name.to_string(),
             endpoint: endpoint.clone(),
-            symbol: unit.link.symbol.clone(),
-            quote: Some(quote.id),
-            quote_code: quote.code.clone(),
+            symbol: symbol.to_string(),
+            quote,
+            quote_code: quote_code.to_string(),
             key: catalogue.key(source.id),
             toast: true,
             unsaved: false,
@@ -249,8 +273,8 @@ impl PriceSourceTest {
                 FetchFailure::KeyMissing,
                 source.name,
                 Asked {
-                    symbol: &unit.link.symbol,
-                    quote: &quote.code,
+                    symbol,
+                    quote: quote_code,
                 },
             )
         })
@@ -258,8 +282,10 @@ impl PriceSourceTest {
 
     /// The one Toast a test sent by [`Self::in_background`] answers with as it lands: Info on a
     /// price, Warning naming the reason.
-    pub(crate) fn landed_toast(result: &TestResult, ports: &dyn UnitsPorts) -> Notice {
-        let quote = quote_unit(ports, result);
+    /// `ports` are the Open Ledger's, `None` for a test landing on the device's tests, which
+    /// reads no Units: then the price takes the places of the quote's code.
+    pub(crate) fn landed_toast(result: &TestResult, ports: Option<&dyn UnitsPorts>) -> Notice {
+        let quote = ports.and_then(|ports| quote_unit(ports, result));
         let source = &result.asked.source_name;
         match &result.outcome {
             TestOutcome::Priced(price) => Notice::Toast(
