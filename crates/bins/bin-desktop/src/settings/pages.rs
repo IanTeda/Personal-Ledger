@@ -213,10 +213,7 @@ impl SettingsPages {
         snapshot: &DeviceSnapshot,
         config: &KeyBindingConfig,
         clock: lib_core::Clock,
-        (sources, tests): (
-            lib_prices::SharedPriceSources,
-            Option<lib_prices::SharedFetching>,
-        ),
+        price_sources: crate::price_sources::DevicePriceSources,
         window_size: WindowSize,
         cx: &mut Context<'_, SettingsView>,
     ) -> Self {
@@ -226,7 +223,7 @@ impl SettingsPages {
         ));
         let ai_assistants = ai_assistants_page(&clock, config, dialog_keys.clone(), cx);
         let price_sources =
-            price_sources_page_over(sources, tests, &clock, config, dialog_keys.clone(), cx);
+            price_sources_page_over(price_sources, &clock, config, dialog_keys.clone(), cx);
         let pages = Self {
             general: cx.new(|cx| general_page(device.clone(), snapshot.clone(), config, cx)),
             display: cx.new(|cx| display_page(device, snapshot.clone(), config, cx)),
@@ -338,8 +335,7 @@ impl SettingsPages {
 /// Settings › Price Sources over the device's `sources`, a Dialog's Test running through `tests`
 /// (`None` with no price feed), its keys from `config`, and no Ledger open yet.
 pub(super) fn price_sources_page_over(
-    sources: lib_prices::SharedPriceSources,
-    tests: Option<lib_prices::SharedFetching>,
+    crate::price_sources::DevicePriceSources { sources, tests }: crate::price_sources::DevicePriceSources,
     clock: &lib_core::Clock,
     config: &KeyBindingConfig,
     dialog_keys: LiveDialogKeys,

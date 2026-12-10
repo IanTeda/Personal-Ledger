@@ -320,7 +320,10 @@ impl Root {
                 &snapshot,
                 keybindings,
                 clock.clone(),
-                (price_sources.clone(), tests),
+                crate::price_sources::DevicePriceSources {
+                    sources: price_sources.clone(),
+                    tests,
+                },
                 cx,
             )
         });

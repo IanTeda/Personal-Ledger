@@ -24,6 +24,14 @@ use crate::dialog_keys::LiveDialogKeys;
 use crate::settings::snapshot::PageSnapshot;
 use crate::shell::view::module_page::ModulePage;
 
+/// The device's Price Sources and the tests their Dialogs' Test runs through (`None` with no price
+/// feed), built once by `Root` and handed to Settings.
+#[derive(Clone)]
+pub struct DevicePriceSources {
+    pub sources: SharedPriceSources,
+    pub tests: Option<lib_prices::SharedFetching>,
+}
+
 /// Settings › Price Sources: the page Presenter in the generic page Entity.
 pub type PriceSourcesPage = ModulePage<PriceSourcesPagePresenter>;
 

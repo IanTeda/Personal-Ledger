@@ -83,10 +83,7 @@ impl SettingsView {
         snapshot: &DeviceSnapshot,
         config: &KeyBindingConfig,
         clock: lib_core::Clock,
-        price_sources: (
-            lib_prices::SharedPriceSources,
-            Option<lib_prices::SharedFetching>,
-        ),
+        price_sources: crate::price_sources::DevicePriceSources,
         cx: &mut Context<'_, Self>,
     ) -> Self {
         // Not yet drawn: the Window Size the View starts at, until `Root` tells it the window's.
@@ -300,17 +297,18 @@ impl SettingsView {
 
     /// The page Entity hosting Presenter `P`, for what `Root` drives on a page: a module Router's
     /// entry point and the Settings snapshots. Found through `P::PAGE`, so a new page needs no
-    /// accessor of its own (ADR-0037's 2026-10-30 amendment). A This Ledger page is built only with
-    /// a Ledger open, so only a caller on the Open Ledger asks for one.
+    /// accessor of its own (ADR-0037's 2026-10-30 amendment). A This device page always stands; a
+    /// This Ledger page is built only with a Ledger open, so only a caller on the Open Ledger asks
+    /// for one.
     #[expect(
         clippy::expect_used,
-        reason = "SettingsPages::get and P::PAGE can't disagree, page_returns_the_page_for_every_settings_page checks each page, and only a caller on the Open Ledger asks for a This Ledger page"
+        reason = "SettingsPages::get and P::PAGE can't disagree, page_returns_the_page_for_every_settings_page checks each page, a This device page always stands, and only a caller on the Open Ledger asks for a This Ledger page"
     )]
     pub fn page<P: SettingsPageView>(&self, cx: &App) -> Entity<ModulePage<P>> {
         let view = self
             .pages
             .get(P::PAGE)
-            .expect("a This Ledger page is asked for only with a Ledger open")
+            .expect("a This device page always stands, and a This Ledger page is built with a Ledger open")
             .view();
         // A composite page (Units' two tables) hosts its `P` inside it.
         std::iter::once(view)
@@ -929,10 +927,10 @@ mod tests {
                 &DeviceSnapshot::default(),
                 &KeyBindingConfig::default(),
                 clock.clone(),
-                (
-                    Rc::new(lib_prices_fetch::ConfPriceSourcesFile::default()),
-                    None,
-                ),
+                crate::price_sources::DevicePriceSources {
+                    sources: Rc::new(lib_prices_fetch::ConfPriceSourcesFile::default()),
+                    tests: None,
+                },
                 cx,
             )
         });
