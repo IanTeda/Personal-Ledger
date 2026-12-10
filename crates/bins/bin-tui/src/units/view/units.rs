@@ -368,7 +368,7 @@ impl View for UnitsView {
         render_left_column(frame, columns[0], &view, &sources, self.focus, c);
         render_price_history(frame, columns[1], &view, &sources, self.focus, c);
         if view.pane.is_some() {
-            self.render_pane(frame, columns[2], c);
+            self.draw_pane(frame, columns[2], &view, &sources, c);
         }
     }
 
@@ -467,10 +467,23 @@ impl UnitsView {
     /// The focused table's detail pane for its selection in `area`, if the page is docked.
     /// Settings › Units draws it beside its own tables, as this View does beside its own.
     pub fn render_pane(&self, frame: &mut Frame<'_>, area: Rect, c: &Colours) {
+        let view = self.presenter.view_model();
+        let sources = self.sources.view_model();
+        self.draw_pane(frame, area, &view, &sources, c);
+    }
+
+    /// [`Self::render_pane`] over view models the caller already built for this frame.
+    fn draw_pane(
+        &self,
+        frame: &mut Frame<'_>,
+        area: Rect,
+        view: &UnitsPageViewModel,
+        sources: &PriceSourcesTableViewModel,
+        c: &Colours,
+    ) {
         let keymap = self.presenter.keymap();
         match self.focus {
             Table::Units => {
-                let view = self.presenter.view_model();
                 let selected = view
                     .units
                     .iter()
@@ -481,13 +494,13 @@ impl UnitsView {
                     let keys = PaneKeys {
                         keymap,
                         command: &command,
-                        sources: &self.sources.view_model().heading,
+                        sources: &sources.heading,
                     };
                     pane::render(frame, area, detail, &keys, c);
                 }
             }
             Table::PriceSources => {
-                let view = self.sources.view_model();
+                let view = sources;
                 let selected = view
                     .sources
                     .iter()

@@ -21,7 +21,7 @@ use super::PriceSourcesOutcome;
 use super::fetch_text::{failure_name, round_failed_toast};
 use super::land;
 use super::price_source_test::PriceSourceTest;
-use super::source_pane::{PaneInput, source_pane};
+use super::source_pane::{PaneInput, pane_of};
 use crate::fetching::{FetchFailure, PriceFetching, SharedFetching};
 use crate::interactor::FetchSource;
 use crate::protocols::{
@@ -461,7 +461,7 @@ impl PriceSourcesTablePresenter {
                 Vec::new()
             },
             pane: self.docked.then(|| {
-                source_pane(
+                pane_of(
                     &PaneInput {
                         catalogue: &catalogue,
                         units: &units,
@@ -471,6 +471,7 @@ impl PriceSourcesTablePresenter {
                         ledger_open: true,
                     },
                     selected,
+                    PriceSourcesTableEvent::Action,
                 )
             }),
             open_dialog: self.open_dialog,

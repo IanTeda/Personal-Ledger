@@ -307,6 +307,14 @@ pub struct ActivityLine {
     pub text: String,
 }
 
+impl ActivityLine {
+    /// Puts `text` at the top of `activity`, newest first, at `clock`'s local time.
+    pub fn log(activity: &mut Vec<Self>, clock: &Clock, text: String) {
+        let time = format_time_minutes(clock.local_time(clock.now()).time());
+        activity.insert(0, Self { time, text });
+    }
+}
+
 /// An outcome landed on a table: into its ACTIVITY, newest first, while its detail pane is docked
 /// and so already in view beside the row, else as a Toast (DESKTOP-125).
 pub(super) fn land<N: lib_toast::Notify + ?Sized>(
@@ -317,14 +325,7 @@ pub(super) fn land<N: lib_toast::Notify + ?Sized>(
     notify: &mut N,
 ) {
     if docked {
-        let time = format_time_minutes(clock.local_time(clock.now()).time());
-        activity.insert(
-            0,
-            ActivityLine {
-                time,
-                text: outcome.activity(),
-            },
-        );
+        ActivityLine::log(activity, clock, outcome.activity());
     } else if let Some(text) = outcome.toast() {
         notify.notify(Notice::Toast(ToastKind::Success, text));
     }
@@ -616,9 +617,13 @@ impl UnitsPagePresenter {
         let unit_lines = by_code
             .iter()
             .map(|unit| {
+                // Each read once per row: the source is a search and the fetch facts are built.
+                let source = source_of(unit);
+                let fetch = pricing.unit_fetch(unit);
                 let base_flag = (unit.id == base).then(msg::units_flag_base);
                 let inactive_tag = (!unit.is_active).then(msg::units_inactive);
-                let fetch_failed_tag = unit_failed(unit).then(msg::units_flag_fetch_failed);
+                let fetch_failed_tag =
+                    (source.is_some() && fetch.failed()).then(msg::units_flag_fetch_failed);
                 let flags = [
                     base_flag.clone(),
                     inactive_tag.clone(),
@@ -631,19 +636,20 @@ impl UnitsPagePresenter {
                     code: unit.code.clone(),
                     name: unit.name.clone(),
                     kind: unit.kind.label(),
-                    price_source: source_of(unit).map_or_else(
+                    price_source: source.map_or_else(
                         || msg::units_source_not_on_device(&unit.link.source),
                         |source| source.name.clone(),
                     ),
-                    not_on_device: not_on_device(unit),
+                    not_on_device: source.is_none(),
                     last_price: last
                         .map_or_else(msg::units_none, |price| amount(&price.close, quote)),
-                    last_age: if pricing.unit_fetch(unit).asked {
+                    last_age: if fetch.asked {
                         Some(msg::units_fetching())
                     } else {
                         last.map(|price| ago(now.since(price.written_at)))
                     },
-                    out_of_date: out_of_date(unit),
+                    out_of_date: !unit.link.is_manual()
+                        && unit.is_out_of_date(source.map(|source| source.updates), now),
                     is_base: unit.id == base,
                     kind_meta: joined(
                         std::iter::once(unit.kind.label())

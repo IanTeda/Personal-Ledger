@@ -116,11 +116,7 @@ impl ConfigWriter {
         let replaced: Vec<String> = lines[span.header..span.end]
             .iter()
             .map(|line| match line_key(line) {
-                Some("token_sha256") => {
-                    let indent = &line[..line.len() - line.trim_start().len()];
-                    let ending = if line.ends_with('\n') { "\n" } else { "" };
-                    format!("{indent}token_sha256 = {token_sha256}{ending}")
-                }
+                Some("token_sha256") => rewritten(line, &format!("token_sha256 = {token_sha256}")),
                 _ => (*line).to_owned(),
             })
             .collect();
@@ -140,16 +136,7 @@ impl ConfigWriter {
         let path = self.target_file()?;
         let text = read_target(path)?;
         let span = assistant_span(&text, name).ok_or(crate::Error::NoSuchAssistant)?;
-        let lines: Vec<&str> = text.split_inclusive('\n').collect();
-        // The blank line Add put before the header goes with it.
-        let from = if span.header > 0 && lines[span.header - 1].trim().is_empty() {
-            span.header - 1
-        } else {
-            span.header
-        };
-        let mut out = lines[..from].concat();
-        out.push_str(&lines[span.end..].concat());
-        write_whole(path, &out)
+        write_whole(path, &without_span(&text, &span))
     }
 
     /// The device's Price Sources, read afresh from every configuration file layer with the
@@ -177,15 +164,10 @@ impl ConfigWriter {
             source,
             &slug_or(&source.name, "price-source"),
         );
-        let mut out = text;
-        if !out.is_empty() {
-            if !out.ends_with('\n') {
-                out.push('\n');
-            }
-            out.push('\n');
-        }
-        out.push_str(&price_source_sections::render(source, &header));
-        write_whole(path, &out)
+        write_whole(
+            path,
+            &appended(&text, &price_source_sections::render(source, &header)),
+        )
     }
 
     /// Replaces the whole target-file section naming the same source as `source`, in place under
@@ -222,16 +204,7 @@ impl ConfigWriter {
         let text = read_target(path)?;
         let span =
             price_source_sections::find_span(&text, id).ok_or(crate::Error::NoSuchPriceSource)?;
-        let lines: Vec<&str> = text.split_inclusive('\n').collect();
-        // The blank line Add put before the header goes with it.
-        let from = if span.header > 0 && lines[span.header - 1].trim().is_empty() {
-            span.header - 1
-        } else {
-            span.header
-        };
-        let mut out = lines[..from].concat();
-        out.push_str(&lines[span.end..].concat());
-        write_whole(path, &out)
+        write_whole(path, &without_span(&text, &span))
     }
 
     /// Sets the `api_key` line of the target file's section for `id`: the line rewritten in
@@ -252,19 +225,15 @@ impl ConfigWriter {
         let span =
             price_source_sections::find_span(&text, id).ok_or(crate::Error::NoSuchPriceSource)?;
         let mut lines: Vec<String> = text.split_inclusive('\n').map(str::to_owned).collect();
-        let entry = format!("api_key = \"{key}\"\n");
+        let entry = format!("api_key = \"{key}\"");
         match price_source_sections::key_line(&text, &span, "api_key") {
-            Some(at) => {
-                let indent = &lines[at][..lines[at].len() - lines[at].trim_start().len()];
-                let ending = if lines[at].ends_with('\n') { "\n" } else { "" };
-                lines[at] = format!("{indent}api_key = \"{key}\"{ending}");
-            }
+            Some(at) => lines[at] = rewritten(&lines[at], &entry),
             None => {
                 // The last entry may lack its newline when it ends the file.
                 if !lines[span.end - 1].ends_with('\n') {
                     lines[span.end - 1].push('\n');
                 }
-                lines.insert(span.end, entry);
+                lines.insert(span.end, format!("{entry}\n"));
             }
         }
         write_whole(path, &lines.concat())
@@ -488,12 +457,12 @@ fn create_folder(folder: &Path) -> crate::Result<()> {
     }
 }
 
-/// The lines, counted from 0 in `split_inclusive('\n')`, of the Assistant section whose `name` is
-/// `name`, folded: its header, and the line after its last entry, so a trailing blank or comment,
-/// which more likely heads the next section, stays.
-struct Span {
-    header: usize,
-    end: usize,
+/// The lines, counted from 0 in `split_inclusive('\n')`, of one device-held section (an
+/// Assistant's or a Price Source's): its header, and the line after its last entry, so a trailing
+/// blank or comment, which more likely heads the next section, stays.
+pub(crate) struct Span {
+    pub(crate) header: usize,
+    pub(crate) end: usize,
 }
 
 /// Refuses a token hash that isn't 64 hex digits, before any file is read or written.
@@ -541,21 +510,49 @@ fn assistant_span(text: &str, name: &str) -> Option<Span> {
 /// `text` with a new Assistant section appended, after a blank line, under a header made from the
 /// name: its slug, with a number added when another section already normalises the same.
 fn add_section(text: &str, name: &str, token_sha256: &str, created: Date) -> String {
+    let header = numbered_header(
+        text,
+        crate::assistant_sections::HEADER_PREFIX,
+        &slug(name),
+        |_| true,
+    );
+    // Quoted, so a name a hand edit could misread keeps its spaces; the reader takes one pair of
+    // quotes off and nothing else.
+    appended(
+        text,
+        &format!(
+            "[{header}]\nname = \"{name}\"\ntoken_sha256 = {}\ncreated = {created}\n",
+            token_sha256.to_ascii_lowercase()
+        ),
+    )
+}
+
+/// The first of `{prefix}{base}`, `{prefix}{base}-2`, … that no header in `text` already
+/// normalises to and `allowed` takes, given in its normalised form.
+pub(crate) fn numbered_header(
+    text: &str,
+    prefix: &str,
+    base: &str,
+    allowed: impl Fn(&str) -> bool,
+) -> String {
     let taken: Vec<String> = text.lines().filter_map(header_name).collect();
-    let base = slug(name);
-    let header = (1..)
+    (1..)
         .map(|number| {
             if number == 1 {
-                format!("{}{base}", crate::assistant_sections::HEADER_PREFIX)
+                format!("{prefix}{base}")
             } else {
-                format!(
-                    "{}{base}-{number}",
-                    crate::assistant_sections::HEADER_PREFIX
-                )
+                format!("{prefix}{base}-{number}")
             }
         })
-        .find(|header| !taken.contains(&header.to_lowercase().replace('-', "_")))
-        .unwrap_or_default();
+        .find(|header| {
+            let normal = header.to_lowercase().replace('-', "_");
+            !taken.contains(&normal) && allowed(&normal)
+        })
+        .unwrap_or_default()
+}
+
+/// `text` with `block` appended after a blank line, the last line given its newline first.
+fn appended(text: &str, block: &str) -> String {
     let mut out = text.to_owned();
     if !out.is_empty() {
         if !out.ends_with('\n') {
@@ -563,13 +560,29 @@ fn add_section(text: &str, name: &str, token_sha256: &str, created: Date) -> Str
         }
         out.push('\n');
     }
-    // Quoted, so a name a hand edit could misread keeps its spaces; the reader takes one pair of
-    // quotes off and nothing else.
-    out.push_str(&format!(
-        "[{header}]\nname = \"{name}\"\ntoken_sha256 = {}\ncreated = {created}\n",
-        token_sha256.to_ascii_lowercase()
-    ));
+    out.push_str(block);
     out
+}
+
+/// `text` without the section at `span`, every other byte kept: the blank line Add put before
+/// the header goes with it.
+fn without_span(text: &str, span: &Span) -> String {
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let from = if span.header > 0 && lines[span.header - 1].trim().is_empty() {
+        span.header - 1
+    } else {
+        span.header
+    };
+    let mut out = lines[..from].concat();
+    out.push_str(&lines[span.end..].concat());
+    out
+}
+
+/// `line` rewritten as `entry` (`key = value`), its indent and line ending kept.
+fn rewritten(line: &str, entry: &str) -> String {
+    let indent = &line[..line.len() - line.trim_start().len()];
+    let ending = if line.ends_with('\n') { "\n" } else { "" };
+    format!("{indent}{entry}{ending}")
 }
 
 /// A header label from a name: its ASCII letters and digits lower-cased, every other run made one
@@ -768,7 +781,7 @@ pub(crate) fn header_name(line: &str) -> Option<String> {
 }
 
 /// The key an entry line sets, or `None` for a comment, a blank or anything else.
-fn line_key(line: &str) -> Option<&str> {
+pub(crate) fn line_key(line: &str) -> Option<&str> {
     let trimmed = line.trim_start();
     if trimmed.starts_with(['#', ';']) {
         return None;

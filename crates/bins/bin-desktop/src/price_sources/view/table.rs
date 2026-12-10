@@ -10,7 +10,7 @@ use lib_toast::ToastKind;
 use lib_units::presenter::NOT_FETCHED_GLYPH;
 
 use crate::price_sources::PriceSourcesPage;
-use crate::shell::view::page_clicks::{PageClicks, PresenterPage};
+use crate::shell::view::page_clicks::PageClicks;
 use crate::theme::color;
 use crate::units::{
     RowClicks, Selection, header_cell, header_row, row_frame, row_menu, table_frame, table_title,
@@ -61,7 +61,7 @@ pub(super) fn price_sources_page(
             let id = row.line.id;
             source_row(
                 &row.line,
-                Some(&row.values),
+                &row.values,
                 (index, index == last),
                 RowClicks {
                     activate: PriceSourcesPageEvent::Activate(id),
@@ -122,19 +122,15 @@ fn refused_file(line: &str, index: usize, cx: &App) -> impl IntoElement {
 /// One Price Sources row: its name, the address it fetches from (a muted — for Manual entry), the
 /// file that sets it when one above the user's does, and when it last did (a muted ✗ before the
 /// first fetch).
-fn source_row<P, E>(
+fn source_row(
     source: &SourceLine,
-    values: Option<&str>,
+    values: &str,
     (index, last): (usize, bool),
-    row: RowClicks<E>,
-    clicks: &PageClicks<P>,
+    row: RowClicks<PriceSourcesPageEvent>,
+    clicks: &PageClicks<PriceSourcesPage>,
     focused: bool,
     cx: &App,
-) -> impl IntoElement
-where
-    P: PresenterPage<E>,
-    E: Clone + 'static,
-{
+) -> impl IntoElement {
     let selection = Selection::of(source.selected, focused);
     let inverted = selection.inverted();
     let muted = if inverted {
@@ -201,14 +197,14 @@ where
                     .child(overridden)
             })),
     )
-    // VALUES, on Settings › Price Sources only: the codes of the open Ledger's Units on it.
-    .children(values.map(|values| {
+    // VALUES: the codes of the open Ledger's Units on it.
+    .child(
         div()
             .debug_selector(move || format!("price-source-values-{index}"))
             .w(PRICE_SOURCE_VALUES_WIDTH)
             .flex_none()
             .text_color(muted)
-            .child(values.to_string())
-    }))
+            .child(values.to_string()),
+    )
     .child(last_updated.w(PRICE_SOURCE_LAST_UPDATED_WIDTH).flex_none())
 }

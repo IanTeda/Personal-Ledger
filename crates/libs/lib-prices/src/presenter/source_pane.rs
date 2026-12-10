@@ -11,7 +11,7 @@ use lib_units::presenter::{
 };
 
 use super::fetch_text::last_fetched;
-use super::price_sources_table::{PriceSourcesTableEvent, SourceKind, source_actions};
+use super::price_sources_table::{SourceKind, source_actions};
 use crate::fetching::PriceFetching;
 use crate::protocols::{KeyState, SourceCatalogue};
 use crate::{MANUAL_ENTRY, PriceSource, PriceSourceAuth, SourceOrigin, msg};
@@ -38,14 +38,6 @@ fn code_of(units: &[UnitRow], id: UnitId) -> String {
     unit_of(units, id)
         .map(|unit| unit.code.clone())
         .unwrap_or_default()
-}
-
-/// The Price Sources table's pane for its selected `source`.
-pub(super) fn source_pane(
-    input: &PaneInput<'_>,
-    source: Option<&PriceSource<'_>>,
-) -> DetailPane<PriceSourcesTableEvent> {
-    pane_of(input, source, PriceSourcesTableEvent::Action)
 }
 
 /// The pane for the selected `source`, each button sending `button`'s event on it: shared by the

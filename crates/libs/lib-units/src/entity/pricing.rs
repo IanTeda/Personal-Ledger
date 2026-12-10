@@ -45,7 +45,14 @@ impl Updates {
 
 /// Whether two Custom source names are the same name: trimmed, ignoring case.
 pub fn same_name(a: &str, b: &str) -> bool {
-    a.trim().to_lowercase() == b.trim().to_lowercase()
+    let (a, b) = (a.trim(), b.trim());
+    // Matched once per source per Unit, so an ASCII pair, the usual name, compares without
+    // allocating; any other falls back to full lower-casing, which a character at a time misses.
+    if a.is_ascii() && b.is_ascii() {
+        a.eq_ignore_ascii_case(b)
+    } else {
+        a.to_lowercase() == b.to_lowercase()
+    }
 }
 
 /// Whether `key` is a fixed key, Manual entry's or a built-in's, which a link names exactly.

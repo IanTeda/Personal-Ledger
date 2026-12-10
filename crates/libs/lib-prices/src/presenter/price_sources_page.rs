@@ -17,7 +17,6 @@
 
 use lib_core::{Clock, PriceSourceId, UnitId};
 use lib_list_cursor::{Step, resolve, step_id};
-use lib_locale::format::format_time_minutes;
 use lib_toast::{Notice, Notify, ToastKind};
 use lib_viper::keymap::{DELETE, EDIT, KeyBindingConfig, Keymap, MOVE_DOWN, MOVE_UP, NEW};
 use lib_viper::presenter::{PagePresenter, Presenter};
@@ -377,8 +376,7 @@ impl PriceSourcesPagePresenter {
 
     /// Puts `text` at the top of ACTIVITY, at the local time.
     fn log(&mut self, text: String) {
-        let time = format_time_minutes(self.clock.local_time(self.clock.now()).time());
-        self.activity.insert(0, ActivityLine { time, text });
+        ActivityLine::log(&mut self.activity, &self.clock, text);
     }
 
     fn ledger_fetching(&self) -> Option<SharedFetching> {
@@ -629,10 +627,7 @@ impl PriceSourcesPagePresenter {
     /// logging it in ACTIVITY with the Ledger's file; on a source no active Unit uses it sends
     /// nothing and says so.
     fn fetch_source(&mut self, id: PriceSourceId, router: &mut dyn PriceSourcesRouter) {
-        let Some(ledger) = self.ledger.clone() else {
-            return;
-        };
-        let Some(fetching) = ledger.fetching else {
+        let Some((ledger, fetching)) = self.ledger_and_fetching() else {
             return;
         };
         let outcome = {

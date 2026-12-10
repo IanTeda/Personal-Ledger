@@ -10,7 +10,7 @@ use lib_prices::presenter::PriceSourcesPageEvent;
 use lib_units::presenter::{
     SetBaseUnitPresenter, SetPricePresenter, UnitFormPresenter, UnitsPagePresenter,
 };
-use lib_units::{MANUAL_ENTRY, UnitId, UnitsDialog, UnitsRouter};
+use lib_units::{UnitId, UnitsDialog, UnitsRouter};
 
 use super::{UnitsPage, UnitsSetup, UnitsView};
 use crate::announcer::Announcer;
@@ -61,15 +61,13 @@ impl UnitsRouter for PageRouter<'_, '_, UnitsPagePresenter> {
         else {
             return;
         };
-        let source = if link.is_manual() {
-            Some(MANUAL_ENTRY)
-        } else {
-            self.setup
-                .sources
-                .catalogue()
-                .linked(&link)
-                .map(|source| source.id)
-        };
+        // Manual entry is in the catalogue under its fixed key, so `linked` finds it too.
+        let source = self
+            .setup
+            .sources
+            .catalogue()
+            .linked(&link)
+            .map(|source| source.id);
         if let Some(source) = source {
             self.cx.emit(ViewEvent::Reveal(Reveal::PriceSource(source)));
         }

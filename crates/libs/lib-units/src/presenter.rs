@@ -29,7 +29,7 @@ pub use delete_unit::{
     DeleteUnitEvent, DeleteUnitPresenter, DeleteUnitViewModel, InUseView, NewBaseView,
     active_unit_choices, delete_refusal,
 };
-pub use fetch_text::{last_fetch_text, retry_text};
+pub use fetch_text::last_fetch_text;
 pub use price_history::{HISTORY_WEEKS, HistoryRow, PriceHistory, Trend};
 pub use set_base_unit::{SetBaseUnitEvent, SetBaseUnitPresenter, SetBaseUnitViewModel};
 pub use set_price::{SetPriceEvent, SetPriceField, SetPricePresenter, SetPriceViewModel};

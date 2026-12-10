@@ -19,7 +19,6 @@ mod unit_hand_offs;
 
 use lib_core::{Clock, PriceSourceId};
 use lib_list_cursor::Step;
-use lib_locale::format::format_time_minutes;
 use lib_toast::{Notice, Notify, ToastKind};
 use lib_units::presenter::{ActivityLine, updates_label};
 use lib_units::{UnitRow, UnitsPorts, Updates};
@@ -130,14 +129,7 @@ fn land<N: Notify + ?Sized>(
     notify: &mut N,
 ) {
     if docked {
-        let time = format_time_minutes(clock.local_time(clock.now()).time());
-        activity.insert(
-            0,
-            ActivityLine {
-                time,
-                text: outcome.activity(),
-            },
-        );
+        ActivityLine::log(activity, clock, outcome.activity());
     } else {
         notify.notify(Notice::Toast(ToastKind::Success, outcome.toast()));
     }

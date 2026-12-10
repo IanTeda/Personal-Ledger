@@ -43,7 +43,7 @@ use secrecy::{ExposeSecret, SecretString};
 
 use crate::assistant_sections::unquoted;
 use crate::layers::{ConfLayers, ConfRefusal, ConfRefusalKind, read_checked_if, refusal_kind};
-use crate::writer::header_name;
+use crate::writer::{Span, header_name, line_key, numbered_header};
 
 /// The normalised prefix of a Price Source section's header, as `normalise_ini` reads it.
 pub(crate) const SECTION_PREFIX: &str = "price_source_";
@@ -496,19 +496,12 @@ pub(crate) fn parse(text: &str) -> crate::Result<Vec<ConfPriceSource>> {
 
 // ---- writing -------------------------------------------------------------------------------
 
-/// The lines of a Price Source section found by identity: its header and the line after its last
-/// entry.
-pub(crate) struct SectionSpan {
-    pub(crate) header: usize,
-    pub(crate) end: usize,
-}
-
 /// The span of the section naming `id`, or `None`.
-pub(crate) fn find_span(text: &str, id: &ConfSourceId) -> Option<SectionSpan> {
+pub(crate) fn find_span(text: &str, id: &ConfSourceId) -> Option<Span> {
     let wanted = id.identity();
-    let mut open: Option<(SectionSpan, String, Option<String>)> = None;
-    let mut found: Option<SectionSpan> = None;
-    let mut settle = |open: Option<(SectionSpan, String, Option<String>)>| {
+    let mut open: Option<(Span, String, Option<String>)> = None;
+    let mut found: Option<Span> = None;
+    let mut settle = |open: Option<(Span, String, Option<String>)>| {
         let Some((span, slug, name)) = open else {
             return;
         };
@@ -528,7 +521,7 @@ pub(crate) fn find_span(text: &str, id: &ConfSourceId) -> Option<SectionSpan> {
             settle(open.take());
             open = header.strip_prefix(SECTION_PREFIX).map(|slug| {
                 (
-                    SectionSpan {
+                    Span {
                         header: at,
                         end: at + 1,
                     },
@@ -541,15 +534,11 @@ pub(crate) fn find_span(text: &str, id: &ConfSourceId) -> Option<SectionSpan> {
         let Some((span, _, name)) = open.as_mut() else {
             continue;
         };
-        let trimmed = line.trim_start();
-        if trimmed.starts_with(['#', ';']) {
-            continue;
-        }
-        if let Some((key, value)) = trimmed.split_once(['=', ':'])
-            && !key.trim().is_empty()
-        {
+        if let Some(key) = line_key(line) {
             span.end = at + 1;
-            if key.trim() == "name" {
+            if key == "name"
+                && let Some((_, value)) = line.split_once(['=', ':'])
+            {
                 *name = Some(unquoted(value).trim().to_owned());
             }
         }
@@ -669,38 +658,20 @@ pub(crate) fn header_for(text: &str, source: &ConfPriceSource, slug: &str) -> St
     if let ConfSourceKind::BuiltIn(built_in) = &source.kind {
         return format!("{HEADER_PREFIX}{}", built_in.key());
     }
-    let taken: Vec<String> = text.lines().filter_map(header_name).collect();
-    (1..)
-        .map(|number| {
-            if number == 1 {
-                format!("{HEADER_PREFIX}{slug}")
-            } else {
-                format!("{HEADER_PREFIX}{slug}-{number}")
-            }
-        })
-        .find(|header| {
-            let normal = header.to_lowercase().replace('-', "_");
-            !taken.contains(&normal)
-                && normal
-                    .strip_prefix(SECTION_PREFIX)
-                    .is_none_or(|rest| ConfBuiltIn::from_slug(rest).is_none() && rest != "manual")
-        })
-        .unwrap_or_default()
+    numbered_header(text, HEADER_PREFIX, slug, |normal| {
+        normal
+            .strip_prefix(SECTION_PREFIX)
+            .is_none_or(|rest| ConfBuiltIn::from_slug(rest).is_none() && rest != "manual")
+    })
 }
 
 /// Whether `text` has the `key` line of the section at `span`, as its line index.
-pub(crate) fn key_line(text: &str, span: &SectionSpan, key: &str) -> Option<usize> {
+pub(crate) fn key_line(text: &str, span: &Span, key: &str) -> Option<usize> {
     text.split_inclusive('\n')
         .enumerate()
         .take(span.end)
         .skip(span.header + 1)
-        .find(|(_, line)| {
-            let trimmed = line.trim_start();
-            !trimmed.starts_with(['#', ';'])
-                && trimmed
-                    .split_once(['=', ':'])
-                    .is_some_and(|(found, _)| found.trim() == key)
-        })
+        .find(|(_, line)| line_key(line) == Some(key))
         .map(|(at, _)| at)
 }
 

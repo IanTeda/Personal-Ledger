@@ -5,7 +5,8 @@
 
 use lib_core::{Clock, Date, UnitId};
 use lib_units::{
-    FineState, Grain, PricingSource, SharedPorts, UnitBackfill, UnitFetch, UnitPricing, UnitRow,
+    FineState, Grain, PriceLink, PricingSource, SharedPorts, UnitBackfill, UnitFetch, UnitPricing,
+    UnitRow,
 };
 
 use super::fetch_text::{Asked, failure_detail, failure_name, last_fetched};
@@ -16,6 +17,11 @@ use crate::{PriceSource, pricing_source};
 /// Every source in `catalogue`, as the Units Presenters read them.
 fn pricing_sources(catalogue: &SourceCatalogue) -> Vec<PricingSource> {
     catalogue.sources().iter().map(pricing_source).collect()
+}
+
+/// The source `link` names in `catalogue`, built alone rather than with every other source.
+fn linked_pricing_source(catalogue: &SourceCatalogue, link: &PriceLink) -> Option<PricingSource> {
+    catalogue.linked(link).as_ref().map(pricing_source)
 }
 
 /// The Units' pricing on an Open Ledger: the device's sources and this Client's fetching of them.
@@ -62,6 +68,10 @@ impl LedgerPricing {
 impl UnitPricing for LedgerPricing {
     fn sources(&self) -> Vec<PricingSource> {
         pricing_sources(&self.fetching.borrow().catalogue())
+    }
+
+    fn linked(&self, link: &PriceLink) -> Option<PricingSource> {
+        linked_pricing_source(&self.fetching.borrow().catalogue(), link)
     }
 
     fn unit_fetch(&self, unit: &UnitRow) -> UnitFetch {
@@ -148,6 +158,10 @@ impl DevicePricing {
 impl UnitPricing for DevicePricing {
     fn sources(&self) -> Vec<PricingSource> {
         pricing_sources(&self.sources.catalogue())
+    }
+
+    fn linked(&self, link: &PriceLink) -> Option<PricingSource> {
+        linked_pricing_source(&self.sources.catalogue(), link)
     }
 
     fn unit_fetch(&self, _: &UnitRow) -> UnitFetch {
