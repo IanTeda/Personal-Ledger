@@ -76,7 +76,7 @@ impl Wanted {
     /// `unit` as a round wants it, its quote Unit found among `units`: `None` when that Unit is
     /// gone.
     pub(crate) fn of(unit: &UnitRow, units: &[UnitRow]) -> Option<Self> {
-        let quote = units.iter().find(|quote| quote.id == unit.link.quote)?;
+        let quote = units.iter().find(|quote| quote.id == unit.quote)?;
         Some(Self {
             unit: unit.id,
             link: unit.link.clone(),
@@ -355,10 +355,10 @@ mod tests {
                 "Euro".into(),
                 UnitKind::Currency,
                 Precision::of_kind(UnitKind::Currency),
+                UnitId::SEED_AUD,
                 PriceLink {
                     source: "frankfurter".into(),
                     symbol: "EUR".into(),
-                    quote: UnitId::SEED_AUD,
                 },
             )
         }

@@ -88,7 +88,7 @@ impl SetPricePresenter {
             }
             let quote = ports
                 .units()
-                .unit(unit.link.quote)
+                .unit(unit.quote)
                 .map(|quote| (quote.code, quote.precision));
             (unit.code, quote)
         };

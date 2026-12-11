@@ -520,10 +520,10 @@ fn abc_on_a_broker_and_bhp_on_yahoo(fakes: &mut lib_database::FakeStores) {
             code.into(),
             lib_core::UnitKind::Equity,
             lib_units::Precision::of_kind(lib_core::UnitKind::Equity),
+            lib_core::UnitId::SEED_AUD,
             lib_units::PriceLink {
                 source: source.to_string(),
                 symbol: symbol.into(),
-                quote: lib_core::UnitId::SEED_AUD,
             },
         ));
     }
@@ -1024,10 +1024,10 @@ fn aed_held_since_2019(fakes: &mut lib_database::FakeStores) {
         "UAE Dirham".into(),
         lib_core::UnitKind::Currency,
         lib_units::Precision::of_kind(lib_core::UnitKind::Currency),
+        lib_core::UnitId::SEED_AUD,
         lib_units::PriceLink {
             source: "frankfurter".into(),
             symbol: "AED".into(),
-            quote: lib_core::UnitId::SEED_AUD,
         },
     );
     let mut account = fakes
@@ -1180,10 +1180,10 @@ fn custom_units(fakes: &mut lib_database::FakeStores) {
             code.into(),
             lib_core::UnitKind::Custom,
             lib_units::Precision::of_kind(lib_core::UnitKind::Custom),
+            lib_core::UnitId::SEED_AUD,
             lib_units::PriceLink {
                 source: source.to_string(),
                 symbol: code.into(),
-                quote: lib_core::UnitId::SEED_AUD,
             },
         );
         unit.created_on = Some(created);

@@ -85,8 +85,8 @@ pub mod world {
         // Each Unit quoted in aud is priced in itself instead, so the base can be deleted: the
         // sample quotes btc and vas in aud, which a delete refuses.
         for unit in &mut units {
-            if unit.link.quote == AUD {
-                unit.link.quote = unit.id;
+            if unit.quote == AUD {
+                unit.quote = unit.id;
             }
         }
         InMemoryUnitDeletion {

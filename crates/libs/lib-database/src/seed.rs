@@ -581,7 +581,8 @@ pub fn fake_units(count: u32, now: Timestamp) -> Vec<UnitRow> {
                 name: CompanyName().fake_with_rng(&mut rng),
                 kind,
                 precision: Precision::of_kind(kind),
-                link: PriceLink::manual(UnitId::SEED_AUD),
+                quote: UnitId::SEED_AUD,
+                link: PriceLink::manual(),
                 prices: last_price.map_or_else(Vec::new, |(cents, written_at)| {
                     seed_weekly_prices(cents, written_at, number)
                 }),

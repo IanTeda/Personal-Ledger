@@ -28,6 +28,10 @@ pub struct UnitRow {
     pub kind: UnitKind,
     /// The places its amounts, and the prices quoted in it, show at.
     pub precision: Precision,
+    /// The Unit its price is quoted in, filling a request's `{quote}`; the base Unit unless a
+    /// person picks another. On the Unit rather than its link, since a Unit with no Price Source
+    /// keeps one (ADR-0078).
+    pub quote: UnitId,
     /// Where its price comes from.
     pub link: PriceLink,
     /// Its price history, oldest week first, at most one per week and kept forever (ADR-0052).
@@ -52,6 +56,7 @@ impl PartialEq for UnitRow {
             name,
             kind,
             precision,
+            quote,
             link,
             prices,
             is_active,
@@ -62,6 +67,7 @@ impl PartialEq for UnitRow {
             && *name == other.name
             && *kind == other.kind
             && *precision == other.precision
+            && *quote == other.quote
             && *link == other.link
             && *prices == other.prices
             && *is_active == other.is_active
@@ -78,6 +84,7 @@ impl UnitRow {
         name: String,
         kind: UnitKind,
         precision: Precision,
+        quote: UnitId,
         link: PriceLink,
     ) -> Self {
         Self {
@@ -86,6 +93,7 @@ impl UnitRow {
             name,
             kind,
             precision,
+            quote,
             link,
             prices: Vec::new(),
             is_active: true,
@@ -102,15 +110,17 @@ impl UnitRow {
         name: String,
         kind: UnitKind,
         precision: Precision,
+        quote: UnitId,
         link: PriceLink,
     ) {
-        if self.link.quote != link.quote {
+        if self.quote != quote {
             self.prices.clear();
         }
         self.code = code.to_uppercase();
         self.name = name;
         self.kind = kind;
         self.precision = precision;
+        self.quote = quote;
         self.link = link;
     }
 
@@ -174,8 +184,9 @@ impl UnitRow {
     }
 }
 
-/// A Unit's link to its Price Source. The symbol and quote live here, not on the source, since one
-/// source prices many Units (ADR-0043).
+/// A Unit's link to its Price Source: what names the Unit to a source. The symbol lives here, not
+/// on the source, since one source prices many Units (ADR-0043); the quote Unit is the Unit's own
+/// (ADR-0078).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PriceLink {
     /// The source it names: Manual entry's or a built-in's fixed key, or a Custom source's name.
@@ -185,27 +196,22 @@ pub struct PriceLink {
     pub source: String,
     /// What the source calls the Unit, filling a request's `{symbol}` (e.g. `bitcoin`).
     pub symbol: String,
-    /// The Unit the price is quoted in, filling `{quote}`; the base Unit unless a person picks
-    /// another.
-    pub quote: UnitId,
 }
 
 impl PriceLink {
-    /// A link to Manual entry, quoted in `quote`.
-    pub fn manual(quote: UnitId) -> Self {
+    /// A link to Manual entry.
+    pub fn manual() -> Self {
         Self {
             source: MANUAL_ENTRY_KEY.to_string(),
             symbol: String::new(),
-            quote,
         }
     }
 
     /// A link to `source`, as the Source select names it.
-    pub fn to(source: &PricingSource, symbol: String, quote: UnitId) -> Self {
+    pub fn to(source: &PricingSource, symbol: String) -> Self {
         Self {
             source: source.link_key.clone(),
             symbol,
-            quote,
         }
     }
 
@@ -220,7 +226,7 @@ impl PriceLink {
     }
 }
 
-/// A Unit's price for one ISO week, in its link's quote Unit (`GLOSSARY.md`'s Weekly Price). A
+/// A Unit's price for one ISO week, in its quote Unit (`GLOSSARY.md`'s Weekly Price). A
 /// week with all four prices draws as a candle, any other as a close only, which is what Manual
 /// entry usually gives.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -243,7 +249,7 @@ impl WeeklyPrice {
     }
 
     /// A balance of the Unit at this close, rounded to `precision`, the quote Unit's. It is in the
-    /// link's quote Unit, not the base Unit: a Unit quoted in usd values in usd even on an aud
+    /// Unit's quote Unit, not the base Unit: a Unit quoted in usd values in usd even on an aud
     /// Ledger.
     pub fn value(&self, balance: &Money, precision: Precision) -> Money {
         Money((&balance.0 * &self.close.0).round(i64::from(precision.get())))
@@ -318,7 +324,8 @@ pub fn sample_units(now: Timestamp) -> Vec<UnitRow> {
             name: "Australian Dollar".to_string(),
             kind: UnitKind::Currency,
             precision: Precision::of_kind(UnitKind::Currency),
-            link: PriceLink::manual(UnitId::SEED_AUD),
+            quote: UnitId::SEED_AUD,
+            link: PriceLink::manual(),
             prices: Vec::new(),
             is_active: true,
             created_on: None,
@@ -329,10 +336,10 @@ pub fn sample_units(now: Timestamp) -> Vec<UnitRow> {
             name: "Bitcoin".to_string(),
             kind: UnitKind::Crypto,
             precision: Precision::of_kind(UnitKind::Crypto),
+            quote: UnitId::SEED_AUD,
             link: PriceLink {
                 source: "coingecko".into(),
                 symbol: "bitcoin".to_string(),
-                quote: UnitId::SEED_AUD,
             },
             prices: seed_weekly_prices(14_821_240, seed_written_at(now, Duration::from_mins(5)), 2),
             is_active: true,
@@ -344,7 +351,8 @@ pub fn sample_units(now: Timestamp) -> Vec<UnitRow> {
             name: "Vanguard Aus Shares".to_string(),
             kind: UnitKind::Equity,
             precision: Precision::of_kind(UnitKind::Equity),
-            link: PriceLink::manual(UnitId::SEED_AUD),
+            quote: UnitId::SEED_AUD,
+            link: PriceLink::manual(),
             prices: Vec::new(),
             is_active: true,
             created_on: None,
@@ -366,15 +374,20 @@ pub fn add_unit(
     name: String,
     kind: UnitKind,
     precision: Precision,
+    quote: UnitId,
     link: PriceLink,
 ) -> UnitRow {
-    let row = UnitRow::new(code, name, kind, precision, link);
+    let row = UnitRow::new(code, name, kind, precision, quote, link);
     units.push(row.clone());
     row
 }
 
 /// Rewrites the row `id` from the Edit unit dialog (see [`UnitRow::edit`]). Returns the row it
 /// wrote, or `None` when no row has `id`.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the Edit unit dialog's fields, the rows and the id: a struct would only rename them"
+)]
 pub fn edit_unit(
     units: &mut [UnitRow],
     id: UnitId,
@@ -382,10 +395,11 @@ pub fn edit_unit(
     name: String,
     kind: UnitKind,
     precision: Precision,
+    quote: UnitId,
     link: PriceLink,
 ) -> Option<&UnitRow> {
     let existing = units.iter_mut().find(|row| row.id == id)?;
-    existing.edit(code, name, kind, precision, link);
+    existing.edit(code, name, kind, precision, quote, link);
     Some(existing)
 }
 
@@ -419,10 +433,10 @@ mod tests {
                 "Euro".into(),
                 UnitKind::Currency,
                 Precision::of_kind(UnitKind::Currency),
+                UnitId::SEED_AUD,
                 PriceLink {
                     source: "frankfurter".into(),
                     symbol: "EUR".into(),
-                    quote: UnitId::SEED_AUD,
                 },
             );
             unit.record_price("1.65".parse().expect("a decimal"), at.date_utc(), at);
@@ -473,7 +487,8 @@ mod tests {
             "Ethereum".into(),
             UnitKind::Crypto,
             Precision::of_kind(UnitKind::Crypto),
-            PriceLink::manual(UnitId::SEED_AUD),
+            UnitId::SEED_AUD,
+            PriceLink::manual(),
         );
 
         // Thursday 29 October 2026 is in the ISO week starting Monday 26 October.
@@ -499,7 +514,8 @@ mod tests {
             "Ethereum".into(),
             UnitKind::Crypto,
             Precision::of_kind(UnitKind::Crypto),
-            PriceLink::manual(UnitId::SEED_AUD),
+            UnitId::SEED_AUD,
+            PriceLink::manual(),
         );
         let last_week = WeeklyPrice {
             week: Date::ymd(2026, 10, 19),
@@ -541,7 +557,8 @@ mod tests {
             "Ethereum".into(),
             UnitKind::Crypto,
             Precision::of_kind(UnitKind::Crypto),
-            PriceLink::manual(UnitId::SEED_AUD),
+            UnitId::SEED_AUD,
+            PriceLink::manual(),
         );
         assert_eq!(unit.last_price(), None);
         unit.record_price(money("3900.00"), Date::ymd(2026, 10, 20), at(2026, 10, 20));
@@ -614,6 +631,7 @@ mod tests {
             "Bitcoin".into(),
             UnitKind::Crypto,
             six,
+            UnitId::SEED_AUD,
             link,
         )
         .expect("BTC is seeded");
@@ -644,12 +662,14 @@ mod tests {
         let units = sample_units(now);
         let btc = &units[1];
         assert_eq!(
-            btc.link,
-            PriceLink {
-                source: "coingecko".into(),
-                symbol: "bitcoin".into(),
-                quote: UnitId::SEED_AUD
-            }
+            (btc.quote, &btc.link),
+            (
+                UnitId::SEED_AUD,
+                &PriceLink {
+                    source: "coingecko".into(),
+                    symbol: "bitcoin".into(),
+                }
+            )
         );
         let last = btc.last_price().expect("BTC is seeded with prices");
         assert_eq!(
@@ -658,8 +678,8 @@ mod tests {
         );
         for unit in [&units[0], &units[2]] {
             assert_eq!(
-                unit.link,
-                PriceLink::manual(UnitId::SEED_AUD),
+                (unit.quote, &unit.link),
+                (UnitId::SEED_AUD, &PriceLink::manual()),
                 "{}",
                 unit.code
             );
@@ -677,7 +697,7 @@ mod tests {
 
         // 0.4120 × 148,212.40 = 61,063.50888, quoted in btc's quote Unit (aud).
         assert_eq!(value, "61063.51".parse().unwrap());
-        assert_eq!(btc.link.quote, UnitId::SEED_AUD);
+        assert_eq!(btc.quote, UnitId::SEED_AUD);
     }
 
     #[test]
@@ -689,7 +709,8 @@ mod tests {
             "Ethereum".into(),
             UnitKind::Crypto,
             Precision::of_kind(UnitKind::Crypto),
-            PriceLink::manual(UnitId::SEED_AUD),
+            UnitId::SEED_AUD,
+            PriceLink::manual(),
         );
         add_unit(
             &mut units,
@@ -697,7 +718,8 @@ mod tests {
             "Cardano".into(),
             UnitKind::Crypto,
             Precision::of_kind(UnitKind::Crypto),
-            PriceLink::manual(UnitId::SEED_AUD),
+            UnitId::SEED_AUD,
+            PriceLink::manual(),
         );
         let codes: Vec<_> = units_by_code(&units)
             .into_iter()
@@ -712,7 +734,6 @@ mod tests {
         let link = PriceLink {
             source: "coingecko".into(),
             symbol: "ethereum".into(),
-            quote: UnitId::SEED_AUD,
         };
         let added = add_unit(
             &mut units,
@@ -720,6 +741,7 @@ mod tests {
             "Ethereum".into(),
             UnitKind::Crypto,
             Precision::of_kind(UnitKind::Crypto),
+            UnitId::SEED_AUD,
             link.clone(),
         );
         assert_eq!(added.code, "ETH");
@@ -735,7 +757,6 @@ mod tests {
         let link = PriceLink {
             source: "manual".into(),
             symbol: String::new(),
-            quote: UnitId::SEED_AUD,
         };
         let edited = edit_unit(
             &mut units,
@@ -744,6 +765,7 @@ mod tests {
             "Bitcoin".into(),
             UnitKind::Crypto,
             Precision::of_kind(UnitKind::Crypto),
+            UnitId::SEED_AUD,
             link.clone(),
         )
         .expect("BTC is seeded");
@@ -756,8 +778,7 @@ mod tests {
     #[test]
     fn changing_the_quote_clears_the_weekly_prices() {
         let mut units = seed();
-        let mut link = units[1].link.clone();
-        link.quote = UnitId::SEED_VAS;
+        let link = units[1].link.clone();
         let edited = edit_unit(
             &mut units,
             UnitId::SEED_BTC,
@@ -765,6 +786,7 @@ mod tests {
             "Bitcoin".into(),
             UnitKind::Crypto,
             Precision::of_kind(UnitKind::Crypto),
+            UnitId::SEED_VAS,
             link,
         )
         .expect("BTC is seeded");
@@ -783,6 +805,7 @@ mod tests {
                 "Bitcoin".into(),
                 *kind,
                 Precision::of_kind(*kind),
+                UnitId::SEED_AUD,
                 link,
             )
             .expect("BTC is seeded");
@@ -802,7 +825,8 @@ mod tests {
                 "x".into(),
                 UnitKind::Currency,
                 Precision::of_kind(UnitKind::Currency),
-                PriceLink::manual(UnitId::SEED_AUD),
+                UnitId::SEED_AUD,
+                PriceLink::manual(),
             )
             .is_none()
         );
@@ -830,6 +854,7 @@ mod tests {
             "Bitcoin".into(),
             UnitKind::Crypto,
             Precision::of_kind(UnitKind::Crypto),
+            UnitId::SEED_AUD,
             link,
         )
         .expect("BTC is seeded");
@@ -846,7 +871,8 @@ mod tests {
             "Ethereum".into(),
             UnitKind::Crypto,
             Precision::of_kind(UnitKind::Crypto),
-            PriceLink::manual(UnitId::SEED_AUD),
+            UnitId::SEED_AUD,
+            PriceLink::manual(),
         );
         assert!(added.is_active);
 
@@ -870,6 +896,7 @@ mod tests {
             "Vanguard".into(),
             UnitKind::Equity,
             Precision::of_kind(UnitKind::Equity),
+            UnitId::SEED_AUD,
             link,
         );
 

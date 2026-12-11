@@ -280,7 +280,7 @@ mod tests {
                 .expect("the sample's AUD");
             spare.id = UnitId::new();
             spare.code = "zzz".into();
-            spare.link.quote = spare.id;
+            spare.quote = spare.id;
             let vas = spare.id;
             units.borrow_mut().split_mut().units.upsert_unit(spare);
             let _ = commit.commit();

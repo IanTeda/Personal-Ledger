@@ -774,10 +774,10 @@ pub(crate) fn currency(code: &str) -> crate::UnitRow {
         code.into(),
         UnitKind::Currency,
         Precision::of_kind(UnitKind::Currency),
+        UnitId::SEED_AUD,
         PriceLink {
             source: "frankfurter".into(),
             symbol: code.into(),
-            quote: UnitId::SEED_AUD,
         },
     )
 }

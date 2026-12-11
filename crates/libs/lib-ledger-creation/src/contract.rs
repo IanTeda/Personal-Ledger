@@ -123,7 +123,8 @@ pub fn usd_ledger() -> NewLedger {
             "US Dollar".to_string(),
             UnitKind::Currency,
             Precision::of_kind(UnitKind::Currency),
-            PriceLink::manual(id),
+            id,
+            PriceLink::manual(),
         )
     };
     NewLedger::new(

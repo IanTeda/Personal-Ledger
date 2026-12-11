@@ -225,7 +225,7 @@ impl PriceFetching {
             if retrying && weeks.last() != Some(&last_week) {
                 continue;
             }
-            let Some(quote) = units.iter().find(|quote| quote.id == unit.link.quote) else {
+            let Some(quote) = units.iter().find(|quote| quote.id == unit.quote) else {
                 tracing::warn!(unit_id = %unit.id, "Skipped backfilling a Unit whose quote Unit is gone");
                 continue;
             };
@@ -593,7 +593,7 @@ mod tests {
         let mut gone = currency("GBP");
         gone.is_active = false;
         let mut manual = currency("NZD");
-        manual.link = PriceLink::manual(UnitId::SEED_AUD);
+        manual.link = PriceLink::manual();
         let mut ledger = ledger(vec![gone, manual, on(YAHOO_FINANCE, "BHP", "BHP.AX")]);
         for code in ["GBP", "NZD", "AUD", "BHP"] {
             ledger.opened(code, Date::ymd(2026, 9, 28));
@@ -680,10 +680,10 @@ mod tests {
                 code.into(),
                 kind,
                 Precision::of_kind(kind),
+                UnitId::SEED_AUD,
                 PriceLink {
                     source: source.link_key(),
                     symbol: symbol.into(),
-                    quote: UnitId::SEED_AUD,
                 },
             )
         }

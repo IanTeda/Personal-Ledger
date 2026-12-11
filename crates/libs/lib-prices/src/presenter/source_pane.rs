@@ -195,10 +195,10 @@ fn values_group(input: &PaneInput<'_>, source: &PriceSource<'_>) -> ValuesGroup 
         .iter()
         .filter(|unit| source.is_named_by(&unit.link.source))
         .map(|unit| {
-            let quote = unit_of(input.units, unit.link.quote);
+            let quote = unit_of(input.units, unit.quote);
             let symbol = (!unit.link.symbol.is_empty())
                 .then(|| (msg::prices_pane_symbol(), unit.link.symbol.clone()));
-            let quoted_in = msg::prices_pane_quoted_in(&code_of(input.units, unit.link.quote));
+            let quoted_in = msg::prices_pane_quoted_in(&code_of(input.units, unit.quote));
             ValueLine {
                 code: unit.code.clone(),
                 name: unit.name.clone(),

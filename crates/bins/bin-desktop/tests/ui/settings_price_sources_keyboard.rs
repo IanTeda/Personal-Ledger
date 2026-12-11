@@ -1297,10 +1297,10 @@ fn a_scheduled_round_that_fails_shows_its_reason_in_last_updated_and_flags_the_r
             "Euro".into(),
             lib_core::UnitKind::Currency,
             lib_units::Precision::of_kind(lib_core::UnitKind::Currency),
+            lib_core::UnitId::SEED_AUD,
             lib_units::PriceLink {
                 source: "frankfurter".into(),
                 symbol: "EUR".into(),
-                quote: lib_core::UnitId::SEED_AUD,
             },
         ));
     });

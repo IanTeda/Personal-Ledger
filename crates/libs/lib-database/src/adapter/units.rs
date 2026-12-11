@@ -259,7 +259,7 @@ async fn upsert_unit(conn: &mut SqliteConnection, unit: &UnitRow) -> Result<()> 
         precision,
         unit.link.source,
         unit.link.symbol,
-        unit.link.quote,
+        unit.quote,
         unit.is_active,
         created_on,
     )
@@ -347,10 +347,10 @@ pub(crate) async fn read(conn: &mut SqliteConnection) -> Result<Rows> {
             name: row.name,
             kind: row.unit_kind,
             precision,
+            quote: row.quote_unit_id,
             link: PriceLink {
                 source: row.price_source,
                 symbol: row.price_symbol,
-                quote: row.quote_unit_id,
             },
             prices: prices.remove(&row.id).unwrap_or_default(),
             is_active: row.is_active,
@@ -452,7 +452,8 @@ mod tests {
                     code: row.code,
                     is_active: row.is_active,
                     precision: Precision::new(row.precision).expect("the contract's places fit"),
-                    link: PriceLink::manual(base),
+                    quote: base,
+                    link: PriceLink::manual(),
                     prices: Vec::new(),
                     ..template.clone()
                 })
@@ -662,7 +663,8 @@ mod tests {
                 name: code.into(),
                 kind: UnitKind::Currency,
                 precision: Precision::of_kind(UnitKind::Currency),
-                link: PriceLink::manual(UnitId::SEED_AUD),
+                quote: UnitId::SEED_AUD,
+                link: PriceLink::manual(),
                 created_on: lib_core::Date::ymd(2026, 9, 19),
             }
             .run(ports.units, &lib_units::fake::FakeUnitPricing::default())

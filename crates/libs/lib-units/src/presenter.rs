@@ -297,8 +297,8 @@ pub(crate) mod test_support {
     /// deleted; the sample's btc and vas are quoted in aud, which a delete refuses.
     pub fn unquote_aud(ports: &mut InMemoryPorts) {
         for unit in &mut ports.units.units {
-            if unit.link.quote == crate::UnitId::SEED_AUD {
-                unit.link.quote = unit.id;
+            if unit.quote == crate::UnitId::SEED_AUD {
+                unit.quote = unit.id;
             }
         }
     }

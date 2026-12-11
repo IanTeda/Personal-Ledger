@@ -394,7 +394,7 @@ impl PriceFetching {
         else {
             return;
         };
-        let Some(quote) = ports.units().unit(row.link.quote) else {
+        let Some(quote) = ports.units().unit(row.quote) else {
             return;
         };
         let secret = catalogue.key(source.id);

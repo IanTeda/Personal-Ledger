@@ -221,7 +221,7 @@ impl LedgerPrices {
                 };
                 let quote = ports
                     .units()
-                    .unit(unit.link.quote)
+                    .unit(unit.quote)
                     .map(|quote| quote.code)
                     .unwrap_or_default();
                 let asked = Asked {
@@ -244,7 +244,7 @@ impl LedgerPrices {
                     let Some(unit) = ports.units().unit(price.unit) else {
                         continue;
                     };
-                    let quote = ports.units().unit(unit.link.quote);
+                    let quote = ports.units().unit(unit.quote);
                     router.notify(Notice::Toast(
                         ToastKind::Success,
                         msg::prices_toast_price_fetched(

@@ -48,7 +48,7 @@ impl LedgerPricing {
         self.ports
             .borrow()
             .units()
-            .unit(unit.link.quote)
+            .unit(unit.quote)
             .map(|quote| quote.code)
             .unwrap_or_default()
     }
@@ -332,10 +332,10 @@ mod finer {
             code.into(),
             UnitKind::Currency,
             Precision::of_kind(UnitKind::Currency),
+            UnitId::SEED_AUD,
             PriceLink {
                 source: crate::entity::LinkKeyOf::link_key(source),
                 symbol: code.into(),
-                quote: UnitId::SEED_AUD,
             },
         );
         let id = unit.id;

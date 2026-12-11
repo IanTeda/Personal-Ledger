@@ -51,10 +51,7 @@ impl FetchNow {
         if source.endpoint().is_none() {
             return Err(Error::NotFetched);
         }
-        let quote = ports
-            .units()
-            .unit(unit.link.quote)
-            .ok_or(Error::QuoteGone)?;
+        let quote = ports.units().unit(unit.quote).ok_or(Error::QuoteGone)?;
         let wanted = [Wanted {
             unit: unit.id,
             link: unit.link,
@@ -86,10 +83,10 @@ mod tests {
             "Euro".into(),
             UnitKind::Currency,
             Precision::of_kind(UnitKind::Currency),
+            UnitId::SEED_AUD,
             PriceLink {
                 source: "frankfurter".into(),
                 symbol: "EUR".into(),
-                quote: UnitId::SEED_AUD,
             },
         );
         let id = unit.id;

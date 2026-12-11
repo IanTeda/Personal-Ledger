@@ -8936,10 +8936,10 @@ mod tests {
                 code.into(),
                 lib_core::UnitKind::Currency,
                 lib_units::Precision::of_kind(lib_core::UnitKind::Currency),
+                lib_core::UnitId::SEED_AUD,
                 lib_units::PriceLink {
                     source: "frankfurter".into(),
                     symbol: code.into(),
-                    quote: lib_core::UnitId::SEED_AUD,
                 },
             )
         }

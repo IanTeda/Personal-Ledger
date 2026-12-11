@@ -469,7 +469,8 @@ mod tests {
             "Ethereum".into(),
             UnitKind::Crypto,
             Precision::of_kind(UnitKind::Crypto),
-            PriceLink::manual(UnitId::SEED_AUD),
+            UnitId::SEED_AUD,
+            PriceLink::manual(),
         );
         units.upsert_unit(eth.clone());
 

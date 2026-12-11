@@ -316,7 +316,7 @@ fn unit_group(input: &PaneInput<'_>, unit: &UnitRow) -> UnitGroup {
 /// entry the last price set by hand and Add price source.
 fn linked_source(input: &PaneInput<'_>, unit: &UnitRow) -> SourceGroup {
     let heading = msg::units_price_sources_heading();
-    let quote = unit_of(input.units, unit.link.quote);
+    let quote = unit_of(input.units, unit.quote);
     let last_price = Fact::plain(
         msg::units_pane_last_price(),
         unit.last_price()
@@ -434,7 +434,7 @@ fn price_group(input: &PaneInput<'_>, unit: &UnitRow) -> PriceGroup {
     PriceGroup {
         heading: msg::units_pane_price(),
         facts: if priced {
-            price_figures(unit, unit_of(input.units, unit.link.quote), input.now)
+            price_figures(unit, unit_of(input.units, unit.quote), input.now)
         } else {
             Vec::new()
         },
@@ -445,7 +445,7 @@ fn price_group(input: &PaneInput<'_>, unit: &UnitRow) -> PriceGroup {
 /// The Accounts held in `unit`, each valued at the Unit's last price in its quote Unit.
 fn accounts_group(input: &PaneInput<'_>, unit: &UnitRow) -> AccountsGroup {
     let holdings = input.ports.holdings().unit_holdings(unit.id);
-    let quote = unit_of(input.units, unit.link.quote);
+    let quote = unit_of(input.units, unit.quote);
     let line = |name: String, kind: String, balance: &Money| AccountLine {
         name,
         kind,

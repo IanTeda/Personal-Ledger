@@ -73,7 +73,7 @@ impl DeleteUnit {
         };
         let quoted_by = units
             .iter()
-            .filter(|other| other.id != self.id && other.link.quote == self.id)
+            .filter(|other| other.id != self.id && other.quote == self.id)
             .count();
         if quoted_by > 0 {
             return Err(Error::QuotedBy(quoted_by));
@@ -219,7 +219,7 @@ mod tests {
             "BTC and VAS are quoted in AUD"
         );
 
-        ports.units.units[2].link.quote = UnitId::SEED_BTC;
+        ports.units.units[2].quote = UnitId::SEED_BTC;
         assert_eq!(
             refused(&mut ports, UnitId::SEED_AUD, Some(UnitId::SEED_VAS)),
             Error::QuotedBy(1)
@@ -234,7 +234,7 @@ mod tests {
     #[test]
     fn a_unit_quoted_only_by_itself_can_be_deleted() {
         let mut ports = InMemoryPorts::sample(test_support::now());
-        ports.units.units[1].link.quote = UnitId::SEED_BTC;
+        ports.units.units[1].quote = UnitId::SEED_BTC;
 
         delete(&mut ports, UnitId::SEED_BTC, None).expect("only BTC quotes BTC");
     }

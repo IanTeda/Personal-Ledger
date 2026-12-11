@@ -483,8 +483,8 @@ mod tests {
         );
         assert_eq!(*ports.borrow(), before, "a refused delete writes nothing");
 
-        ports.borrow_mut().units.units[2].link.quote = UnitId::SEED_AUD;
-        ports.borrow_mut().units.units[1].link.quote = UnitId::SEED_VAS;
+        ports.borrow_mut().units.units[2].quote = UnitId::SEED_AUD;
+        ports.borrow_mut().units.units[1].quote = UnitId::SEED_VAS;
         let mut dialog =
             DeleteUnitPresenter::new(shared, UnitId::SEED_AUD, DialogKeys::default()).unwrap();
         send(&mut dialog, typing("AUD").chain([DeleteUnitEvent::Confirm]));

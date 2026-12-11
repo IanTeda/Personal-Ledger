@@ -226,7 +226,7 @@ impl PriceSourceTest {
     ) -> Option<Notice> {
         let catalogue = fetching.borrow().catalogue();
         let source = catalogue.linked(&unit.link)?;
-        let quote = ports.units().unit(unit.link.quote)?;
+        let quote = ports.units().unit(unit.quote)?;
         Self::symbol_in_background(
             fetching,
             clock,
@@ -745,10 +745,10 @@ mod tests {
                 "Euro".into(),
                 UnitKind::Currency,
                 Precision::of_kind(UnitKind::Currency),
+                UnitId::SEED_AUD,
                 PriceLink {
                     source: "frankfurter".into(),
                     symbol: "EUR".into(),
-                    quote: UnitId::SEED_AUD,
                 },
             );
             on.ports().borrow_mut().units.units.push(unit.clone());

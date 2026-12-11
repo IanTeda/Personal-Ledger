@@ -138,7 +138,7 @@ pub fn move_bill_plans(fakes: &mut FakeStores, to: AccountId) {
 /// [`Harness::arrange`].
 pub fn unquote_units(fakes: &mut FakeStores) {
     for unit in &mut fakes.units.units.units {
-        unit.link.quote = unit.id;
+        unit.quote = unit.id;
     }
 }
 

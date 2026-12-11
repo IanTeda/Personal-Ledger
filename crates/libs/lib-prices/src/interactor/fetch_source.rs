@@ -100,10 +100,10 @@ mod tests {
             code.into(),
             UnitKind::Currency,
             Precision::of_kind(UnitKind::Currency),
+            UnitId::SEED_AUD,
             PriceLink {
                 source: crate::entity::LinkKeyOf::link_key(source),
                 symbol: code.into(),
-                quote: UnitId::SEED_AUD,
             },
         )
     }
@@ -202,7 +202,7 @@ mod tests {
         let usd = unit("USD", MANUAL_ENTRY);
         let mut btc_usd = unit("BTCUSD", COINGECKO);
         btc_usd.link.symbol = "bitcoin".into();
-        btc_usd.link.quote = usd.id;
+        btc_usd.quote = usd.id;
         let mut ask = on(vec![eth, btc_usd, usd]);
 
         assert_eq!(ask.run(COINGECKO), Ok(1));

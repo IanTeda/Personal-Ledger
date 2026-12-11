@@ -89,7 +89,7 @@ pub(super) struct HistoryInput<'a> {
 }
 
 pub(super) fn price_history(input: &HistoryInput<'_>, unit: &UnitRow) -> PriceHistory {
-    let quote = input.units.iter().find(|quote| quote.id == unit.link.quote);
+    let quote = input.units.iter().find(|quote| quote.id == unit.quote);
     let is_base = unit.id == input.base;
     let by_hand = manual(unit);
     let current = WeeklyPrice::week_of(input.today);

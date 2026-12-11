@@ -12,6 +12,7 @@ pub struct AddUnit {
     pub name: String,
     pub kind: UnitKind,
     pub precision: Precision,
+    pub quote: UnitId,
     pub link: PriceLink,
     /// The day the Unit is first stored, which its price history's floor reads (ADR-0043's
     /// backfill amendment).
@@ -34,13 +35,20 @@ impl AddUnit {
         if pricing.linked(&self.link).is_none() {
             return Err(Error::PriceSourceGone);
         }
-        if self.link.quote != self.id && units.unit(self.link.quote).is_none() {
+        if self.quote != self.id && units.unit(self.quote).is_none() {
             return Err(Error::QuoteGone);
         }
         let unit = UnitRow {
             id: self.id,
             created_on: Some(self.created_on),
-            ..UnitRow::new(self.code, self.name, self.kind, self.precision, self.link)
+            ..UnitRow::new(
+                self.code,
+                self.name,
+                self.kind,
+                self.precision,
+                self.quote,
+                self.link,
+            )
         };
         units.upsert_unit(unit.clone());
         Ok(unit)
@@ -55,13 +63,14 @@ mod tests {
     use crate::fake::{FakeUnitPricing, InMemoryPorts};
     use crate::presenter::test_support;
 
-    fn add(link: PriceLink) -> AddUnit {
+    fn add(quote: UnitId, link: PriceLink) -> AddUnit {
         AddUnit {
             id: UnitId::new(),
             code: "ETH".into(),
             name: "Ethereum".into(),
             kind: UnitKind::Crypto,
             precision: Precision::of_kind(UnitKind::Crypto),
+            quote,
             link,
             created_on: Date::ymd(2026, 9, 19),
         }
@@ -74,10 +83,11 @@ mod tests {
         let link = PriceLink {
             source: "coingecko".into(),
             symbol: "ethereum".into(),
-            quote: UnitId::SEED_AUD,
         };
 
-        let added = add(link.clone()).run(&mut ports.units, &sources).unwrap();
+        let added = add(UnitId::SEED_AUD, link.clone())
+            .run(&mut ports.units, &sources)
+            .unwrap();
 
         assert_eq!(
             (added.code.as_str(), added.name.as_str()),
@@ -95,7 +105,7 @@ mod tests {
         let mut ports = InMemoryPorts::sample(test_support::now());
         let sources = FakeUnitPricing::default();
 
-        let added = add(PriceLink::manual(UnitId::SEED_AUD))
+        let added = add(UnitId::SEED_AUD, PriceLink::manual())
             .run(&mut ports.units, &sources)
             .unwrap();
 
@@ -114,11 +124,10 @@ mod tests {
         let gone = PriceLink {
             source: "Gone broker".into(),
             symbol: "x".into(),
-            quote: UnitId::SEED_AUD,
         };
 
         assert_eq!(
-            add(gone).run(&mut ports.units, &sources),
+            add(UnitId::SEED_AUD, gone).run(&mut ports.units, &sources),
             Err(Error::PriceSourceGone)
         );
         assert_eq!(ports, before);
@@ -131,7 +140,7 @@ mod tests {
         let before = ports.clone();
 
         assert_eq!(
-            add(PriceLink::manual(UnitId::new())).run(&mut ports.units, &sources),
+            add(UnitId::new(), PriceLink::manual()).run(&mut ports.units, &sources),
             Err(Error::QuoteGone)
         );
         assert_eq!(ports, before);
@@ -146,12 +155,12 @@ mod tests {
 
         let added = AddUnit {
             id,
-            ..add(PriceLink::manual(id))
+            ..add(id, PriceLink::manual())
         }
         .run(&mut ports.units, &sources)
         .expect("a Unit may quote itself");
 
-        assert_eq!((added.id, added.link.quote), (id, id));
+        assert_eq!((added.id, added.quote), (id, id));
         assert_eq!(ports.units.units, [added]);
     }
 }

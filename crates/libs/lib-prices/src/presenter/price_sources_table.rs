@@ -1498,10 +1498,10 @@ mod tests {
                 "Euro".into(),
                 UnitKind::Currency,
                 Precision::of_kind(UnitKind::Currency),
+                UnitId::SEED_AUD,
                 PriceLink {
                     source: "frankfurter".into(),
                     symbol: "EUR".into(),
-                    quote: UnitId::SEED_AUD,
                 },
             );
             let eur = unit.id;
@@ -1650,12 +1650,13 @@ mod tests {
             assert_eq!(line.map(|line| line.price_source), Some("Rates".into()));
         }
 
-        /// Adds an active `code` on `link`, presses `f` on it, answers the one request sent with
+        /// Adds an active `code` on `link`, quoted in `quote`, presses `f` on it, answers the one request sent with
         /// `body` and returns that request and the Unit's last price as listed.
         fn fetch_answered(
             on: &mut Fetching,
             code: &str,
             kind: UnitKind,
+            quote: UnitId,
             link: PriceLink,
             body: &str,
         ) -> (crate::PriceRequest, String) {
@@ -1664,6 +1665,7 @@ mod tests {
                 code.into(),
                 kind,
                 Precision::of_kind(kind),
+                quote,
                 link,
             );
             let id = unit.id;
@@ -1693,10 +1695,10 @@ mod tests {
                 &mut on,
                 "ETH",
                 UnitKind::Crypto,
+                UnitId::SEED_AUD,
                 PriceLink {
                     source: "coingecko".into(),
                     symbol: "bitcoin".into(),
-                    quote: UnitId::SEED_AUD,
                 },
                 include_str!("../../fixtures/prices/coingecko_simple_price.json"),
             );
@@ -1716,10 +1718,10 @@ mod tests {
                 &mut on,
                 "BHP",
                 UnitKind::Equity,
+                UnitId::SEED_AUD,
                 PriceLink {
                     source: "yahoo-finance".into(),
                     symbol: "BHP.AX".into(),
-                    quote: UnitId::SEED_AUD,
                 },
                 include_str!("../../fixtures/prices/yahoo_chart.json"),
             );
@@ -1761,10 +1763,10 @@ mod tests {
                 &mut on,
                 "ABC",
                 UnitKind::Equity,
+                UnitId::SEED_AUD,
                 PriceLink {
                     source: source.name.clone(),
                     symbol: "ABC".into(),
-                    quote: UnitId::SEED_AUD,
                 },
                 r#"{"quote":{"last":"12.5"}}"#,
             );
@@ -1831,10 +1833,10 @@ mod tests {
                 "US dollar".into(),
                 UnitKind::Currency,
                 Precision::of_kind(UnitKind::Currency),
+                UnitId::SEED_AUD,
                 PriceLink {
                     source: "frankfurter".into(),
                     symbol: "USD".into(),
-                    quote: UnitId::SEED_AUD,
                 },
             );
             on.page.ports.borrow_mut().units.units.push(usd);
@@ -2317,10 +2319,10 @@ mod tests {
             "Euro".into(),
             UnitKind::Currency,
             Precision::of_kind(UnitKind::Currency),
+            UnitId::SEED_AUD,
             PriceLink {
                 source: "frankfurter".into(),
                 symbol: "EUR".into(),
-                quote: UnitId::SEED_AUD,
             },
         );
         eur.record_price("1.65".parse().expect("a decimal"), at.date_utc(), at);

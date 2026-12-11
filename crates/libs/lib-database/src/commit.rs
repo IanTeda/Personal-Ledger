@@ -270,7 +270,8 @@ mod tests {
                 name: "New Zealand dollar".into(),
                 kind: UnitKind::Currency,
                 precision: Precision::of_kind(UnitKind::Currency),
-                link: PriceLink::manual(UnitId::SEED_AUD),
+                quote: UnitId::SEED_AUD,
+                link: PriceLink::manual(),
                 created_on: lib_core::Date::ymd(2026, 9, 19),
             }
             .run(ports.units, &lib_units::fake::FakeUnitPricing::default())

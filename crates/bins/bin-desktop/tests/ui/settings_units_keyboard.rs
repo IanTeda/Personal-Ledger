@@ -1319,10 +1319,10 @@ fn eur_unpriced(fakes: &mut FakeStores) {
         "Euro".into(),
         lib_core::UnitKind::Currency,
         lib_units::Precision::of_kind(lib_core::UnitKind::Currency),
+        UnitId::SEED_AUD,
         lib_units::PriceLink {
             source: "frankfurter".into(),
             symbol: "EUR".into(),
-            quote: UnitId::SEED_AUD,
         },
     ));
 }
@@ -1418,10 +1418,10 @@ fn one_unit_on_each_fetching_source(fakes: &mut FakeStores) {
             code.into(),
             kind,
             lib_units::Precision::of_kind(kind),
+            UnitId::SEED_AUD,
             lib_units::PriceLink {
                 source: source.to_string(),
                 symbol: symbol.into(),
-                quote: UnitId::SEED_AUD,
             },
         ));
     }
@@ -2063,10 +2063,10 @@ fn custom_units(fakes: &mut FakeStores) {
             code.into(),
             lib_core::UnitKind::Custom,
             lib_units::Precision::of_kind(lib_core::UnitKind::Custom),
+            UnitId::SEED_AUD,
             lib_units::PriceLink {
                 source: source.to_string(),
                 symbol: code.into(),
-                quote: UnitId::SEED_AUD,
             },
         );
         unit.created_on = Some(common::today().add_days(-3 * 7));

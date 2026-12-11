@@ -104,7 +104,8 @@ pub fn base_unit_for(currency: Currency, created_on: Date) -> AddUnit {
         name: currency.name(),
         kind: UnitKind::Currency,
         precision: Precision::of_kind(UnitKind::Currency),
-        link: PriceLink::manual(id),
+        quote: id,
+        link: PriceLink::manual(),
         created_on,
     }
 }
@@ -138,7 +139,7 @@ fn checked(draft: AddUnit) -> Result<UnitRow> {
     if !is_fixed_key(&draft.link.source) {
         return Err(lib_units::Error::PriceSourceGone.into());
     }
-    if draft.link.quote != draft.id {
+    if draft.quote != draft.id {
         return Err(lib_units::Error::QuoteGone.into());
     }
     Ok(UnitRow {
@@ -149,6 +150,7 @@ fn checked(draft: AddUnit) -> Result<UnitRow> {
             name.to_string(),
             draft.kind,
             draft.precision,
+            draft.quote,
             draft.link,
         )
     })
@@ -197,7 +199,8 @@ mod tests {
             name: "Australian Dollar".into(),
             kind: UnitKind::Currency,
             precision: Precision::of_kind(UnitKind::Currency),
-            link: PriceLink::manual(id),
+            quote: id,
+            link: PriceLink::manual(),
             created_on: Date::ymd(2026, 9, 19),
         }
     }
@@ -310,10 +313,10 @@ mod tests {
             &mut port,
             AddUnit {
                 kind: UnitKind::Crypto,
+                quote: id,
                 link: PriceLink {
                     source: "coingecko".into(),
                     symbol: "bitcoin".into(),
-                    quote: id,
                 },
                 ..base
             },
@@ -349,7 +352,8 @@ mod tests {
     #[test]
     fn a_base_unit_quoted_in_another_unit_is_refused() {
         let (refusal, _) = refused(AddUnit {
-            link: PriceLink::manual(UnitId::new()),
+            quote: UnitId::new(),
+            link: PriceLink::manual(),
             ..aud()
         });
 
@@ -361,10 +365,10 @@ mod tests {
         let base = aud();
         let id = base.id;
         let (refusal, _) = refused(AddUnit {
+            quote: id,
             link: PriceLink {
                 source: "Broker".into(),
                 symbol: "x".into(),
-                quote: id,
             },
             ..base
         });
@@ -425,7 +429,7 @@ mod tests {
                 (code, name, UnitKind::Currency),
                 "{locale}"
             );
-            assert_eq!(base.link, PriceLink::manual(base.id));
+            assert_eq!((base.quote, &base.link), (base.id, &PriceLink::manual()));
             let mut port = InMemoryLedgerCreation::default();
             assert!(create(&mut port, base).0.is_ok(), "{locale}");
         }

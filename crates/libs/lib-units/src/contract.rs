@@ -238,6 +238,7 @@ fn add_unit(
     sources: &FakeUnitPricing,
     code: &str,
     kind: UnitKind,
+    quote: UnitId,
     link: PriceLink,
 ) -> UnitRow {
     AddUnit {
@@ -246,6 +247,7 @@ fn add_unit(
         name: code.to_uppercase(),
         kind,
         precision: Precision::of_kind(kind),
+        quote,
         link,
         created_on: sample_now().date_utc(),
     }
@@ -266,10 +268,10 @@ pub fn written_rows_reload_the_same<F: PortsFactory>(factory: &mut F) {
         &sources,
         "EUR",
         UnitKind::Currency,
+        UnitId::SEED_AUD,
         PriceLink {
             source: source.name.clone(),
             symbol: "EUR".into(),
-            quote: UnitId::SEED_AUD,
         },
     );
     let split = ports.split_mut(&usage);
@@ -280,7 +282,8 @@ pub fn written_rows_reload_the_same<F: PortsFactory>(factory: &mut F) {
         kind: UnitKind::Equity,
         // Off Equity's 2, so a stored Precision, not a default, is what reloads.
         precision: Precision::new(4).expect("in range"),
-        link: PriceLink::manual(eur.id),
+        quote: eur.id,
+        link: PriceLink::manual(),
     }
     .run(split.units, &no_sources())
     .expect("VAS is on the sample");
@@ -310,7 +313,8 @@ pub fn deleting_the_base_unit_with_a_move_lands_in_order<F: PortsFactory>(factor
         &no_sources(),
         "USD",
         UnitKind::Currency,
-        PriceLink::manual(UnitId::SEED_AUD),
+        UnitId::SEED_AUD,
+        PriceLink::manual(),
     );
     let split = ports.split_mut(&usage);
     SetBaseUnit(usd.id)
@@ -366,7 +370,7 @@ pub fn a_gone_quote_unit_is_refused_and_writes_nothing<F: PortsFactory>(factory:
     let usage = InMemoryUnitUsage::default();
     let mut ports = factory.create(InMemoryPorts::sample(sample_now()));
     let before = snapshot(&mut ports);
-    let gone = PriceLink::manual(UnitId::new());
+    let gone = UnitId::new();
 
     let split = ports.split_mut(&usage);
     let refusal = AddUnit {
@@ -375,7 +379,8 @@ pub fn a_gone_quote_unit_is_refused_and_writes_nothing<F: PortsFactory>(factory:
         name: "ETH".into(),
         kind: UnitKind::Crypto,
         precision: Precision::of_kind(UnitKind::Crypto),
-        link: gone.clone(),
+        quote: gone,
+        link: PriceLink::manual(),
         created_on: sample_now().date_utc(),
     }
     .run(split.units, &no_sources())
@@ -390,7 +395,8 @@ pub fn a_gone_quote_unit_is_refused_and_writes_nothing<F: PortsFactory>(factory:
         name: "BTC".into(),
         kind: UnitKind::Crypto,
         precision: Precision::of_kind(UnitKind::Crypto),
-        link: gone,
+        quote: gone,
+        link: PriceLink::manual(),
     }
     .run(split.units, &no_sources())
     .expect_err("the quote names no Unit");
@@ -413,7 +419,8 @@ pub fn a_gone_quote_unit_is_refused_and_writes_nothing<F: PortsFactory>(factory:
         name: "ETH".into(),
         kind: UnitKind::Crypto,
         precision: Precision::of_kind(UnitKind::Crypto),
-        link: PriceLink::manual(id),
+        quote: id,
+        link: PriceLink::manual(),
         created_on: sample_now().date_utc(),
     }
     .run(split.units, &no_sources())
@@ -435,10 +442,10 @@ pub fn a_link_to_a_source_the_device_lacks_reloads_unchanged<F: PortsFactory>(fa
         &sources,
         "XAU",
         UnitKind::Commodity,
+        UnitId::SEED_AUD,
         PriceLink {
             source: "Doomed prices".into(),
             symbol: "gold".into(),
-            quote: UnitId::SEED_AUD,
         },
     );
     let mut ports = factory.reload(ports);
@@ -472,7 +479,8 @@ pub fn weekly_prices_reload_and_a_quote_change_clears_them<F: PortsFactory>(fact
         &no_sources(),
         "ETH",
         UnitKind::Crypto,
-        PriceLink::manual(UnitId::SEED_AUD),
+        UnitId::SEED_AUD,
+        PriceLink::manual(),
     );
     let day = |d: u8| Date::ymd(2026, 10, d);
     let at = |d: u8| Timestamp::at(day(d), TimeOfDay::hms(9, 0, 0));
@@ -497,7 +505,8 @@ pub fn weekly_prices_reload_and_a_quote_change_clears_them<F: PortsFactory>(fact
             name: "Bitcoin".into(),
             kind: UnitKind::Crypto,
             precision: Precision::of_kind(UnitKind::Crypto),
-            link: PriceLink::manual(quote),
+            quote,
+            link: PriceLink::manual(),
         }
         .run(split.units, &no_sources())
         .expect("BTC is on the sample")
@@ -540,14 +549,14 @@ pub fn recording_price_history_fills_only_the_empty_weeks<F: PortsFactory>(facto
     let link = PriceLink {
         source: "frankfurter".into(),
         symbol: "EUR".into(),
-        quote: UnitId::SEED_AUD,
     };
     let eur = add_unit(
         ports.split_mut(&usage),
         &no_sources(),
         "EUR",
         UnitKind::Currency,
-        PriceLink::manual(UnitId::SEED_AUD),
+        UnitId::SEED_AUD,
+        PriceLink::manual(),
     );
     let day = |d: u8| Date::ymd(2026, 10, d);
     let at = Timestamp::at(day(21), TimeOfDay::hms(9, 0, 0));
@@ -566,6 +575,7 @@ pub fn recording_price_history_fills_only_the_empty_weeks<F: PortsFactory>(facto
             name: "EUR".into(),
             kind: UnitKind::Currency,
             precision: Precision::of_kind(UnitKind::Currency),
+            quote: UnitId::SEED_AUD,
             link,
         }
         .run(split.units, &no_sources())
@@ -647,7 +657,8 @@ pub fn a_failed_write_reloads_and_reports<F: PortsFactory>(factory: &mut F) {
         &no_sources(),
         "EUR",
         UnitKind::Currency,
-        PriceLink::manual(UnitId::SEED_AUD),
+        UnitId::SEED_AUD,
+        PriceLink::manual(),
     );
     factory.commit(&mut ports);
 

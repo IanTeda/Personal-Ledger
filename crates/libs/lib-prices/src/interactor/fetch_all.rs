@@ -50,10 +50,10 @@ mod tests {
             code.into(),
             UnitKind::Currency,
             Precision::of_kind(UnitKind::Currency),
+            UnitId::SEED_AUD,
             PriceLink {
                 source: crate::entity::LinkKeyOf::link_key(source),
                 symbol: symbol.into(),
-                quote: UnitId::SEED_AUD,
             },
         )
     }

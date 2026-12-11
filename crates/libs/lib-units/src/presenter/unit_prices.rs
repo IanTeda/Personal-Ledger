@@ -271,7 +271,7 @@ impl Presenter for UnitPricesPresenter {
         let units = ports.units().units();
         drop(ports);
         let unit = units.iter().find(|unit| unit.id == self.unit);
-        let quote = unit.and_then(|unit| units.iter().find(|quote| quote.id == unit.link.quote));
+        let quote = unit.and_then(|unit| units.iter().find(|quote| quote.id == unit.quote));
         let (first, last) = self.window();
         let (shown, empty) = match unit {
             Some(unit) => self.shown(unit, (first, last)),

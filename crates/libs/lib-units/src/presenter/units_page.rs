@@ -630,7 +630,7 @@ impl UnitsPagePresenter {
                     fetch_failed_tag.clone(),
                 ];
                 let last = unit.last_price();
-                let quote = units.iter().find(|quote| quote.id == unit.link.quote);
+                let quote = units.iter().find(|quote| quote.id == unit.quote);
                 UnitLine {
                     id: unit.id,
                     code: unit.code.clone(),
@@ -2124,10 +2124,10 @@ mod tests {
                 "Euro".into(),
                 UnitKind::Currency,
                 Precision::of_kind(UnitKind::Currency),
+                UnitId::SEED_AUD,
                 PriceLink {
                     source: "frankfurter".into(),
                     symbol: "EUR".into(),
-                    quote: UnitId::SEED_AUD,
                 },
             );
             let eur = unit.id;

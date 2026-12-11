@@ -176,7 +176,7 @@ impl UnitFormPresenter {
     ) -> Option<Self> {
         let unit = ports.borrow().units().unit(id)?;
         let mut form = Self::blank(ports, pricing, clock, keys);
-        if let Some(quote) = Some(unit.link.quote)
+        if let Some(quote) = Some(unit.quote)
             .filter(|quote| form.quote.options().iter().any(|c| c.value == *quote))
             .or_else(|| form.base())
         {
@@ -676,12 +676,16 @@ impl UnitFormPresenter {
             && (self.is_manual() || self.quote.chosen().is_some())
     }
 
-    /// The link the form describes for Unit `id`. A Manual entry link keeps no Symbol and never
-    /// reads its quote, so with no Units at all the Unit is quoted in itself.
-    fn link(&self, id: UnitId) -> PriceLink {
-        let quote = self.quote.chosen().copied().unwrap_or(id);
+    /// The quote Unit the form describes for Unit `id`. Manual entry never reads it, so with no
+    /// Units at all the Unit is quoted in itself.
+    fn quote(&self, id: UnitId) -> UnitId {
+        self.quote.chosen().copied().unwrap_or(id)
+    }
+
+    /// The link the form describes. A Manual entry link keeps no Symbol.
+    fn link(&self) -> PriceLink {
         if self.is_manual() {
-            PriceLink::manual(quote)
+            PriceLink::manual()
         } else {
             PriceLink {
                 source: self.chosen_source().map_or_else(
@@ -689,7 +693,6 @@ impl UnitFormPresenter {
                     |source| source.key.clone(),
                 ),
                 symbol: self.symbol.text().trim().to_string(),
-                quote,
             }
         }
     }
@@ -700,11 +703,12 @@ impl UnitFormPresenter {
             return;
         };
         let id = self.editing.unwrap_or_else(UnitId::new);
-        let (code, name, kind, link) = (
+        let (code, name, kind, quote, link) = (
             self.code.text().to_string(),
             self.name.text().to_string(),
             self.kind(),
-            self.link(id),
+            self.quote(id),
+            self.link(),
         );
         let saved = {
             let mut ports = self.ports.borrow_mut();
@@ -716,6 +720,7 @@ impl UnitFormPresenter {
                     name,
                     kind,
                     precision,
+                    quote,
                     link,
                     created_on: self.clock.now().date_utc(),
                 }
@@ -727,6 +732,7 @@ impl UnitFormPresenter {
                     name,
                     kind,
                     precision,
+                    quote,
                     link,
                 }
                 .run(ports.units, &*self.pricing)
@@ -960,12 +966,14 @@ mod tests {
         let ports = ports.borrow();
         let added = ports.units.units.last().expect("ETH was added");
         assert_eq!(
-            added.link,
-            PriceLink {
-                source: "coingecko".into(),
-                symbol: "ethereum".into(),
-                quote: UnitId::SEED_AUD,
-            }
+            (added.quote, &added.link),
+            (
+                UnitId::SEED_AUD,
+                &PriceLink {
+                    source: "coingecko".into(),
+                    symbol: "ethereum".into(),
+                }
+            )
         );
         assert_eq!(added.created_on, Some(form_day()));
     }
@@ -1235,7 +1243,7 @@ mod tests {
 
         let added = ports.borrow().units.units.clone();
         assert_eq!(added.len(), 1, "{:?}", form.view_model().refusal);
-        assert_eq!(added[0].link.quote, added[0].id);
+        assert_eq!(added[0].quote, added[0].id);
     }
 
     #[test]
