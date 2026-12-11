@@ -536,8 +536,7 @@ impl PriceSourceFormPresenter {
 
     /// The Edit form for source `id`: a built-in's name, Updates and any key it takes, or a Custom
     /// source's every field, its key only as whether one is saved. `ports` are the Open Ledger's,
-    /// `None` with none open. `None` for Manual entry, which has nothing to edit, or a source that
-    /// is gone.
+    /// `None` with none open. `None` for a source that is gone.
     pub fn edit(
         ports: Option<SharedPorts>,
         sources: SharedPriceSources,
@@ -555,7 +554,6 @@ impl PriceSourceFormPresenter {
             .map(|path| path.display().to_string());
         form.keys_writable = form.overridden_by.is_none();
         match source.origin {
-            SourceOrigin::ManualEntry => return None,
             SourceOrigin::BuiltIn(built_in) => {
                 form.mode = Mode::EditBuiltIn(id);
                 let (_, quote) = form.quote();
@@ -1518,7 +1516,6 @@ impl PriceSourceFormPresenter {
                 router.close(Some(PriceSourcesOutcome::SourceSaved { name, key_stored }));
                 None
             }
-            Err(Error::ChangeManualEntry) => Some(msg::prices_refusal_manual_entry()),
             Err(Error::BuiltInEndpoint) => Some(msg::prices_refusal_built_in_endpoint()),
             Err(Error::PriceSourceGone) => Some(lib_units::msg::units_refusal_price_source_gone()),
             Err(Error::SourceOverridden) => Some(msg::prices_refusal_source_overridden(
@@ -1587,7 +1584,7 @@ mod tests {
     use std::rc::Rc;
 
     use crate::fake::{InMemoryPorts, InMemoryPriceSourcesFile, RecordingRouter, RouterCall};
-    use crate::{BuiltInOverride, COINGECKO, CustomSource, MANUAL_ENTRY, PriceSourceRecord};
+    use crate::{BuiltInOverride, COINGECKO, CustomSource, PriceSourceRecord};
     use lib_toast::Notice;
     use lib_viper::view::SecretView;
 
@@ -1732,7 +1729,7 @@ mod tests {
                 DialogKeys::default()
             )
             .is_none(),
-            "aud's Manual entry is on every device"
+            "aud's source is on every device"
         );
         let btc = ports.borrow().units.units[1].id;
         let mut form =
@@ -2430,18 +2427,8 @@ mod tests {
     }
 
     #[test]
-    fn manual_entry_has_no_edit_form_and_a_source_removed_under_one_is_refused_as_text() {
+    fn a_source_removed_under_an_edit_form_is_refused_as_text() {
         let (_ports, shared, sources) = sourced();
-        assert!(
-            PriceSourceFormPresenter::edit(
-                Some(shared.clone()),
-                sources.clone(),
-                MANUAL_ENTRY,
-                DialogKeys::default()
-            )
-            .is_none()
-        );
-
         let mut add = PriceSourceFormPresenter::add(
             Some(shared.clone()),
             sources.clone(),

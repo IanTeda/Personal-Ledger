@@ -33,7 +33,7 @@ impl PriceFetching {
     /// its last response comes back, through [`crate::interactor::RecordFetchedPrices`], and tells
     /// no one.
     ///
-    /// Never fetches a Unit on Manual entry or on a Manual only source, a deactivated Unit or the
+    /// Never fetches a Unit with no source or on a Manual only source, a deactivated Unit or the
     /// base Unit, and leaves a source with a round already in flight alone, as it does a source or
     /// Unit still backing off a failure and a source the Unit prices view is asking for finer
     /// prices. A Unit this Client fetched on another link is due at once. A source needing a key
@@ -73,7 +73,6 @@ impl PriceFetching {
                     | Error::PriceSourceGone
                     | Error::QuoteGone
                     | Error::DeleteBuiltIn
-                    | Error::ChangeManualEntry
                     | Error::BuiltInEndpoint
                     // `NotFetched` can't reach this arm: `due` keeps only Units whose source has an
                     // endpoint, so `start_round` never refuses a due round with it.
@@ -167,7 +166,7 @@ impl PriceFetching {
     /// already answered with nothing. Only sends, at `now`: each Unit's weeks land through
     /// [`Self::land`] for the writer. Returns how many Units' history was queued.
     ///
-    /// Never backfills a Unit on Manual entry, a deactivated Unit, the base Unit or a Unit on a
+    /// Never backfills a Unit with no source, a deactivated Unit, the base Unit or a Unit on a
     /// source with no history request. One request per source is in flight at a time, the Unit
     /// with the oldest gap first, each paced by the source's call rate behind the calls a person
     /// asked for. A source needing a key this Client doesn't have fails the Unit's history Key

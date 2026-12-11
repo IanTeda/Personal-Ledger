@@ -12,17 +12,11 @@ use lib_units::{
 use super::fetch_text::{Asked, failure_detail, failure_name, last_fetched};
 use crate::fetching::{self, SharedFetching};
 use crate::protocols::{SharedPriceSources, SourceCatalogue};
-use crate::{MANUAL_ENTRY, PriceSource, pricing_source};
+use crate::{PriceSource, pricing_source};
 
-/// Every source in `catalogue`, as the Units Presenters read them: never Manual entry, which no
-/// Unit links to, as a Unit priced by hand has no link (ADR-0078).
+/// Every source in `catalogue`, as the Units Presenters read them.
 fn pricing_sources(catalogue: &SourceCatalogue) -> Vec<PricingSource> {
-    catalogue
-        .sources()
-        .iter()
-        .filter(|source| source.id != MANUAL_ENTRY)
-        .map(pricing_source)
-        .collect()
+    catalogue.sources().iter().map(pricing_source).collect()
 }
 
 /// The source `link` names in `catalogue`, built alone rather than with every other source.

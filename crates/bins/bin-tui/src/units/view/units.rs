@@ -1471,7 +1471,7 @@ mod tests {
     }
 
     #[test]
-    fn p_in_the_prices_view_sets_a_manual_entry_units_price_and_the_table_shows_it() {
+    fn p_in_the_prices_view_sets_a_priced_by_hand_units_price_and_the_table_shows_it() {
         let mut view = units_view();
         view.send(UnitsPageEvent::Select(UnitsRow::Unit(UnitId::SEED_VAS)));
         view.handle_key(key(KeyCode::Enter));
@@ -1561,7 +1561,7 @@ mod tests {
     }
 
     #[test]
-    fn at_x_large_p_on_a_manual_entry_unit_sets_its_price_and_the_pane_shows_it() {
+    fn at_x_large_p_on_a_priced_by_hand_unit_sets_its_price_and_the_pane_shows_it() {
         let mut view = units_view();
         view.set_window_size(WindowSize::XLarge);
         view.send(UnitsPageEvent::Select(UnitsRow::Unit(UnitId::SEED_VAS)));

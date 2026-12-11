@@ -202,7 +202,7 @@ impl InMemoryPriceSourcesFile {
     }
 }
 
-/// A device holding no Price Sources but the built-ins and Manual entry, shared, for a test that
+/// A device holding no Price Sources but the built-ins, shared, for a test that
 /// never reads them back.
 pub fn no_sources() -> SharedPriceSources {
     Rc::new(InMemoryPriceSourcesFile::default())

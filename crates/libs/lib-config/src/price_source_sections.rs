@@ -28,7 +28,7 @@
 //! ```
 //!
 //! A built-in's identity is its fixed key, the header's slug (`coingecko`, `yahoo-finance`,
-//! `frankfurter`; Manual entry never has a section); a Custom source's is its `name`, trimmed and
+//! `frankfurter`); a Custom source's is its `name`, trimmed and
 //! case-folded. A built-in's section holds `name`, `updates` and an optional `api_key`; a Custom
 //! source's adds its endpoint. The keys and their pairings are read here as refusals. A section is
 //! read strictly, as an Assistant's is: a key it doesn't know,
@@ -56,7 +56,7 @@ pub(crate) fn is_price_source_header(line: &str) -> bool {
     header_name(line).is_some_and(|name| name.starts_with(SECTION_PREFIX))
 }
 
-/// A built-in source, named by a fixed key (Manual entry is code and has no section).
+/// A built-in source, named by a fixed key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConfBuiltIn {
     CoinGecko,
@@ -747,7 +747,7 @@ mod tests {
             // A history request comes whole.
             (format!("{CUSTOM}history_request = /h\n"), 7),
             (format!("{CUSTOM}{}", history.replace("points", "grid")), 11),
-            // A built-in holds no endpoint, and Manual entry has no section.
+            // A built-in holds no endpoint.
             (format!("{BUILT_IN}address = x\n"), 4),
             (format!("{BUILT_IN}headers = x\n"), 4),
             (format!("{BUILT_IN}key_name = x\n"), 4),

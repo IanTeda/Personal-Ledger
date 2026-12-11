@@ -6,7 +6,7 @@ use crate::fetching::PriceFetching;
 use crate::protocols::UnitsPorts;
 
 /// Ask every fetching Price Source for its Units' prices straight away: one [`FetchSource`] round
-/// per source, in the order the sources list. A source on Manual entry is not asked.
+/// per source, in the order the sources list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FetchAll;
 

@@ -2,8 +2,8 @@
 //!
 //! The built-in sources are a `const` table here, referenced by id, so an app update that fixes a
 //! provider's address fixes it on every Ledger at once (ADR-0043). A Ledger stores only what a
-//! person changed: a built-in's name and Updates override, or a whole Custom source. Manual entry
-//! is the fallback every Unit can sit on: it prices every Kind and never fetches. API keys are
+//! person changed: a built-in's name and Updates override, or a whole Custom source. A Unit with
+//! no source is priced by hand and has no row here. API keys are
 //! never stored here, only the name of the parameter or header that carries one.
 
 use std::borrow::Cow;
@@ -12,13 +12,6 @@ use lib_core::{PriceSourceId, Timestamp, UnitKind};
 use lib_units::{Grain, PricingSource, UnitRow, Updates, same_name};
 
 use crate::fetching::CallRate;
-
-/// Manual entry's id, the catalogue's row until it leaves the Price Sources table (#1902). No
-/// Unit links to it: a Unit priced by hand has no link (ADR-0078).
-pub const MANUAL_ENTRY: PriceSourceId = PriceSourceId::seed(0);
-
-/// The key the catalogue's Manual entry row is named by, which a Custom source's name may not take.
-pub const MANUAL_ENTRY_KEY: &str = "manual";
 
 /// The built-ins' ids. These ids are fixed for good, not sample seeds: a device refers to the
 /// built-ins by them.
@@ -477,12 +470,11 @@ impl PriceSourceRecord {
 /// What a listed source is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SourceOrigin<'a> {
-    ManualEntry,
     BuiltIn(&'static BuiltInSource),
     Custom(&'a CustomSource),
 }
 
-/// A source as a Client lists it: Manual entry, a built-in with any override applied, or a Custom
+/// A source as a Client lists it: a built-in with any override applied, or a Custom
 /// source.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PriceSource<'a> {
@@ -493,11 +485,9 @@ pub struct PriceSource<'a> {
 }
 
 impl<'a> PriceSource<'a> {
-    /// What a Unit's link names it by: Manual entry's and a built-in's fixed key, a Custom
-    /// source's name.
+    /// What a Unit's link names it by: a built-in's fixed key, a Custom source's name.
     pub fn link_key(&self) -> &'a str {
         match self.origin {
-            SourceOrigin::ManualEntry => MANUAL_ENTRY_KEY,
             SourceOrigin::BuiltIn(source) => source.key,
             SourceOrigin::Custom(source) => source.name.as_str(),
         }
@@ -507,7 +497,7 @@ impl<'a> PriceSource<'a> {
     /// trimmed and ignoring case, as its uniqueness is judged.
     pub fn is_named_by(&self, key: &str) -> bool {
         match self.origin {
-            SourceOrigin::ManualEntry | SourceOrigin::BuiltIn(_) => self.link_key() == key,
+            SourceOrigin::BuiltIn(_) => self.link_key() == key,
             SourceOrigin::Custom(source) => same_name(&source.name, key),
         }
     }
@@ -519,12 +509,12 @@ impl<'a> PriceSource<'a> {
             .is_some_and(|link| self.is_named_by(&link.source))
     }
 
-    /// Whether it can price a Unit of `kind`: a built-in only its own Kinds, Manual entry and a
-    /// Custom source every Kind.
+    /// Whether it can price a Unit of `kind`: a built-in only its own Kinds, a Custom source
+    /// every Kind.
     pub fn prices(&self, kind: UnitKind) -> bool {
         match self.origin {
             SourceOrigin::BuiltIn(source) => source.kinds.contains(&kind),
-            SourceOrigin::ManualEntry | SourceOrigin::Custom(_) => true,
+            SourceOrigin::Custom(_) => true,
         }
     }
 
@@ -532,12 +522,12 @@ impl<'a> PriceSource<'a> {
     pub fn history_depth(&self) -> Option<u32> {
         match self.origin {
             SourceOrigin::BuiltIn(source) => source.history_depth,
-            SourceOrigin::ManualEntry | SourceOrigin::Custom(_) => None,
+            SourceOrigin::Custom(_) => None,
         }
     }
 
     /// The grains the Unit prices view can show its Units at: Week always, Day for a source with a
-    /// history request, and Hour for a built-in with an hourly one. Manual entry offers Week only.
+    /// history request, and Hour for a built-in with an hourly one.
     pub fn grains(&self) -> Vec<Grain> {
         [Grain::Week, Grain::Day, Grain::Hour]
             .into_iter()
@@ -549,7 +539,7 @@ impl<'a> PriceSource<'a> {
     /// a grain it doesn't offer.
     pub(crate) fn fine_history(&self, grain: Grain) -> Option<&HistoryEndpoint> {
         match (grain, self.origin) {
-            (Grain::Week, _) | (_, SourceOrigin::ManualEntry) => None,
+            (Grain::Week, _) => None,
             (Grain::Day, _) => self.endpoint()?.history.as_deref(),
             (Grain::Hour, SourceOrigin::BuiltIn(source)) => source.hourly,
             (Grain::Hour, SourceOrigin::Custom(_)) => None,
@@ -565,10 +555,9 @@ impl<'a> PriceSource<'a> {
         }
     }
 
-    /// How it is asked for a price; Manual entry never fetches, so has none.
+    /// How it is asked for a price.
     pub fn endpoint(&self) -> Option<&Endpoint> {
         match self.origin {
-            SourceOrigin::ManualEntry => None,
             SourceOrigin::BuiltIn(source) => Some(&source.endpoint),
             SourceOrigin::Custom(source) => Some(&source.endpoint),
         }
@@ -599,7 +588,7 @@ pub fn pricing_source(source: &PriceSource<'_>) -> PricingSource {
             SourceOrigin::BuiltIn(built_in) if built_in.attribution_everywhere => {
                 built_in.attribution.map(|text| text())
             }
-            SourceOrigin::BuiltIn(_) | SourceOrigin::Custom(_) | SourceOrigin::ManualEntry => None,
+            SourceOrigin::BuiltIn(_) | SourceOrigin::Custom(_) => None,
         },
         address: source
             .endpoint()
@@ -610,18 +599,8 @@ pub fn pricing_source(source: &PriceSource<'_>) -> PricingSource {
     }
 }
 
-/// Every source, sorted by its current name ignoring case, with nothing pinned. Manual entry's
-/// name is a Message, so the Client passes it in as `manual_name` and it sorts in with the rest.
-pub fn price_sources<'a>(
-    records: &'a [PriceSourceRecord],
-    manual_name: &'a str,
-) -> Vec<PriceSource<'a>> {
-    let manual = PriceSource {
-        id: MANUAL_ENTRY,
-        name: manual_name,
-        updates: Updates::ManualOnly,
-        origin: SourceOrigin::ManualEntry,
-    };
+/// Every source, sorted by its current name ignoring case, with nothing pinned.
+pub fn price_sources(records: &[PriceSourceRecord]) -> Vec<PriceSource<'_>> {
     let built_ins = BUILT_IN_SOURCES.iter().map(|source| {
         let stored = records.iter().find_map(|record| match record {
             PriceSourceRecord::BuiltIn(stored) if stored.id == source.id => Some(stored),
@@ -643,28 +622,21 @@ pub fn price_sources<'a>(
         }),
         PriceSourceRecord::BuiltIn(_) => None,
     });
-    let mut sources: Vec<_> = std::iter::once(manual)
-        .chain(built_ins)
-        .chain(customs)
-        .collect();
+    let mut sources: Vec<_> = built_ins.chain(customs).collect();
     sources.sort_by_cached_key(|source| (source.name.to_lowercase(), source.id));
     sources
 }
 
-/// Whether a link naming `key` finds its source on this device: Manual entry, a built-in or a
+/// Whether a link naming `key` finds its source on this device: a built-in or a
 /// stored Custom source. A link that doesn't reads Not on this device.
 pub fn price_source_exists(records: &[PriceSourceRecord], key: &str) -> bool {
-    linked_source(records, "", key).is_some()
+    linked_source(records, key).is_some()
 }
 
 /// The source a link naming `key` names, or `None` when this device lacks it: the Unit then reads
 /// Not on this device, kept as it is and never fetched (`GLOSSARY.md`'s Price Source).
-pub fn linked_source<'a>(
-    records: &'a [PriceSourceRecord],
-    manual_name: &'a str,
-    key: &str,
-) -> Option<PriceSource<'a>> {
-    price_sources(records, manual_name)
+pub fn linked_source<'a>(records: &'a [PriceSourceRecord], key: &str) -> Option<PriceSource<'a>> {
+    price_sources(records)
         .into_iter()
         .find(|source| source.is_named_by(key))
 }
@@ -675,8 +647,7 @@ pub fn linked_source<'a>(
 pub fn custom_name_refusal(records: &[PriceSourceRecord], name: &str) -> Option<crate::Error> {
     let reserved = BUILT_IN_SOURCES
         .iter()
-        .flat_map(|source| [source.name, source.key])
-        .chain([MANUAL_ENTRY_KEY]);
+        .flat_map(|source| [source.name, source.key]);
     if reserved
         .into_iter()
         .any(|reserved| same_name(reserved, name))
@@ -692,22 +663,20 @@ pub fn custom_name_refusal(records: &[PriceSourceRecord], name: &str) -> Option<
 /// The source `id`, if it exists.
 pub fn price_source<'a>(
     records: &'a [PriceSourceRecord],
-    manual_name: &'a str,
     id: PriceSourceId,
 ) -> Option<PriceSource<'a>> {
-    price_sources(records, manual_name)
+    price_sources(records)
         .into_iter()
         .find(|source| source.id == id)
 }
 
 /// The sources able to price a Unit of `kind`, in [`price_sources`]' order: the built-ins for that
-/// Kind, Manual entry and every Custom source.
+/// Kind and every Custom source.
 pub fn sources_for_kind<'a>(
     records: &'a [PriceSourceRecord],
-    manual_name: &'a str,
     kind: UnitKind,
 ) -> Vec<PriceSource<'a>> {
-    price_sources(records, manual_name)
+    price_sources(records)
         .into_iter()
         .filter(|source| source.prices(kind))
         .collect()
@@ -814,7 +783,7 @@ pub fn remove_custom_source(
     }
 }
 
-/// What a test's link names a source by: a built-in's or Manual entry's id, or a Custom source's
+/// What a test's link names a source by: a built-in's id, or a Custom source's
 /// name.
 #[cfg(test)]
 pub(crate) trait LinkKeyOf {
@@ -824,9 +793,6 @@ pub(crate) trait LinkKeyOf {
 #[cfg(test)]
 impl LinkKeyOf for PriceSourceId {
     fn link_key(self) -> String {
-        if self == MANUAL_ENTRY {
-            return MANUAL_ENTRY_KEY.to_string();
-        }
         built_in(self)
             .map(|source| source.key.to_string())
             .unwrap_or_else(|| panic!("a test names a Custom source by its name, not {self}"))
@@ -845,8 +811,6 @@ mod tests {
     use super::*;
     use crate::sample_units;
 
-    const MANUAL: &str = "Manual entry";
-
     #[test]
     fn the_built_ins_keys_are_the_fixed_keys_lib_units_names_exactly() {
         let keys: Vec<&str> = BUILT_IN_SOURCES.iter().map(|source| source.key).collect();
@@ -856,12 +820,7 @@ mod tests {
     #[test]
     fn the_sources_read_as_lib_units_fake_pricing_holds_them() {
         crate::presenter::test_support::locale();
-        // Manual entry stays in the catalogue until it leaves the table, but no Unit links to it.
-        let sources: Vec<PricingSource> = price_sources(&[], MANUAL)
-            .iter()
-            .filter(|source| source.id != MANUAL_ENTRY)
-            .map(pricing_source)
-            .collect();
+        let sources: Vec<PricingSource> = price_sources(&[]).iter().map(pricing_source).collect();
         assert_eq!(sources, lib_units::fake::sample_sources());
     }
 
@@ -928,9 +887,8 @@ mod tests {
     }
 
     #[test]
-    fn built_in_ids_are_distinct_and_none_is_manual_entry() {
+    fn built_in_ids_are_distinct() {
         let mut ids: Vec<_> = BUILT_IN_SOURCES.iter().map(|source| source.id).collect();
-        ids.push(MANUAL_ENTRY);
         let count = ids.len();
         ids.sort();
         ids.dedup();
@@ -955,10 +913,10 @@ mod tests {
     }
 
     #[test]
-    fn with_nothing_stored_the_built_ins_and_manual_entry_are_listed_by_name() {
+    fn with_nothing_stored_the_built_ins_are_listed_by_name() {
         assert_eq!(
-            names(&price_sources(&[], MANUAL)),
-            vec!["CoinGecko", "Frankfurter", "Manual entry", "Yahoo Finance"]
+            names(&price_sources(&[])),
+            vec!["CoinGecko", "Frankfurter", "Yahoo Finance"]
         );
     }
 
@@ -969,15 +927,8 @@ mod tests {
         add_custom_source(&mut records, "Zeta".into(), endpoint(), Updates::Daily);
         override_built_in(&mut records, COINGECKO, "my coins".into(), Updates::Hourly);
         assert_eq!(
-            names(&price_sources(&records, MANUAL)),
-            vec![
-                "alpha",
-                "Frankfurter",
-                "Manual entry",
-                "my coins",
-                "Yahoo Finance",
-                "Zeta"
-            ]
+            names(&price_sources(&records)),
+            vec!["alpha", "Frankfurter", "my coins", "Yahoo Finance", "Zeta"]
         );
     }
 
@@ -987,7 +938,7 @@ mod tests {
         override_built_in(&mut records, COINGECKO, "Coins".into(), Updates::Daily);
         override_built_in(&mut records, COINGECKO, "Gecko".into(), Updates::Hourly);
         assert_eq!(records.len(), 1, "a second override replaces the first");
-        let source = price_source(&records, MANUAL, COINGECKO).unwrap();
+        let source = price_source(&records, COINGECKO).unwrap();
         assert_eq!((source.name, source.updates), ("Gecko", Updates::Hourly));
         assert_eq!(
             source.endpoint(),
@@ -996,41 +947,33 @@ mod tests {
     }
 
     #[test]
-    fn a_kind_is_offered_its_built_ins_manual_entry_and_every_custom_source() {
+    fn a_kind_is_offered_its_built_ins_and_every_custom_source() {
         let mut records = Vec::new();
         add_custom_source(&mut records, "Mine".into(), endpoint(), Updates::Daily);
         assert_eq!(
-            names(&sources_for_kind(&records, MANUAL, UnitKind::Crypto)),
-            vec!["CoinGecko", "Manual entry", "Mine"]
+            names(&sources_for_kind(&records, UnitKind::Crypto)),
+            vec!["CoinGecko", "Mine"]
         );
         assert_eq!(
-            names(&sources_for_kind(&records, MANUAL, UnitKind::Commodity)),
-            vec!["Manual entry", "Mine", "Yahoo Finance"]
+            names(&sources_for_kind(&records, UnitKind::Commodity)),
+            vec!["Mine", "Yahoo Finance"]
         );
         assert_eq!(
-            names(&sources_for_kind(&records, MANUAL, UnitKind::Custom)),
-            vec!["Manual entry", "Mine"]
+            names(&sources_for_kind(&records, UnitKind::Custom)),
+            vec!["Mine"]
         );
-    }
-
-    #[test]
-    fn manual_entry_never_fetches() {
-        let manual = price_source(&[], MANUAL, MANUAL_ENTRY).unwrap();
-        assert_eq!(manual.endpoint(), None);
-        assert_eq!(manual.updates, Updates::ManualOnly);
     }
 
     #[test]
     fn last_fetched_is_the_newest_price_among_a_sources_units() {
         let now = crate::presenter::test_support::now();
         let units = sample_units(now);
-        let source = |id| price_source(&[], MANUAL, id).unwrap();
+        let source = |id| price_source(&[], id).unwrap();
         assert_eq!(
             last_fetched(&units, &source(COINGECKO)),
             Some(now - std::time::Duration::from_mins(5))
         );
         assert_eq!(last_fetched(&units, &source(FRANKFURTER)), None);
-        assert_eq!(last_fetched(&units, &source(MANUAL_ENTRY)), None);
     }
 
     #[test]
@@ -1064,13 +1007,13 @@ mod tests {
     }
 
     #[test]
-    fn a_link_names_manual_entry_and_a_built_in_by_key_and_a_custom_source_by_name() {
+    fn a_link_names_a_built_in_by_key_and_a_custom_source_by_name() {
         let mut records = Vec::new();
         let custom = add_custom_source(&mut records, "Broker".into(), endpoint(), Updates::Daily);
         override_built_in(&mut records, COINGECKO, "My coins".into(), Updates::Daily);
-        let linked = |key| linked_source(&records, MANUAL, key).map(|source| source.id);
+        let linked = |key| linked_source(&records, key).map(|source| source.id);
 
-        assert_eq!(linked("manual"), Some(MANUAL_ENTRY));
+        assert_eq!(linked("manual"), None, "no source is named manual");
         assert_eq!(
             linked("coingecko"),
             Some(COINGECKO),
@@ -1096,9 +1039,9 @@ mod tests {
     fn every_source_links_back_by_its_own_key() {
         let mut records = Vec::new();
         add_custom_source(&mut records, "Broker".into(), endpoint(), Updates::Daily);
-        for source in price_sources(&records, MANUAL) {
+        for source in price_sources(&records) {
             assert_eq!(
-                linked_source(&records, MANUAL, source.link_key()).map(|found| found.id),
+                linked_source(&records, source.link_key()).map(|found| found.id),
                 Some(source.id),
                 "{}",
                 source.name
@@ -1116,7 +1059,7 @@ mod tests {
             custom_name_refusal(&records, " BROKER"),
             Some(crate::Error::SourceNameTaken)
         );
-        for name in ["coingecko", "Yahoo Finance", "frankfurter", "manual"] {
+        for name in ["coingecko", "Yahoo Finance", "frankfurter"] {
             assert_eq!(
                 custom_name_refusal(&records, name),
                 Some(crate::Error::SourceNameBuiltIn),
@@ -1124,5 +1067,10 @@ mod tests {
             );
         }
         assert_eq!(custom_name_refusal(&records, "Other broker"), None);
+        assert_eq!(
+            custom_name_refusal(&records, "Manual"),
+            None,
+            "Manual is no longer reserved"
+        );
     }
 }

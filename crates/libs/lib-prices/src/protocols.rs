@@ -109,7 +109,7 @@ pub struct DeviceSources {
 /// The device's Price Sources and their API keys (ADR-0043's amendment "Price Sources and their API
 /// keys belong to the device"), each a section of a configuration file. A read merges every layer;
 /// a write changes only the user's own file, its one section. Never undoable and never History: a
-/// write is the file's, not the Ledger's. Manual entry and the built-ins' endpoints are code, never
+/// write is the file's, not the Ledger's. The built-ins' endpoints are code, never
 /// written.
 pub trait PriceSourcesFile {
     /// Every source the files hold, with its layer and key, and every file refused. A device with
@@ -180,13 +180,12 @@ pub enum KeyState {
     Saved,
 }
 
-/// The device's Price Source records with Manual entry's localised name, which together make the
+/// The device's Price Source records which make the
 /// sources ([`price_sources`]): owned, so the sources can borrow from it.
 #[derive(Debug, Clone)]
 pub struct SourceCatalogue {
     records: Vec<PriceSourceRecord>,
     device: DeviceSources,
-    manual: String,
 }
 
 impl SourceCatalogue {
@@ -198,11 +197,10 @@ impl SourceCatalogue {
                 .map(|source| source.record.clone())
                 .collect(),
             device,
-            manual: lib_locale::msg::price_source_manual_entry(),
         }
     }
 
-    /// The file layer source `id` comes from; `None` for one no file holds, Manual entry and a
+    /// The file layer source `id` comes from; `None` for one no file holds and a
     /// built-in on its defaults, which are the user's to change.
     pub fn layer(&self, id: PriceSourceId) -> Option<&SourceLayer> {
         self.device_source(id).map(|source| &source.layer)
@@ -246,27 +244,22 @@ impl SourceCatalogue {
 
     /// Every source, in [`price_sources`]' order.
     pub fn sources(&self) -> Vec<PriceSource<'_>> {
-        price_sources(&self.records, &self.manual)
+        price_sources(&self.records)
     }
 
     pub fn source(&self, id: PriceSourceId) -> Option<PriceSource<'_>> {
-        price_source(&self.records, &self.manual, id)
+        price_source(&self.records, id)
     }
 
     /// The source `link` names, or `None` when this device lacks it: the Unit reads Not on this
     /// device.
     pub fn linked(&self, link: &PriceLink) -> Option<PriceSource<'_>> {
-        linked_source(&self.records, &self.manual, &link.source)
+        linked_source(&self.records, &link.source)
     }
 
     /// The stored records, for a rule that reads them beside the sources.
     pub fn records(&self) -> &[PriceSourceRecord] {
         &self.records
-    }
-
-    /// Manual entry's name in the Locale.
-    pub fn manual_name(&self) -> &str {
-        &self.manual
     }
 }
 

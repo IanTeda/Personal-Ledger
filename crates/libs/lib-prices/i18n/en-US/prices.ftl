@@ -22,7 +22,6 @@ prices-pane-api-key-not-set = Not set
 prices-pane-powered-by-coingecko = Powered by CoinGecko
 prices-pane-yahoo-unofficial = Yahoo Finance's API is unofficial and may stop working.
 prices-pane-source-custom = { $name } · custom
-prices-pane-manual-note = Prices you enter by hand.
 prices-pane-values = Values
 prices-pane-values-none = No units use this source.
 prices-pane-values-no-ledger = No Ledger open: VALUES shows an open Ledger's units.
@@ -46,7 +45,6 @@ prices-sources-refused-not-restricted = Price sources in { $path } weren't read:
 prices-sources-refused-garbled = Price sources in { $path } weren't read: line { $line } can't be read.
 prices-sources-refused-unreadable = Price sources in { $path } weren't read: the file can't be read.
 prices-source-overridden = set by { $path }
-prices-refusal-manual-entry = Manual entry can't be edited or deleted.
 prices-refusal-built-in-endpoint = A built-in price source's address isn't edited here.
 prices-refusal-built-in-delete = A built-in price source can't be deleted.
 prices-refusal-source-name-taken = Another price source on this device is already named that.
@@ -197,7 +195,7 @@ prices-page-heading-note = this device · { $count ->
    *[other] { $count } price sources
 }
 prices-column-values = Values
-prices-page-note = Price sources and their API keys belong to this device, so every Ledger you open shares them. VALUES lists an open Ledger's units on each source; a unit picks its source in Edit unit on Units. Built-in sources can be renamed and retimed but not deleted. Manual entry never fetches.
+prices-page-note = Price sources and their API keys belong to this device, so every Ledger you open shares them. VALUES lists an open Ledger's units on each source; a unit picks its source in Edit unit on Units. Built-in sources can be renamed and retimed but not deleted. A unit with no source is priced by hand in Set price on Units.
 prices-activity-testing = Testing { $source } on { $symbol }
 prices-activity-fetching = Fetching { $source } into { $file }
 prices-status-fetch-needs-ledger = Fetch now needs an open Ledger: :open or :new first

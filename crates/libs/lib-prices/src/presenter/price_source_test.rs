@@ -239,8 +239,7 @@ impl PriceSourceTest {
 
     /// Tests `source` on `symbol` quoted in `quote` (its Unit, `None` with no Ledger open, and its
     /// code) in the background, as [`Self::in_background`] does: `t` on a source no Unit of the
-    /// Open Ledger uses, on a built-in's popular symbol. Manual entry, which never fetches, is
-    /// left alone.
+    /// Open Ledger uses, on a built-in's popular symbol.
     pub(crate) fn symbol_in_background(
         fetching: &SharedFetching,
         clock: &Clock,
@@ -763,8 +762,7 @@ mod tests {
         fn wrote_nothing(on: &LedgerPricesFixture, unit: &UnitRow) -> bool {
             let ports = on.ports().borrow();
             let records = on.sources().records();
-            let source =
-                crate::price_source(&records, "Manual entry", FRANKFURTER).expect("a built-in");
+            let source = crate::price_source(&records, FRANKFURTER).expect("a built-in");
             let fetching = on.fetching().borrow();
             let eur = ports.units.units.iter().find(|row| row.id == unit.id);
             eur.is_some_and(|eur| eur.prices.is_empty())

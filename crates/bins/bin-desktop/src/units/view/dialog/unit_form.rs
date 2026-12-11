@@ -1,5 +1,5 @@
 //! The Add unit and Edit unit Dialogs (16c·src): Code and Type, Name and Precision, then the PRICE
-//! SOURCE group, whose Symbol, Quoted in and Test price hide on Manual entry. The Presenter reads
+//! SOURCE group, whose Symbol, Quoted in and Test price hide with no source. The Presenter reads
 //! every key and holds the focused select's list.
 
 use gpui::{AnyElement, App, div, prelude::*, px};

@@ -26,12 +26,11 @@ pub mod protocols;
 
 pub use entity::{
     BUILT_IN_SOURCES, BatchRequest, BuiltInOverride, BuiltInSource, COINGECKO, CustomSource,
-    Endpoint, FRANKFURTER, HistoryEndpoint, HistoryRef, KeyHelp, KeyPlacement, MANUAL_ENTRY,
-    MANUAL_ENTRY_KEY, PriceSource, PriceSourceAuth, PriceSourceRecord, RequestHeader, SeriesShape,
-    SourceOrigin, YAHOO_FINANCE, add_custom_source, built_in, custom_name_refusal,
-    custom_source_id, edit_custom_source, last_fetched, linked_source, override_built_in,
-    price_source, price_source_exists, price_sources, pricing_source, remove_custom_source,
-    sources_for_kind,
+    Endpoint, FRANKFURTER, HistoryEndpoint, HistoryRef, KeyHelp, KeyPlacement, PriceSource,
+    PriceSourceAuth, PriceSourceRecord, RequestHeader, SeriesShape, SourceOrigin, YAHOO_FINANCE,
+    add_custom_source, built_in, custom_name_refusal, custom_source_id, edit_custom_source,
+    last_fetched, linked_source, override_built_in, price_source, price_source_exists,
+    price_sources, pricing_source, remove_custom_source, sources_for_kind,
 };
 pub use error::{Error, Result};
 pub use fetching::{

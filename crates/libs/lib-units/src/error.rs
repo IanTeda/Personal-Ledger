@@ -45,7 +45,7 @@ pub enum Error {
     #[error("the base unit can't be deactivated")]
     DeactivateBase,
     /// A Unit with a Price Source is priced by it; only a Unit with none takes a price by hand.
-    #[error("only a unit on manual entry takes a price by hand")]
+    #[error("only a unit with no price source takes a price by hand")]
     PricedBySource,
     /// A week that hasn't started has no price yet.
     #[error("a future week can't be priced")]

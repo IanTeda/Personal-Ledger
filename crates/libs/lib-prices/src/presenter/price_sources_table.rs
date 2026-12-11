@@ -36,8 +36,6 @@ use lib_units::presenter::{ActivityLine, MenuAction, MenuEntry, UnitsPageEvent};
 /// What a listed Price Source is, which decides the actions its row offers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SourceKind {
-    /// Neither edited nor deleted: it is the fallback every Unit can sit on.
-    ManualEntry,
     /// Renamed and retimed, never deleted.
     BuiltIn,
     Custom,
@@ -46,7 +44,6 @@ pub enum SourceKind {
 impl SourceKind {
     pub(super) fn of(source: &PriceSource<'_>) -> Self {
         match source.origin {
-            SourceOrigin::ManualEntry => Self::ManualEntry,
             SourceOrigin::BuiltIn(_) => Self::BuiltIn,
             SourceOrigin::Custom(_) => Self::Custom,
         }
@@ -154,9 +151,9 @@ pub struct SourceLine {
     pub id: PriceSourceId,
     pub kind: SourceKind,
     pub name: String,
-    /// The address it fetches from, or — for Manual entry.
+    /// The address it fetches from.
     pub address: String,
-    /// How long ago it last fetched, `Not fetched yet`, or — for Manual entry; while its last
+    /// How long ago it last fetched, or `Not fetched yet`; while its last
     /// round failed, the round's reason (`Offline`).
     pub last_updated: String,
     /// Whether its last round failed, which draws LAST UPDATED in the warning colour.
@@ -177,12 +174,11 @@ pub struct SourceMenu {
     pub entries: Vec<MenuEntry>,
 }
 
-/// A source's actions in menu order, the destructive one last: Manual entry offers none, a
+/// A source's actions in menu order, the destructive one last: a
 /// built-in Test and Edit, a Custom source Delete too. With `fetching`, Fetch price now comes first.
 pub fn source_actions(kind: SourceKind, fetching: bool) -> Vec<MenuAction> {
     let mut actions = Vec::new();
     match kind {
-        SourceKind::ManualEntry => {}
         SourceKind::BuiltIn => {
             actions.extend(fetching.then_some(MenuAction::FetchNow));
             actions.extend([MenuAction::TestSource, MenuAction::EditSource]);
@@ -723,7 +719,7 @@ pub(super) fn tell_started<N: Notify + ?Sized>(
                 ToastKind::Warning,
                 round_failed_toast(FetchFailure::KeyMissing, &name(*id)),
             )),
-            // Gone or Manual entry: the rules that offer the action leave only a race.
+            // Gone: the rules that offer the action leave only a race.
             Err(_) => {}
         }
     }
@@ -764,9 +760,7 @@ mod tests {
     };
 
     use crate::presenter::DevicePricing;
-    use crate::{
-        COINGECKO, FRANKFURTER, MANUAL_ENTRY, Precision, PriceLink, UnitKind, YAHOO_FINANCE,
-    };
+    use crate::{COINGECKO, FRANKFURTER, Precision, PriceLink, UnitKind, YAHOO_FINANCE};
 
     /// The Price Sources table beside the Units page, both on the same ports, with the Router a
     /// Client lends them: the Units page's hand-offs are answered on the table, as each Client
@@ -924,7 +918,6 @@ mod tests {
                     "https://api.frankfurter.dev",
                     "Not fetched yet"
                 ),
-                ("Manual entry", "—", "—"),
                 (
                     "Yahoo Finance",
                     "https://query1.finance.yahoo.com",
@@ -933,7 +926,7 @@ mod tests {
             ]
         );
         assert!(view.sources[1].not_fetched);
-        assert!(!view.sources[2].not_fetched);
+        assert!(view.sources[2].not_fetched);
         assert_eq!(view.heading, "Price sources");
         assert_eq!(page.selected(), "CoinGecko");
     }
@@ -1051,7 +1044,7 @@ mod tests {
     }
 
     #[test]
-    fn a_built_in_offers_no_delete_and_manual_entry_offers_nothing() {
+    fn a_built_in_offers_no_delete() {
         let mut page = Page::new();
         page.send(PriceSourcesTableEvent::Select(COINGECKO));
         assert_eq!(page.send(PriceSourcesTableEvent::Delete), vec![]);
@@ -1062,17 +1055,6 @@ mod tests {
             .map(|entry| entry.action)
             .collect();
         assert_eq!(actions, [MenuAction::TestSource, MenuAction::EditSource]);
-
-        page.send(PriceSourcesTableEvent::Select(MANUAL_ENTRY));
-        for event in [
-            PriceSourcesTableEvent::Edit,
-            PriceSourcesTableEvent::Delete,
-            PriceSourcesTableEvent::Test,
-        ] {
-            assert_eq!(page.send(event), vec![]);
-        }
-        page.send(PriceSourcesTableEvent::OpenMenu(MANUAL_ENTRY));
-        assert_eq!(page.view().menu, None);
     }
 
     #[test]
@@ -1264,26 +1246,6 @@ mod tests {
     }
 
     #[test]
-    fn manual_entry_shows_its_note_and_no_units_and_no_buttons() {
-        let mut page = docked();
-        page.send(PriceSourcesTableEvent::Select(MANUAL_ENTRY));
-        let groups = pane(&page);
-
-        let source = source_group(&groups);
-        assert_eq!(source.meta, None);
-        assert!(source.facts.is_empty());
-        assert!(source.buttons.is_empty());
-        assert_eq!(source.note.as_deref(), Some("Prices you enter by hand."));
-        let PaneGroup::Values(values) = &groups[1] else {
-            panic!("VALUES second")
-        };
-        assert!(
-            values.rows.is_empty(),
-            "no Unit links to Manual entry: a Unit priced by hand has no link"
-        );
-    }
-
-    #[test]
     fn a_custom_sources_pane_shows_its_key_parameter_but_never_the_key() {
         let mut page = docked();
         let mut endpoint = crate::built_in(COINGECKO).unwrap().endpoint.clone();
@@ -1418,8 +1380,8 @@ mod tests {
     }
 
     #[test]
-    fn a_manual_entry_units_add_price_source_opens_the_tables_add_dialog_and_lands_in_its_activity()
-    {
+    fn a_unit_with_no_sources_add_price_source_opens_the_tables_add_dialog_and_lands_in_its_activity()
+     {
         let mut page = Page::new();
         page.send(PriceSourcesTableEvent::SetDocked(true));
         page.units
@@ -1914,7 +1876,7 @@ mod tests {
         }
 
         #[test]
-        fn fetch_price_now_is_in_a_fetching_sources_menu_but_not_on_manual_entry() {
+        fn fetch_price_now_is_in_a_fetching_sources_menu() {
             let mut on = fetching();
             let entries = |on: &mut Fetching, id| {
                 on.page.send(PriceSourcesTableEvent::OpenMenu(id));
@@ -1931,7 +1893,6 @@ mod tests {
             };
 
             assert!(entries(&mut on, FRANKFURTER).contains(&"Fetch price now".into()));
-            assert!(entries(&mut on, MANUAL_ENTRY).is_empty());
         }
 
         fn eur_line(page: &Page) -> UnitLine {
@@ -2235,8 +2196,7 @@ mod tests {
                 let ports = on.page.ports.borrow();
                 let eur = ports.units.units.iter().find(|unit| unit.id == on.eur);
                 let records = on.page.sources.records();
-                let source =
-                    price_source(&records, "Manual entry", FRANKFURTER).expect("a built-in");
+                let source = price_source(&records, FRANKFURTER).expect("a built-in");
                 let fetching = on.prices.fetching().borrow();
                 eur.is_some_and(|eur| eur.prices.is_empty())
                     && fetching.source_fetch(&source).is_none()
@@ -2295,7 +2255,8 @@ mod tests {
             }
 
             #[test]
-            fn t_on_a_source_valuing_no_unit_opens_its_edit_dialog_and_on_manual_entry_nothing() {
+            fn t_on_a_source_valuing_no_unit_opens_its_edit_dialog_and_on_a_unit_with_no_source_nothing()
+             {
                 let mut on = fetching();
                 let eur = on.eur;
                 on.page
@@ -2354,26 +2315,6 @@ mod tests {
         let line = source_line(&facts, &frankfurter, false);
 
         assert_eq!(line.last_updated, "");
-        assert!(!line.not_fetched);
-        assert!(!line.failed);
-    }
-
-    #[test]
-    fn with_no_ledger_manual_entry_last_updated_reads_a_dash() {
-        locale();
-        let (_, _, sources): (_, _, Rc<InMemoryPriceSourcesFile>) = sourced();
-        let catalogue = sources.catalogue();
-        let facts = RowFacts {
-            catalogue: &catalogue,
-            units: None,
-            now: now(),
-            fetching: None,
-        };
-        let manual = catalogue.source(MANUAL_ENTRY).expect("Manual entry");
-
-        let line = source_line(&facts, &manual, false);
-
-        assert_eq!(line.last_updated, lib_units::msg::units_none());
         assert!(!line.not_fetched);
         assert!(!line.failed);
     }

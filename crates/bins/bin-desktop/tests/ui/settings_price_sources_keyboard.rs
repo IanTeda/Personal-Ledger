@@ -115,11 +115,16 @@ fn the_palette_opens_the_page_on_the_open_ledgers_values(app: &mut TestAppContex
         [
             ("CoinGecko", "BTC"),
             ("Frankfurter", "\u{2014}"),
-            ("Manual entry", "\u{2014}"),
             ("Yahoo Finance", "\u{2014}"),
         ]
     );
-    assert_eq!(view.heading_note, "this device \u{b7} 4 price sources");
+    assert_eq!(view.heading_note, "this device \u{b7} 3 price sources");
+    assert!(
+        view.note
+            .ends_with("A unit with no source is priced by hand in Set price on Units."),
+        "{}",
+        view.note
+    );
     assert_eq!(view.rows[0].line.last_updated, "5 minutes ago");
     assert!(view.ledger_open);
     let conf = ui.conf_path();
@@ -191,7 +196,7 @@ fn n_opens_add_price_source_and_its_save_lands_in_the_table(app: &mut TestAppCon
 }
 
 #[gpui::test]
-fn e_edits_a_built_in_and_is_unavailable_on_manual_entry(app: &mut TestAppContext) {
+fn e_edits_a_built_in(app: &mut TestAppContext) {
     let mut ui = Harness::new(app);
     to_price_sources(&mut ui);
 
@@ -199,18 +204,6 @@ fn e_edits_a_built_in_and_is_unavailable_on_manual_entry(app: &mut TestAppContex
     ui.press("e");
     assert_eq!(ui.dialog(), Some("EditBuiltInPriceSource"));
     ui.press("escape");
-
-    select(&mut ui, "Manual entry");
-    let actions: Vec<_> = page(&mut ui)
-        .hints
-        .into_iter()
-        .map(|hint| hint.chord)
-        .collect();
-    for key in ["e", "d", "t", "f"] {
-        assert!(!actions.contains(&key.to_string()), "{key} in {actions:?}");
-    }
-    ui.press("e d t f");
-    assert_eq!(ui.dialog(), None, "Manual entry offers none of them");
 }
 
 #[gpui::test]

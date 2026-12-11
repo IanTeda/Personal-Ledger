@@ -10,7 +10,7 @@ use crate::{Error, Result, units_by_code};
 /// [`crate::interactor::RecordFetchedPrices`].
 ///
 /// Ignores due-ness, back-off and Manual only, so it sends for every active Unit linked to the
-/// source but the base Unit, which is never priced. A deactivated Unit and Manual entry are never
+/// source but the base Unit, which is never priced. A deactivated Unit is never
 /// fetched.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FetchSource {
@@ -20,7 +20,7 @@ pub struct FetchSource {
 impl FetchSource {
     /// Returns how many requests were queued, one per Unit or per batch, `0` for a source no
     /// active Unit uses. Refused for a
-    /// source that is gone or is Manual entry, and while the source has a round in flight, which
+    /// source that is gone, and while the source has a round in flight, which
     /// sends nothing. A source needing a key this Client doesn't have sends nothing: its round
     /// and its Units fail Key missing at `now`, and the refusal says so.
     pub fn run(
@@ -90,8 +90,8 @@ mod tests {
     use crate::presenter::test_support::now;
     use crate::protocols::PriceSourcesFile as _;
     use crate::{
-        BuiltInOverride, COINGECKO, FRANKFURTER, MANUAL_ENTRY, Precision, PriceLink,
-        PriceSourceRecord, UnitKind, UnitRow, Updates,
+        BuiltInOverride, COINGECKO, FRANKFURTER, Precision, PriceLink, PriceSourceRecord, UnitKind,
+        UnitRow, Updates,
     };
 
     fn unit(code: &str, source: PriceSourceId) -> UnitRow {
@@ -188,10 +188,9 @@ mod tests {
     }
 
     #[test]
-    fn manual_entry_and_a_gone_source_are_refused() {
+    fn a_gone_source_is_refused() {
         let mut ask = on(vec![]);
 
-        assert_eq!(ask.run(MANUAL_ENTRY), Err(Error::NotFetched));
         assert_eq!(ask.run(PriceSourceId::new()), Err(Error::PriceSourceGone));
     }
 
@@ -199,7 +198,8 @@ mod tests {
     fn coingeckos_units_go_in_one_batch_asking_every_quote_they_need() {
         let mut eth = unit("ETH", COINGECKO);
         eth.link.as_mut().expect("the unit has a link").symbol = "Ethereum".into();
-        let usd = unit("USD", MANUAL_ENTRY);
+        let mut usd = unit("USD", COINGECKO);
+        usd.link = None;
         let mut btc_usd = unit("BTCUSD", COINGECKO);
         btc_usd.link.as_mut().expect("the unit has a link").symbol = "bitcoin".into();
         btc_usd.quote = usd.id;

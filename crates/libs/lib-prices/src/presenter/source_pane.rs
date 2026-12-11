@@ -14,7 +14,7 @@ use super::fetch_text::last_fetched;
 use super::price_sources_table::{SourceKind, source_actions};
 use crate::fetching::PriceFetching;
 use crate::protocols::{KeyState, SourceCatalogue};
-use crate::{MANUAL_ENTRY, PriceSource, PriceSourceAuth, SourceOrigin, msg};
+use crate::{PriceSource, PriceSourceAuth, SourceOrigin, msg};
 
 /// What the pane reads, gathered once per view model.
 pub(super) struct PaneInput<'a> {
@@ -57,8 +57,7 @@ pub(super) fn pane_of<E>(
     with_activity_of(input.activity, groups)
 }
 
-/// A selected Price Source's PRICE SOURCE: what its Edit Dialog shows, read-only. Manual entry has
-/// only its title and note: it is neither edited nor deleted.
+/// A selected Price Source's PRICE SOURCE: what its Edit Dialog shows, read-only.
 fn source_group<E>(
     input: &PaneInput<'_>,
     source: &PriceSource<'_>,
@@ -66,13 +65,14 @@ fn source_group<E>(
 ) -> SourceGroup<E> {
     let heading = lib_units::msg::units_price_sources_heading();
     let kind = SourceKind::of(source);
+    // Every listed source has a request, so this leaves only the title.
     let Some(endpoint) = source.endpoint() else {
         return SourceGroup {
             heading,
             title: Some(source.name.to_string()),
             meta: None,
             facts: Vec::new(),
-            note: Some(msg::prices_pane_manual_note()),
+            note: None,
             attribution: None,
             buttons: Vec::new(),
         };
@@ -89,7 +89,7 @@ fn source_group<E>(
             msg::prices_price_source_built_in(source.name),
         ),
         // A Custom source declares no Kinds, so it is offered for every one.
-        SourceOrigin::Custom(_) | SourceOrigin::ManualEntry => (
+        SourceOrigin::Custom(_) => (
             msg::prices_pane_origin_custom(),
             msg::prices_pane_every_kind(),
             msg::prices_pane_source_custom(source.name),
@@ -183,13 +183,12 @@ fn attribution(source: &PriceSource<'_>, own_pane: bool) -> Option<String> {
         SourceOrigin::BuiltIn(built_in) if built_in.attribution_everywhere || own_pane => {
             built_in.attribution.map(|text| text())
         }
-        SourceOrigin::BuiltIn(_) | SourceOrigin::Custom(_) | SourceOrigin::ManualEntry => None,
+        SourceOrigin::BuiltIn(_) | SourceOrigin::Custom(_) => None,
     }
 }
 
 /// The Units `source` prices.
 fn values_group(input: &PaneInput<'_>, source: &PriceSource<'_>) -> ValuesGroup {
-    let manual = source.id == MANUAL_ENTRY;
     let rows: Vec<ValueLine> = input
         .units
         .iter()
@@ -218,13 +217,12 @@ fn values_group(input: &PaneInput<'_>, source: &PriceSource<'_>) -> ValuesGroup 
                     }),
                 age: match unit.last_price() {
                     Some(price) => Some(ago(input.now.since(price.written_at))),
-                    None if manual => None,
                     None => Some(not_fetched()),
                 },
             }
         })
         .collect();
-    let note = (!rows.is_empty() && !manual).then(|| {
+    let note = (!rows.is_empty()).then(|| {
         if SourceKind::of(source) == SourceKind::Custom {
             msg::prices_pane_values_note_custom()
         } else {

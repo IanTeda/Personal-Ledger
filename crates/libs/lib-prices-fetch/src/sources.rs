@@ -345,7 +345,7 @@ fn conf_id(record: &PriceSourceRecord) -> Result<ConfSourceId> {
     })
 }
 
-/// Built-in `id`'s section key; Manual entry and an unknown id have none, which is never written.
+/// Built-in `id`'s section key; an unknown id has none, which is never written.
 fn conf_built_in(id: PriceSourceId) -> Result<ConfBuiltIn> {
     let key = built_in(id).map(|source| source.key);
     [
@@ -357,7 +357,7 @@ fn conf_built_in(id: PriceSourceId) -> Result<ConfBuiltIn> {
     .find(|conf| Some(conf.key()) == key)
     .ok_or_else(|| {
         tracing::error!(price_source_id = %id, "A Price Source with no section was written");
-        lib_prices::Error::ChangeManualEntry.into()
+        lib_prices::Error::PriceSourceGone.into()
     })
 }
 

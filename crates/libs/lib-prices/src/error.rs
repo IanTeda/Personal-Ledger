@@ -23,13 +23,10 @@ pub enum Error {
     /// A built-in Price Source is always listed.
     #[error("a built-in price source can't be deleted")]
     DeleteBuiltIn,
-    /// Manual entry is the fallback every Unit can sit on, and has nothing to edit.
-    #[error("manual entry can't be edited or deleted")]
-    ChangeManualEntry,
     /// A built-in's address, request, price path and auth are fixed in code.
     #[error("a built-in price source's endpoint can't be edited")]
     BuiltInEndpoint,
-    /// A Unit on Manual entry, or a deactivated one, is never fetched.
+    /// A deactivated Unit is never fetched.
     #[error("the unit isn't fetched from a price source")]
     NotFetched,
     /// The Unit's source needs an API key this Client doesn't have, so nothing was sent.

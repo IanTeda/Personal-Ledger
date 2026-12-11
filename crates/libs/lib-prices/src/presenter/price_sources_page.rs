@@ -113,7 +113,7 @@ pub struct PriceSourceRow {
 /// The page as drawn. Not `Eq`: its pane's types are shared with the Units table's.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PriceSourcesPageViewModel {
-    /// `this device · 4 price sources`, the heading's meta.
+    /// `this device · 3 price sources`, the heading's meta.
     pub heading_note: String,
     pub columns: PageColumns,
     pub rows: Vec<PriceSourceRow>,
@@ -558,7 +558,7 @@ impl PriceSourcesPagePresenter {
     }
 
     /// Runs `action` on source `id` when it offers it, as its menu entry, key or button does: on
-    /// Manual entry, which offers none, each does nothing.
+    /// a source that is gone, each does nothing.
     fn run(&mut self, action: MenuAction, id: PriceSourceId, router: &mut dyn PriceSourcesRouter) {
         if !self
             .actions(id)

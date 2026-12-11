@@ -71,7 +71,7 @@ mod tests {
 
         let records = sources.records();
         assert_eq!(records, vec![PriceSourceRecord::Custom(added.clone())]);
-        let listed = price_source(&records, "Manual entry", added.id).unwrap();
+        let listed = price_source(&records, added.id).unwrap();
         assert_eq!((listed.name, listed.updates), ("Broker", Updates::Daily));
         assert_eq!(listed.endpoint(), Some(&endpoint));
         assert!(UnitKind::all().iter().all(|kind| listed.prices(*kind)));
@@ -109,13 +109,7 @@ mod tests {
     #[test]
     fn a_built_ins_default_name_or_a_links_fixed_key_is_refused() {
         let sources = InMemoryPriceSourcesFile::default();
-        for name in [
-            "CoinGecko",
-            "yahoo finance",
-            "Frankfurter",
-            "yahoo-finance",
-            "Manual",
-        ] {
+        for name in ["CoinGecko", "yahoo finance", "Frankfurter", "yahoo-finance"] {
             assert_eq!(
                 add(name).run(&sources),
                 Err(crate::Error::SourceNameBuiltIn),

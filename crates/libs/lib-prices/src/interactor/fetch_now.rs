@@ -14,7 +14,7 @@ pub struct FetchNow {
 
 impl FetchNow {
     /// Returns the request queued, which goes out at once unless the source's call rate or a
-    /// `Retry-After` holds it. Refused for a Unit on Manual entry or deactivated, which is never
+    /// `Retry-After` holds it. Refused for a Unit with no source or deactivated, which is never
     /// fetched, and for a Unit whose source or quote Unit is gone. A source needing a key this
     /// Client doesn't have sends nothing: its round and the Unit fail Key missing at `now`, and
     /// the refusal says so.
@@ -117,7 +117,7 @@ mod tests {
     }
 
     #[test]
-    fn a_manual_entry_or_deactivated_unit_is_refused_and_sends_nothing() {
+    fn a_unit_with_no_source_or_deactivated_is_refused_and_sends_nothing() {
         let mut ports = InMemoryPorts::sample(test_support::now());
         let id = eur(&mut ports);
         ports.units.units.last_mut().expect("eur").is_active = false;

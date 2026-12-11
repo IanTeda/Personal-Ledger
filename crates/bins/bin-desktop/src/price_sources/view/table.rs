@@ -4,9 +4,7 @@
 //! copying them.
 
 use gpui::{AnyElement, App, Pixels, Point, SharedString, div, prelude::*, px};
-use lib_prices::presenter::{
-    PriceSourcesPageEvent, PriceSourcesPageViewModel, SourceKind, SourceLine,
-};
+use lib_prices::presenter::{PriceSourcesPageEvent, PriceSourcesPageViewModel, SourceLine};
 use lib_toast::ToastKind;
 use lib_units::presenter::NOT_FETCHED_GLYPH;
 
@@ -121,7 +119,7 @@ fn refused_file(line: &str, index: usize, cx: &App) -> impl IntoElement {
         .child(line.to_string())
 }
 
-/// One Price Sources row: its name, the address it fetches from (a muted — for Manual entry), the
+/// One Price Sources row: its name, the address it fetches from, the
 /// file that sets it when one above the user's does, and when it last did (a muted ✗ before the
 /// first fetch).
 fn source_row(
@@ -140,7 +138,6 @@ fn source_row(
     } else {
         color::muted(cx)
     };
-    let manual = source.kind == SourceKind::ManualEntry;
     let last_updated = if source.failed {
         // The round's reason, in place of the age until the next success.
         div()
@@ -154,8 +151,6 @@ fn source_row(
             .text_color(muted)
             .child(NOT_FETCHED_GLYPH)
             .child(source.last_updated.clone())
-    } else if manual {
-        div().text_color(muted).child(source.last_updated.clone())
     } else {
         div()
             .text_color(if inverted {
@@ -186,11 +181,7 @@ fn source_row(
             .min_w(px(0.0))
             .flex()
             .flex_col()
-            .child(
-                div()
-                    .when(manual, |this| this.text_color(muted))
-                    .child(source.address.clone()),
-            )
+            .child(div().child(source.address.clone()))
             // A source a configuration file above the user's sets, which can't be edited here.
             .children(source.overridden.clone().map(|overridden| {
                 div()

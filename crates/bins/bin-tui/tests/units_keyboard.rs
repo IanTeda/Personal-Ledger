@@ -23,7 +23,10 @@ fn g_u_draws_the_sample_units_and_price_sources() {
         assert!(frame.contains(code), "{code} missing:\n{frame}");
     }
     assert!(frame.contains("PRICE SOURCES"), "{frame}");
-    assert!(frame.contains("Manual entry"), "{frame}");
+    assert!(!frame.contains("Manual"), "{frame}");
+    for source in ["CoinGecko", "Frankfurter", "Yahoo Finance"] {
+        assert!(frame.contains(source), "{source} missing:\n{frame}");
+    }
     // The first Unit is selected, so the summary names it.
     assert!(frame.contains("Australian Dollar"), "{frame}");
 }
@@ -236,9 +239,9 @@ fn a_failed_units_write_raises_an_error_toast() {
 }
 
 #[test]
-fn p_sets_a_manual_entry_units_price_and_toasts_its_week() {
+fn p_sets_a_priced_by_hand_units_price_and_toasts_its_week() {
     let mut shell = shell();
-    // vas, the third Unit, is on Manual entry.
+    // vas, the third Unit, has no price source.
     run_command(&mut shell, "settings units");
     press(&mut shell, "o");
     press(&mut shell, "j j p");
@@ -723,7 +726,7 @@ fn the_weekly_prices_region_says_why_the_base_and_an_unpriced_unit_have_no_price
 }
 
 #[test]
-fn a_manual_entry_units_week_shows_its_close_with_no_open_high_or_low() {
+fn a_priced_by_hand_units_week_shows_its_close_with_no_open_high_or_low() {
     let mut shell = shell();
     run_command(&mut shell, "settings units");
     press(&mut shell, "o");
@@ -883,8 +886,8 @@ fn a_source_a_file_above_the_users_sets_refuses_edit_and_delete_naming_the_file(
     );
     press(&mut shell, "Esc");
 
-    // Coins, Frankfurter, Manual entry, then Site.
-    press(&mut shell, "j j j");
+    // Coins, Frankfurter, then Site.
+    press(&mut shell, "j j");
     let pane = common::screen_sized(&mut shell, 220, 60);
     assert!(
         pane.contains("Site · custom") || pane.contains("https://site.example"),

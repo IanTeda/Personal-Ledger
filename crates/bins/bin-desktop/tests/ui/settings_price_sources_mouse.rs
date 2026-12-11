@@ -167,14 +167,6 @@ fn the_menus_delete_is_offered_on_a_custom_source_only(app: &mut TestAppContext)
     let (device, responses) = FakeTransport::channel();
     let mut ui = without_ledger(app, (device, responses));
 
-    let manual = row(&mut ui, "Manual entry");
-    ui.right_click(&manual);
-    assert_eq!(
-        page(&mut ui).menu,
-        None,
-        "with no Ledger open Manual entry offers nothing"
-    );
-
     let coingecko = row(&mut ui, "CoinGecko");
     ui.right_click(&coingecko);
     assert!(ui.is_drawn("settings-price-sources-menu-edit-source"));
@@ -235,16 +227,6 @@ fn a_built_ins_updates_control_and_save_button_rename_it(app: &mut TestAppContex
         .map(|row| row.line.name)
         .collect();
     assert!(names.contains(&"Frankfurterx".to_string()));
-}
-
-#[gpui::test]
-fn manual_entry_opens_no_menu_and_no_dialog(app: &mut TestAppContext) {
-    let mut ui = on_sources(app);
-    let row = row(&mut ui, "Manual entry");
-    ui.right_click(&row);
-    assert!(page(&mut ui).menu.is_none());
-    ui.double_click(&row);
-    assert_eq!(ui.dialog(), None);
 }
 
 #[gpui::test]

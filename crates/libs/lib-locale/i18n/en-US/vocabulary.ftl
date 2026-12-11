@@ -26,7 +26,6 @@ unit-kind-custom = Custom
 
 ## The Price Source every Unit can fall back to: it never fetches, so its price is typed in.
 
-price-source-manual-entry = Manual entry
 
 budget-period-weekly = Weekly
 budget-period-monthly = Monthly

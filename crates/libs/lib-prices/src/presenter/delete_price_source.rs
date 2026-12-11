@@ -180,7 +180,6 @@ impl DeletePriceSourcePresenter {
                 None
             }
             Err(Error::DeleteBuiltIn) => Some(msg::prices_refusal_built_in_delete()),
-            Err(Error::ChangeManualEntry) => Some(msg::prices_refusal_manual_entry()),
             Err(Error::PriceSourceGone) => Some(lib_units::msg::units_refusal_price_source_gone()),
             Err(Error::SourceOverridden) => Some(msg::prices_refusal_source_overridden(
                 self.overridden_by.as_deref().unwrap_or_default(),

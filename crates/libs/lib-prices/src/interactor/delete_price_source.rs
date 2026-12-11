@@ -1,7 +1,7 @@
 use lib_core::PriceSourceId;
 
 use crate::protocols::{PriceSourcesFile, UnitRepository};
-use crate::{CustomSource, Error, MANUAL_ENTRY, PriceSourceRecord, Result, built_in};
+use crate::{CustomSource, Error, PriceSourceRecord, Result, built_in};
 
 /// Delete a Custom Price Source. Its Units' links are left as they are: they name a source this
 /// device no longer has, so they read Not on this device, and adding the name again restores them
@@ -44,9 +44,6 @@ impl DeletePriceSource {
         units: &dyn UnitRepository,
     ) -> Result<PriceSourceDeleted> {
         let id = self.0;
-        if id == MANUAL_ENTRY {
-            return Err(Error::ChangeManualEntry);
-        }
         if built_in(id).is_some() {
             return Err(Error::DeleteBuiltIn);
         }
@@ -148,7 +145,7 @@ mod tests {
     }
 
     #[test]
-    fn deleting_a_built_in_manual_entry_or_a_gone_source_is_refused_and_nothing_is_written() {
+    fn deleting_a_built_in_or_a_gone_source_is_refused_and_nothing_is_written() {
         let ports = InMemoryPorts::sample(test_support::now());
         let sources = InMemoryPriceSourcesFile::default();
         EditPriceSource {
@@ -164,7 +161,6 @@ mod tests {
         for (id, refusal) in [
             (COINGECKO, Error::DeleteBuiltIn),
             (FRANKFURTER, Error::DeleteBuiltIn),
-            (MANUAL_ENTRY, Error::ChangeManualEntry),
             (PriceSourceId::new(), Error::PriceSourceGone),
         ] {
             assert_eq!(

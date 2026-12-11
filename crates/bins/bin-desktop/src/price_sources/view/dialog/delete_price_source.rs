@@ -1,5 +1,5 @@
 //! Delete price source (16z·del, 420px) in 16d's red treatment: how many Units the source values,
-//! which fall back to Manual entry, and the source's name typed back before the confirm enables.
+//! which are priced by hand, and the source's name typed back before the confirm enables.
 //! The Presenter reads every key.
 
 use gpui::{AnyElement, App, div, prelude::*, px};

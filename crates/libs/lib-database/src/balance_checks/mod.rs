@@ -1,7 +1,7 @@
 //! # Balance Checks Database Module
 //!
 //! Data access for the `balance_checks` table — a point-in-time assertion of what an
-//! Account's Balance should be (FR.28-32, CC-TUI-013). Manual entry (this module's `insert`)
+//! Account's Balance should be (FR.28-32, CC-TUI-013). Entry by hand (this module's `insert`)
 //! and CSV import (FR.33, CC-TUI-012, `csv_import`) are the two ways a Balance Check gets
 //! created.
 //!

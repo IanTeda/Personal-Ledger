@@ -302,7 +302,7 @@ pub(crate) mod test_support {
     }
 
     /// The sample seed, shared, with the device's Price Sources beside it, holding none but the
-    /// built-ins and Manual entry: the handles the test reads them back through.
+    /// built-ins: the handles the test reads them back through.
     pub fn sourced() -> (
         Rc<RefCell<InMemoryPorts>>,
         SharedPorts,

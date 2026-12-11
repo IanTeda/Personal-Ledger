@@ -9,7 +9,7 @@ use crate::fake::{
 use crate::interactor::AddPriceSource;
 use crate::presenter::DevicePriceTests;
 use crate::presenter::test_support;
-use crate::{COINGECKO, FRANKFURTER, MANUAL_ENTRY, Updates, YAHOO_FINANCE};
+use crate::{COINGECKO, FRANKFURTER, Updates, YAHOO_FINANCE};
 
 /// The page over a Ledger's prices fixture and its own device tests.
 struct Page {
@@ -122,11 +122,8 @@ fn every_source_is_listed_by_name_with_the_heading_note_and_the_note() {
     let page = Page::closed();
     let view = page.view();
     let names: Vec<_> = view.rows.iter().map(|row| row.line.name.as_str()).collect();
-    assert_eq!(
-        names,
-        ["CoinGecko", "Frankfurter", "Manual entry", "Yahoo Finance"]
-    );
-    assert_eq!(view.heading_note, "this device · 4 price sources");
+    assert_eq!(names, ["CoinGecko", "Frankfurter", "Yahoo Finance"]);
+    assert_eq!(view.heading_note, "this device · 3 price sources");
     assert!(view.note.contains("VALUES lists an open Ledger's units"));
     assert_eq!(
         (
@@ -147,8 +144,6 @@ fn values_and_last_updated_are_blank_with_no_ledger_open() {
     assert_eq!(coingecko.values, "");
     assert_eq!(coingecko.line.last_updated, "");
     assert!(!coingecko.line.not_fetched);
-    assert_eq!(page.row("Manual entry").values, "");
-    assert_eq!(page.row("Manual entry").line.last_updated, "—");
 }
 
 #[test]
@@ -156,11 +151,6 @@ fn values_lists_the_open_ledgers_active_units_on_each_source() {
     let page = Page::open();
     assert!(page.view().ledger_open);
     assert_eq!(page.row("CoinGecko").values, "BTC");
-    assert_eq!(
-        page.row("Manual entry").values,
-        "—",
-        "no Unit links to Manual entry: a Unit priced by hand has no link"
-    );
     assert_eq!(page.row("Frankfurter").values, "—");
 }
 
@@ -243,21 +233,26 @@ fn f_with_no_ledger_open_is_unavailable() {
 }
 
 #[test]
-fn manual_entry_offers_neither_edit_delete_test_nor_fetch() {
-    let mut page = Page::open();
-    page.select(MANUAL_ENTRY);
-    for event in [
-        PriceSourcesPageEvent::Edit,
-        PriceSourcesPageEvent::Delete,
-        PriceSourcesPageEvent::Test,
-        PriceSourcesPageEvent::FetchNow,
-        PriceSourcesPageEvent::OpenMenu(MANUAL_ENTRY),
-    ] {
-        assert_eq!(page.send(event.clone()), [], "{event:?}");
-    }
-    assert!(page.view().menu.is_none());
-    assert!(page.view().selected_actions.is_empty());
-    assert!(page.device.requests().is_empty());
+fn the_table_lists_only_built_ins_and_custom_sources() {
+    let page = Page::open();
+    let names: Vec<_> = page
+        .view()
+        .rows
+        .iter()
+        .map(|row| row.line.name.clone())
+        .collect();
+    assert!(
+        !names
+            .iter()
+            .any(|name| name.to_lowercase().contains("manual"))
+    );
+    assert_eq!(names, ["CoinGecko", "Frankfurter", "Yahoo Finance"]);
+    assert_eq!(page.view().heading_note, "this device · 3 price sources");
+    assert!(
+        page.view()
+            .note
+            .contains("priced by hand in Set price on Units")
+    );
 }
 
 #[test]
@@ -426,7 +421,7 @@ fn select_moves_the_selection_to_the_source() {
     page.select(YAHOO_FINANCE);
     assert!(page.row("Yahoo Finance").line.selected);
     page.send(PriceSourcesPageEvent::Move(Step::Prev));
-    assert!(page.row("Manual entry").line.selected);
+    assert!(page.row("Frankfurter").line.selected);
 }
 
 #[test]
@@ -543,8 +538,6 @@ fn the_hints_follow_the_selected_sources_actions() {
             "f fetch price"
         ]
     );
-    page.select(MANUAL_ENTRY);
-    assert_eq!(hints(&page), ["j/k price source", "n new"]);
 }
 
 #[test]

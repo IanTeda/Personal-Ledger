@@ -43,7 +43,7 @@ Vanguard Diversified High Growth
 symbol       VDHG.AX
 precision    3 · price 4
 priced in    AUD
-source       manual entry
+source       none
 last price   72.41 · 31 aug
 52w range    64.18 – 73.90
 accounts     1 · Index Fund

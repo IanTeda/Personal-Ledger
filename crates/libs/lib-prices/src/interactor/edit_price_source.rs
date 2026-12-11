@@ -1,9 +1,7 @@
 use lib_core::PriceSourceId;
 
 use crate::protocols::{PriceSourcesFile, SourceLayer};
-use crate::{
-    BuiltInOverride, Endpoint, Error, MANUAL_ENTRY, PriceSourceRecord, Result, Updates, built_in,
-};
+use crate::{BuiltInOverride, Endpoint, Error, PriceSourceRecord, Result, Updates, built_in};
 
 /// Rename and retime a Price Source. A Custom source also takes a new endpoint when `endpoint` is
 /// given; a built-in stores only the name and Updates, since its endpoint is code (ADR-0043).
@@ -36,9 +34,6 @@ impl EditPriceSource {
     }
 
     fn apply(self, price_sources: &dyn PriceSourcesFile) -> Result<PriceSourceRecord> {
-        if self.id == MANUAL_ENTRY {
-            return Err(Error::ChangeManualEntry);
-        }
         let catalogue = price_sources.catalogue();
         if catalogue.overridden_by(self.id).is_some() {
             return Err(Error::SourceOverridden);
@@ -89,8 +84,6 @@ mod tests {
     use crate::interactor::AddPriceSource;
     use crate::{COINGECKO, PriceSourceAuth, price_source};
 
-    const MANUAL: &str = "Manual entry";
-
     fn endpoint(address: &str) -> Endpoint {
         Endpoint {
             address: address.to_string().into(),
@@ -128,7 +121,7 @@ mod tests {
             .unwrap();
 
         let records = sources.records();
-        let source = price_source(&records, MANUAL, added.id).unwrap();
+        let source = price_source(&records, added.id).unwrap();
         assert_eq!(
             (source.name, source.updates),
             ("My broker", Updates::Hourly)
@@ -151,7 +144,7 @@ mod tests {
         edit(added.id, None).run(&sources).unwrap();
 
         let records = sources.records();
-        let source = price_source(&records, MANUAL, added.id).unwrap();
+        let source = price_source(&records, added.id).unwrap();
         assert_eq!(source.endpoint(), Some(&endpoint("https://broker.example")));
     }
 
@@ -169,7 +162,7 @@ mod tests {
         assert_eq!(written, stored);
         assert_eq!(sources.records(), vec![stored]);
         let records = sources.records();
-        let source = price_source(&records, MANUAL, COINGECKO).unwrap();
+        let source = price_source(&records, COINGECKO).unwrap();
         assert_eq!(
             source.endpoint(),
             Some(&built_in(COINGECKO).unwrap().endpoint)
@@ -177,7 +170,7 @@ mod tests {
     }
 
     #[test]
-    fn a_built_ins_endpoint_manual_entry_and_a_gone_source_are_refused_and_nothing_is_written() {
+    fn a_built_ins_endpoint_and_a_gone_source_are_refused_and_nothing_is_written() {
         let sources = InMemoryPriceSourcesFile::default();
         let before = sources.clone();
 
@@ -186,7 +179,6 @@ mod tests {
                 edit(COINGECKO, Some(endpoint("https://x.example"))),
                 Error::BuiltInEndpoint,
             ),
-            (edit(MANUAL_ENTRY, None), Error::ChangeManualEntry),
             (edit(PriceSourceId::new(), None), Error::PriceSourceGone),
         ] {
             assert_eq!(request.run(&sources), Err(refusal));

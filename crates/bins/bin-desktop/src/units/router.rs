@@ -26,7 +26,7 @@ impl UnitsRouter for PageRouter<'_, '_, UnitsPagePresenter> {
         open_unit_dialog(self, dialog)
     }
 
-    /// Manual entry's Add price source…: Settings › Price Sources' Add Dialog, its outcome landing
+    /// The Add price source… hand-off: Settings › Price Sources' Add Dialog, its outcome landing
     /// on that page and Toasting, as every Units hand-off does.
     fn add_source(&mut self) {
         self.hand_off(PriceSourcesPageEvent::NewFromUnits);
