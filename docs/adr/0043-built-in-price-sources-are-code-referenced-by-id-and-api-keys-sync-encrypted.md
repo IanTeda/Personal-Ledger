@@ -123,3 +123,7 @@ Decided in [CORE: a Unit linked to a Price Source this device doesn't have](http
 - **A Unit's link carries the key or the name**, with its symbol and quote Unit, and is never rewritten because this device lacks the source.
 - **Not on this device.** A Unit whose link names a source this device doesn't have shows the name marked *Not on this device*, keeps its last price, is never fetched, backfilled or flagged Out of date (as Manual entry is), and offers *Add price source…* with the name filled in. Edit unit's Source select keeps the missing name as the current choice, so a Save that doesn't touch it keeps the link. It is a state, not a fetch failure.
 - **Deleting a Custom source touches no Ledger.** Its section goes; every Unit linked to it, in any Ledger, reads Not on this device, and adding the name again restores them.
+
+## Amendment (2026-12-11): Manual entry is retired
+
+*Superseded in part by [ADR-0078](0078-a-units-price-source-is-optional-and-a-custom-sources-request-is-optional.md): a Unit's Price Source is optional and a Custom source's request is optional, so Manual entry and its fixed key `manual` go. Read each "Manual entry" above as a Unit with no source; the rest stands.*
