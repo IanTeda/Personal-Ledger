@@ -1984,6 +1984,68 @@ fn a_unit_with_accounts_opened_in_2019_fills_its_empty_weeks_back_to_then_on_ope
     assert!(ui.visible_toasts().is_empty(), "a backfill never toasts");
 }
 
+/// A Custom source with no request, updating daily: its Units are priced by hand.
+fn ledgerbook_on_the_device() -> Vec<lib_prices::PriceSourceRecord> {
+    vec![lib_prices::PriceSourceRecord::Custom(
+        lib_prices::CustomSource {
+            id: lib_prices::custom_source_id("Ledgerbook"),
+            name: "Ledgerbook".into(),
+            endpoint: None,
+            note: None,
+            updates: lib_units::Updates::Daily,
+        },
+    )]
+}
+
+/// Adds HAND on Ledgerbook, quoted in aud, last priced 49 hours before the Ledger opens.
+#[expect(clippy::expect_used, reason = "the price is a literal decimal")]
+fn hand_priced_49_hours_ago(fakes: &mut FakeStores) {
+    let opened = lib_core::Clock::fixed(common::today()).now();
+    let mut hand = lib_units::UnitRow::new(
+        "HAND".into(),
+        "Hand priced".into(),
+        lib_core::UnitKind::Currency,
+        lib_units::Precision::of_kind(lib_core::UnitKind::Currency),
+        UnitId::SEED_AUD,
+        Some(lib_units::PriceLink {
+            source: "Ledgerbook".into(),
+            symbol: String::new(),
+        }),
+    );
+    hand.record_price(
+        "1.5".parse().expect("a decimal"),
+        common::today(),
+        opened - std::time::Duration::from_secs(49 * 3600),
+    );
+    fakes.units.units.units.push(hand);
+}
+
+#[gpui::test]
+fn a_unit_on_a_request_less_source_is_out_of_date_and_reads_not_priced(app: &mut TestAppContext) {
+    let (transport, responses) = lib_prices::fake::FakeTransport::channel();
+    let mut ui = Harness::fetching_with(
+        app,
+        (transport, responses),
+        ledgerbook_on_the_device(),
+        hand_priced_49_hours_ago,
+    );
+    ui.resize_to(WindowSize::Large);
+    to_units(&mut ui);
+    select_unit(&mut ui, "HAND");
+
+    let (index, hand) = unit_line(&mut ui, "HAND");
+    assert!(hand.out_of_date, "49 hours is past twice a Daily interval");
+    assert_eq!(
+        hand.fetch_failed_tag.as_deref(),
+        Some("Not priced since 2 days ago")
+    );
+    assert!(ui.is_drawn(&format!("unit-fetch-failed-{index}")));
+    assert_eq!(
+        history(&mut ui).warning.as_deref(),
+        Some("\u{26a0} Out of date \u{b7} Not priced since 2 days ago")
+    );
+}
+
 #[gpui::test]
 fn a_failed_backfill_says_so_in_place_and_raises_no_toast(app: &mut TestAppContext) {
     let (transport, responses) = lib_prices::fake::FakeTransport::channel();

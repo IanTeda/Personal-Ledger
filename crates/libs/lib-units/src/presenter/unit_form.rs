@@ -122,6 +122,8 @@ struct SourceOption {
     /// A source the edited Unit's link names that this device lacks: kept, marked, as the
     /// current choice, so saving never rewrites the link.
     missing: bool,
+    /// Whether the source has a request, without which a Unit on it has no Symbol to ask for.
+    has_request: bool,
     label: String,
     kinds: Vec<UnitKind>,
 }
@@ -209,6 +211,7 @@ impl UnitFormPresenter {
                         label: msg::units_source_not_on_device(&link.source),
                         key: Some(link.source.clone()),
                         missing: true,
+                        has_request: true,
                         kinds: UnitKind::all().to_vec(),
                     });
                     id
@@ -238,6 +241,7 @@ impl UnitFormPresenter {
                 id: no_source,
                 key: None,
                 missing: false,
+                has_request: true,
                 label: none,
                 kinds: UnitKind::all().to_vec(),
             })
@@ -246,6 +250,7 @@ impl UnitFormPresenter {
                     id: source.id,
                     key: Some(source.link_key.clone()),
                     missing: false,
+                    has_request: source.has_request,
                     label: unique_label(&source.name, &mut seen),
                     kinds: UnitKind::all()
                         .iter()
@@ -353,7 +358,7 @@ impl Presenter for UnitFormPresenter {
     }
 
     fn view_model(&self) -> UnitFormViewModel {
-        let fetching = self.has_source();
+        let fetching = self.fetching();
         let (title, submit) = match self.editing {
             Some(_) => (
                 msg::units_edit_title(self.code.text()),
@@ -486,7 +491,7 @@ impl UnitFormPresenter {
 
     /// The symbol, shown only for a Unit whose price is fetched.
     fn symbol_view(&self) -> Option<TextFieldView> {
-        self.has_source().then(|| {
+        self.fetching().then(|| {
             self.symbol.view(
                 msg::units_field_symbol(),
                 msg::units_symbol_placeholder(),
@@ -676,9 +681,15 @@ impl UnitFormPresenter {
             .find(|source| Some(&source.id) == self.source.chosen())
     }
 
-    /// Whether `field` is on screen: None hides the Symbol.
+    /// Whether the chosen source has a request to ask a Symbol of: not None, and not a Custom
+    /// source with no request.
+    fn fetching(&self) -> bool {
+        self.has_source() && self.chosen_source().is_none_or(|source| source.has_request)
+    }
+
+    /// Whether `field` is on screen: None and a request-less source hide the Symbol.
     fn shows(&self, field: UnitField) -> bool {
-        self.has_source() || field != UnitField::Symbol
+        self.fetching() || field != UnitField::Symbol
     }
 
     /// Code, Name and a Precision in range are required, and a source needs a Unit to quote in.
@@ -701,7 +712,11 @@ impl UnitFormPresenter {
         let source = self.chosen_source()?.key.clone()?;
         Some(PriceLink {
             source,
-            symbol: self.symbol.text().trim().to_string(),
+            symbol: if self.fetching() {
+                self.symbol.text().trim().to_string()
+            } else {
+                String::new()
+            },
         })
     }
 
@@ -855,6 +870,36 @@ mod tests {
             ]
         );
         assert!(!view.frame.can_confirm, "Code and Name are required");
+    }
+
+    #[test]
+    fn choosing_a_request_less_source_hides_the_symbol() {
+        let (_, ports, sources) = sourced();
+        let hand = crate::PricingSource {
+            has_request: false,
+            address: None,
+            has_history: false,
+            ..crate::fake::custom_source("By hand", "")
+        };
+        sources.add_source(hand.clone());
+        let mut form =
+            UnitFormPresenter::add(ports, sources.clone(), form_clock(), DialogKeys::default());
+        send(
+            &mut form,
+            vec![
+                UnitFormEvent::Kind(UnitKind::Crypto),
+                UnitFormEvent::Source(COINGECKO),
+            ],
+        );
+        assert!(form.view_model().symbol.is_some());
+
+        send(&mut form, vec![UnitFormEvent::Source(hand.id)]);
+        let view = form.view_model();
+        assert_eq!(view.symbol, None);
+        assert_eq!(view.symbol_help, None);
+        assert_eq!(view.test_price, None);
+        assert!(!view.fields.contains(&UnitField::Symbol));
+        assert_eq!(view.source.chosen, Some(hand.id), "the source stays chosen");
     }
 
     #[test]

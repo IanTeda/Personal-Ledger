@@ -597,6 +597,7 @@ pub fn pricing_source(source: &PriceSource<'_>) -> PricingSource {
         address: source
             .endpoint()
             .map(|endpoint| endpoint.address.to_string()),
+        has_request: source.endpoint().is_some(),
         has_history: source
             .endpoint()
             .is_some_and(|endpoint| endpoint.history.is_some()),

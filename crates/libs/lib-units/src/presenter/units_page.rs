@@ -588,6 +588,13 @@ impl UnitsPagePresenter {
         };
         let unit_failed =
             |unit: &UnitRow| source_of(unit).is_some() && pricing.unit_fetch(unit).failed();
+        // A request-less source never fails a fetch; its Out of date Unit hasn't been priced.
+        let not_priced = |unit: &UnitRow| {
+            let source = source_of(unit).filter(|source| !source.has_request)?;
+            let last = unit.last_price()?;
+            unit.is_out_of_date(Some(source.updates), now)
+                .then(|| msg::units_flag_not_priced(&ago(now.since(last.written_at))))
+        };
         let not_on_device = |unit: &UnitRow| unit.link.is_some() && source_of(unit).is_none();
         let out_of_date =
             |unit: &UnitRow| unit.is_out_of_date(source_of(unit).map(|source| source.updates), now);
@@ -603,6 +610,7 @@ impl UnitsPagePresenter {
                     today: self.clock.today(),
                     out_of_date: out_of_date(unit),
                     fetch_failed: unit_failed(unit),
+                    not_priced: not_priced(unit),
                     backfill: source_of(unit).and_then(|source| {
                         no_history_text(source, unit.id == base)
                             .or_else(|| backfill_text(&pricing.unit_backfill(unit), now))
@@ -620,8 +628,9 @@ impl UnitsPagePresenter {
                 let fetch = pricing.unit_fetch(unit);
                 let base_flag = (unit.id == base).then(msg::units_flag_base);
                 let inactive_tag = (!unit.is_active).then(msg::units_inactive);
-                let fetch_failed_tag =
-                    (source.is_some() && fetch.failed()).then(msg::units_flag_fetch_failed);
+                let fetch_failed_tag = (source.is_some() && fetch.failed())
+                    .then(msg::units_flag_fetch_failed)
+                    .or_else(|| not_priced(unit));
                 let flags = [
                     base_flag.clone(),
                     inactive_tag.clone(),
@@ -2381,6 +2390,65 @@ mod tests {
                     .as_deref(),
                 Some("⚠ Out of date")
             );
+        }
+
+        #[test]
+        fn a_request_less_source_reminds_with_not_priced_past_twice_its_interval() {
+            let hand = |updates| PricingSource {
+                has_request: false,
+                address: None,
+                has_history: false,
+                updates,
+                ..crate::fake::custom_source("By hand", "")
+            };
+            let reading = |updates: crate::Updates, hours: u64| {
+                let mut page = Page::new();
+                page.pricing.add_source(hand(updates));
+                {
+                    let mut ports = page.ports.borrow_mut();
+                    let btc = ports
+                        .units
+                        .units
+                        .iter_mut()
+                        .find(|unit| unit.id == UnitId::SEED_BTC)
+                        .expect("BTC is on the sample");
+                    btc.link = Some(PriceLink {
+                        source: "By hand".into(),
+                        symbol: String::new(),
+                    });
+                    for price in &mut btc.prices {
+                        price.written_at = clock().now() - Duration::from_secs(hours * 3600);
+                    }
+                }
+                page.send(UnitsPageEvent::Select(UnitsRow::Unit(UnitId::SEED_BTC)));
+                let view = page.view();
+                let line = view
+                    .units
+                    .into_iter()
+                    .find(|unit| unit.id == UnitId::SEED_BTC)
+                    .expect("listed");
+                (line, view.history.expect("history").warning)
+            };
+
+            let (line, warning) = reading(crate::Updates::Daily, 49);
+            assert!(line.out_of_date);
+            assert_eq!(
+                line.fetch_failed_tag.as_deref(),
+                Some("Not priced since 2 days ago")
+            );
+            assert_eq!(
+                warning.as_deref(),
+                Some("⚠ Out of date · Not priced since 2 days ago")
+            );
+
+            let (line, warning) = reading(crate::Updates::Daily, 47);
+            assert!(!line.out_of_date);
+            assert_eq!(line.fetch_failed_tag, None);
+            assert_eq!(warning, None);
+
+            let (line, _) = reading(crate::Updates::ManualOnly, 24 * 400);
+            assert!(!line.out_of_date, "Manual only never reminds");
+            assert_eq!(line.fetch_failed_tag, None);
         }
 
         fn last_fetch(page: &Page) -> Option<String> {
