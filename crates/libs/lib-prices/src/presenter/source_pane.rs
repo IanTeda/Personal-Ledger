@@ -11,7 +11,7 @@ use lib_units::presenter::{
 };
 
 use super::fetch_text::last_fetched;
-use super::price_sources_table::{SourceKind, source_actions};
+use super::price_sources_table::{SourceKind, actions_of_source};
 use crate::fetching::PriceFetching;
 use crate::protocols::{KeyState, SourceCatalogue};
 use crate::{PriceSource, PriceSourceAuth, SourceOrigin, msg};
@@ -65,7 +65,8 @@ fn source_group<E>(
 ) -> SourceGroup<E> {
     let heading = lib_units::msg::units_price_sources_heading();
     let kind = SourceKind::of(source);
-    // Every listed source has a request, so this leaves only the title.
+    let actions = actions_of_source(source, input.fetching.is_some());
+    // A request-less Custom source has no request to show, only its title and what it offers.
     let Some(endpoint) = source.endpoint() else {
         return SourceGroup {
             heading,
@@ -74,7 +75,7 @@ fn source_group<E>(
             facts: Vec::new(),
             note: None,
             attribution: None,
-            buttons: Vec::new(),
+            buttons: buttons(&actions, |action| button(action, source.id)),
         };
     };
     let (origin, kinds, source_fact) = match source.origin {
@@ -170,9 +171,7 @@ fn source_group<E>(
         facts,
         note: (!custom).then(msg::prices_price_source_built_in_help),
         attribution: attribution(source, true),
-        buttons: buttons(&source_actions(kind, input.fetching.is_some()), |action| {
-            button(action, source.id)
-        }),
+        buttons: buttons(&actions, |action| button(action, source.id)),
     }
 }
 

@@ -50,6 +50,7 @@ prices-refusal-built-in-delete = A built-in price source can't be deleted.
 prices-refusal-source-name-taken = Another price source on this device is already named that.
 prices-refusal-source-name-built-in = A custom price source can't take a built-in source's name.
 prices-refusal-source-name-fixed = A custom price source's name can't change: delete it and add it again to rename it.
+prices-refusal-request-part-filled = Fill in { $field }, or empty every request field to price this source's units by hand.
 prices-price-source-add =
     .title = Add price source
     .submit = Add price source
@@ -73,6 +74,9 @@ prices-price-source-price-path-placeholder = /price
 prices-price-source-key-param-placeholder = apikey
 prices-price-source-headers-placeholder = Accept: application/json
 prices-price-source-name-help = Shown in the Price Sources table and the unit picker.
+prices-price-source-field-note = Note
+prices-price-source-note-placeholder = e.g. https://
+prices-price-source-note-help = Optional. Where you look this source's prices up, as text or a link.
 prices-price-source-request-help = { "{" }symbol{ "}" } is the unit's symbol and { "{" }quote{ "}" } the unit it's quoted in; { "{" }symbol_lower{ "}" } and { "{" }quote_lower{ "}" } are the same in lower case.
 prices-price-source-headers-help = Optional. Name: value, with | between headers. Sent with every request and shown in the clear, so never put a key here.
 prices-price-source-price-path-help = A JSON pointer to the price in the response.
@@ -195,6 +199,8 @@ prices-page-heading-note = this device · { $count ->
    *[other] { $count } price sources
 }
 prices-column-values = Values
+# SOURCE on a Custom source with no request, whose Units are priced by hand.
+prices-source-by-hand = —
 prices-page-note = Price sources and their API keys belong to this device, so every Ledger you open shares them. VALUES lists an open Ledger's units on each source; a unit picks its source in Edit unit on Units. Built-in sources can be renamed and retimed but not deleted. A unit with no source is priced by hand in Set price on Units.
 prices-activity-testing = Testing { $source } on { $symbol }
 prices-activity-fetching = Fetching { $source } into { $file }

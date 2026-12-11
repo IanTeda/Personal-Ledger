@@ -651,9 +651,10 @@ mod tests {
             client
                 .sources()
                 .push(PriceSourceRecord::Custom(CustomSource {
+                    note: None,
                     id,
                     name: "Rates".into(),
-                    endpoint: Endpoint {
+                    endpoint: Some(Endpoint {
                         address: "https://rates.example".into(),
                         request: "/{symbol}".into(),
                         price_path: "/rate".into(),
@@ -665,7 +666,7 @@ mod tests {
                         headers: Vec::new().into(),
                         batch: None,
                         history: None,
-                    },
+                    }),
                     updates: Updates::Hourly,
                 }));
 
@@ -720,9 +721,10 @@ mod tests {
             client
                 .sources()
                 .push(PriceSourceRecord::Custom(CustomSource {
+                    note: None,
                     id,
                     name: "Rates".into(),
-                    endpoint: keyed,
+                    endpoint: Some(keyed),
                     updates: Updates::Hourly,
                 }));
 

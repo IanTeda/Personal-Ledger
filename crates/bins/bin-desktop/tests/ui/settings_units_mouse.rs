@@ -778,7 +778,8 @@ fn at_x_large_add_price_source_on_a_hand_priced_unit_saves_with_a_toast_on_units
     ui.click("units-pane-add-source");
     assert_eq!(ui.dialog(), Some("AddPriceSource"));
     ui.type_word("broker");
-    ui.press("tab tab");
+    // Past Note and Updates.
+    ui.press("tab tab tab");
     ui.type_word("h");
     ui.press("tab");
     ui.type_word("p");

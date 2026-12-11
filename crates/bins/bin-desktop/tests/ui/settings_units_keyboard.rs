@@ -1377,9 +1377,10 @@ fn broker_on_the_device() -> Vec<lib_prices::PriceSourceRecord> {
 /// A Custom source sending one fixed header, for [`one_unit_on_each_fetching_source`].
 fn broker() -> lib_prices::CustomSource {
     lib_prices::CustomSource {
+        note: None,
         id: lib_prices::custom_source_id("Broker"),
         name: "Broker".into(),
-        endpoint: lib_prices::Endpoint {
+        endpoint: Some(lib_prices::Endpoint {
             address: "https://broker.example".to_string().into(),
             request: "/quote/{symbol}".to_string().into(),
             price_path: "/last".to_string().into(),
@@ -1391,7 +1392,7 @@ fn broker() -> lib_prices::CustomSource {
             .into(),
             batch: None,
             history: None,
-        },
+        }),
         updates: lib_units::Updates::Hourly,
     }
 }

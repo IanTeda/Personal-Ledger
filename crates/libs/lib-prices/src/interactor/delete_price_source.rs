@@ -81,8 +81,9 @@ mod tests {
 
     fn add_custom(sources: &InMemoryPriceSourcesFile) -> CustomSource {
         AddPriceSource {
+            note: None,
             name: "Broker".into(),
-            endpoint: Endpoint {
+            endpoint: Some(Endpoint {
                 address: "https://broker.example".to_string().into(),
                 request: "/price?id={symbol}".to_string().into(),
                 price_path: "/price".to_string().into(),
@@ -90,7 +91,7 @@ mod tests {
                 headers: Vec::new().into(),
                 batch: None,
                 history: None,
-            },
+            }),
             updates: Updates::Daily,
         }
         .run(sources)
@@ -149,6 +150,7 @@ mod tests {
         let ports = InMemoryPorts::sample(test_support::now());
         let sources = InMemoryPriceSourcesFile::default();
         EditPriceSource {
+            note: None,
             id: COINGECKO,
             name: "Coins".into(),
             updates: Updates::Daily,

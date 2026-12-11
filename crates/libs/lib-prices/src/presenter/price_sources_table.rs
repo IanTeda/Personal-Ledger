@@ -195,6 +195,16 @@ pub fn source_actions(kind: SourceKind, fetching: bool) -> Vec<MenuAction> {
     actions
 }
 
+/// What `source`'s row offers, as [`source_actions`] lists them for its kind: a request-less Custom
+/// source, priced by hand, never fetches, so it offers neither Test nor Fetch price now.
+pub(super) fn actions_of_source(source: &PriceSource<'_>, fetching: bool) -> Vec<MenuAction> {
+    let mut actions = source_actions(SourceKind::of(source), fetching);
+    if source.endpoint().is_none() {
+        actions.retain(|action| !matches!(action, MenuAction::TestSource | MenuAction::FetchNow));
+    }
+    actions
+}
+
 pub struct PriceSourcesTablePresenter {
     ports: SharedPorts,
     sources: SharedPriceSources,
@@ -423,8 +433,7 @@ impl PriceSourcesTablePresenter {
             .map(|source| source_line(&facts, source, selection == Some(source.id)))
             .collect();
         let selected = selection.and_then(|id| sources.iter().find(|source| source.id == id));
-        let actions_of =
-            |source: &PriceSource<'_>| source_actions(SourceKind::of(source), fetching_on);
+        let actions_of = |source: &PriceSource<'_>| actions_of_source(source, fetching_on);
         let entries = |source: &PriceSource<'_>| {
             actions_of(source)
                 .iter()
@@ -494,10 +503,7 @@ impl PriceSourcesTablePresenter {
     fn actions(&self, id: PriceSourceId) -> Option<Vec<MenuAction>> {
         let catalogue = self.sources.catalogue();
         let source = catalogue.source(id)?;
-        Some(source_actions(
-            SourceKind::of(&source),
-            self.fetching.is_some(),
-        ))
+        Some(actions_of_source(&source, self.fetching.is_some()))
     }
 
     fn run_on_selection(&mut self, action: MenuAction, router: &mut dyn PriceSourcesRouter) {
@@ -659,7 +665,7 @@ pub(super) fn source_line(
         name: source.name.to_string(),
         address: source
             .endpoint()
-            .map_or_else(lib_units::msg::units_none, |endpoint| {
+            .map_or_else(msg::prices_source_by_hand, |endpoint| {
                 endpoint.address.to_string()
             }),
         last_updated: match (ledger_open, fetched, round_failure) {
@@ -1024,8 +1030,9 @@ mod tests {
     fn delete_on_a_custom_source_opens_its_dialog_by_key_and_by_menu() {
         let mut page = Page::new();
         let custom = crate::interactor::AddPriceSource {
+            note: None,
             name: "Broker".into(),
-            endpoint: crate::built_in(COINGECKO).unwrap().endpoint.clone(),
+            endpoint: Some(crate::built_in(COINGECKO).unwrap().endpoint.clone()),
             updates: crate::Updates::Daily,
         }
         .run(&*page.sources)
@@ -1246,6 +1253,41 @@ mod tests {
     }
 
     #[test]
+    fn a_request_less_rows_source_is_a_dash_and_its_values_list_its_units() {
+        let mut page = docked();
+        let house = page
+            .sources
+            .add_custom("House".into(), None, crate::Updates::Daily);
+        page.ports.borrow_mut().units.units[1]
+            .link
+            .as_mut()
+            .expect("the sample's btc has a link")
+            .source = "House".into();
+        page.send(PriceSourcesTableEvent::Select(house.id));
+
+        let row = page
+            .view()
+            .sources
+            .into_iter()
+            .find(|source| source.id == house.id)
+            .expect("a House row");
+        assert_eq!(
+            (row.address.as_str(), row.last_updated.as_str()),
+            ("—", "—")
+        );
+        let groups = pane(&page);
+        let PaneGroup::Values(values) = &groups[1] else {
+            panic!("VALUES second")
+        };
+        let codes: Vec<_> = values.rows.iter().map(|row| row.code.as_str()).collect();
+        assert_eq!(codes, ["BTC"]);
+        assert_eq!(
+            button_slugs(&source_group(&groups).buttons),
+            ["edit-source", "delete-source"]
+        );
+    }
+
+    #[test]
     fn a_custom_sources_pane_shows_its_key_parameter_but_never_the_key() {
         let mut page = docked();
         let mut endpoint = crate::built_in(COINGECKO).unwrap().endpoint.clone();
@@ -1255,8 +1297,9 @@ mod tests {
             optional: false,
         };
         let custom = crate::interactor::AddPriceSource {
+            note: None,
             name: "broker".into(),
-            endpoint,
+            endpoint: Some(endpoint),
             updates: crate::Updates::Daily,
         }
         .run(&*page.sources)
@@ -1340,8 +1383,9 @@ mod tests {
     fn a_removed_selection_falls_back_to_the_first_row() {
         let mut page = Page::new();
         let custom = crate::interactor::AddPriceSource {
+            note: None,
             name: "Zeta".into(),
-            endpoint: crate::built_in(COINGECKO).unwrap().endpoint.clone(),
+            endpoint: Some(crate::built_in(COINGECKO).unwrap().endpoint.clone()),
             updates: crate::Updates::Daily,
         }
         .run(&*page.sources)
@@ -1579,8 +1623,9 @@ mod tests {
 
             on.page.units(UnitsPageEvent::AddLinkedSource(on.eur));
             crate::interactor::AddPriceSource {
+                note: None,
                 name: "Rates".into(),
-                endpoint: crate::Endpoint {
+                endpoint: Some(crate::Endpoint {
                     address: "https://rates.example".into(),
                     request: "/{symbol}".into(),
                     price_path: "/rate".into(),
@@ -1588,7 +1633,7 @@ mod tests {
                     headers: Vec::new().into(),
                     batch: None,
                     history: None,
-                },
+                }),
                 updates: crate::Updates::Hourly,
             }
             .run(&*on.page.sources)
@@ -1707,8 +1752,9 @@ mod tests {
         fn f_on_a_custom_sources_unit_sends_its_headers_as_entered_and_writes_the_price() {
             let mut on = fetching();
             let source = crate::interactor::AddPriceSource {
+                note: None,
                 name: "Broker".into(),
-                endpoint: crate::Endpoint {
+                endpoint: Some(crate::Endpoint {
                     address: "https://broker.example".to_string().into(),
                     request: "/quote/{symbol_lower}?in={quote}".to_string().into(),
                     price_path: "/quote/last".to_string().into(),
@@ -1720,7 +1766,7 @@ mod tests {
                     .into(),
                     batch: None,
                     history: None,
-                },
+                }),
                 updates: crate::Updates::Hourly,
             }
             .run(&*on.page.sources)
@@ -2071,9 +2117,10 @@ mod tests {
             on.page
                 .sources
                 .push(crate::PriceSourceRecord::Custom(crate::CustomSource {
+                    note: None,
                     id,
                     name: "Rates".into(),
-                    endpoint: crate::Endpoint {
+                    endpoint: Some(crate::Endpoint {
                         address: "https://rates.example".into(),
                         request: "/{symbol}".into(),
                         price_path: "/rate".into(),
@@ -2085,7 +2132,7 @@ mod tests {
                         headers: Vec::new().into(),
                         batch: None,
                         history: None,
-                    },
+                    }),
                     updates: crate::Updates::Hourly,
                 }));
             on.page
@@ -2126,9 +2173,10 @@ mod tests {
             on.page
                 .sources
                 .push(crate::PriceSourceRecord::Custom(crate::CustomSource {
+                    note: None,
                     id,
                     name: "Rates".into(),
-                    endpoint: crate::Endpoint {
+                    endpoint: Some(crate::Endpoint {
                         address: "https://rates.example".into(),
                         request: "/{symbol}".into(),
                         price_path: "/rate".into(),
@@ -2140,7 +2188,7 @@ mod tests {
                         headers: Vec::new().into(),
                         batch: None,
                         history: None,
-                    },
+                    }),
                     updates: crate::Updates::Hourly,
                 }));
             on.page

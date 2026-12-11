@@ -240,8 +240,9 @@ mod tests {
     fn with_no_ledger_open_it_names_no_units_and_deletes_stranding_none_here() {
         let (_ports, _shared, sources) = sourced();
         let source = AddPriceSource {
+            note: None,
             name: "Broker".into(),
-            endpoint: crate::built_in(COINGECKO).unwrap().endpoint.clone(),
+            endpoint: Some(crate::built_in(COINGECKO).unwrap().endpoint.clone()),
             updates: Updates::Daily,
         }
         .run(&*sources)
@@ -278,8 +279,9 @@ mod tests {
     fn deleting_a_custom_source_leaves_its_units_links_and_closes_with_the_count() {
         let (ports, shared, sources) = sourced();
         let source = AddPriceSource {
+            note: None,
             name: "Broker".into(),
-            endpoint: crate::built_in(COINGECKO).unwrap().endpoint.clone(),
+            endpoint: Some(crate::built_in(COINGECKO).unwrap().endpoint.clone()),
             updates: Updates::Daily,
         }
         .run(&*sources)
@@ -351,8 +353,9 @@ mod tests {
         );
 
         let source = AddPriceSource {
+            note: None,
             name: "Broker".into(),
-            endpoint: crate::built_in(COINGECKO).unwrap().endpoint.clone(),
+            endpoint: Some(crate::built_in(COINGECKO).unwrap().endpoint.clone()),
             updates: Updates::Daily,
         }
         .run(&*sources)
@@ -417,8 +420,9 @@ mod tests {
     fn dialog_input_types_the_name_back_and_select_deletes() {
         let (_ports, shared, sources) = sourced();
         let source = AddPriceSource {
+            note: None,
             name: "Fx".into(),
-            endpoint: crate::built_in(COINGECKO).unwrap().endpoint.clone(),
+            endpoint: Some(crate::built_in(COINGECKO).unwrap().endpoint.clone()),
             updates: Updates::Daily,
         }
         .run(&*sources)
@@ -459,8 +463,9 @@ mod tests {
     fn a_pasted_name_turns_delete_on_and_a_near_miss_or_a_replaced_selection_does_not() {
         let (_ports, shared, sources) = sourced();
         let source = AddPriceSource {
+            note: None,
             name: "Broker".into(),
-            endpoint: crate::built_in(COINGECKO).unwrap().endpoint.clone(),
+            endpoint: Some(crate::built_in(COINGECKO).unwrap().endpoint.clone()),
             updates: Updates::Daily,
         }
         .run(&*sources)

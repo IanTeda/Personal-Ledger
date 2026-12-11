@@ -1,7 +1,8 @@
 //! Add and Edit price source for a Custom source (16z·custom, 620px) and Edit price source for a
-//! built-in (16z·edit, 480px): Name and Updates, then a Custom source's endpoint and key fields,
-//! or a built-in's endpoint as read-only facts. Updates and Authentication are segmented controls
-//! that `Left`/`Right` step while focused. The Presenter reads every key.
+//! built-in (16z·edit, 480px): Name and Updates, then a Custom source's optional Note under them,
+//! its endpoint and key fields (all of the request left empty for a source priced by hand), or a
+//! built-in's endpoint as read-only facts. Updates and Authentication are segmented controls that
+//! `Left`/`Right` step while focused. The Presenter reads every key.
 //!
 //! The typed API key is the Presenter's, held as a secret, and the form draws it masked: a Custom
 //! source's under Authentication, and CoinGecko's optional Demo key on its Edit Dialog. The eye
@@ -116,7 +117,7 @@ fn group_of(view: &PriceSourceFormViewModel, field: PriceSourceField) -> Option<
     // Remove key and its note take a group of their own only while there is a key field.
     let key_group = usize::from(view.api_key.is_some());
     Some(match field {
-        PriceSourceField::Name | PriceSourceField::Updates => 0,
+        PriceSourceField::Name | PriceSourceField::Note | PriceSourceField::Updates => 0,
         PriceSourceField::Address => 1,
         PriceSourceField::Request => 2,
         PriceSourceField::PricePath => 3,
@@ -260,46 +261,61 @@ fn render_custom(
     };
     let text =
         |id, field: &TextFieldView, which, mono| text_box(id, field, which, mono, actions, cx);
+    let note = view.note.as_ref().map(|note| {
+        div()
+            .mt(px(12.0))
+            .child(text(
+                "price-source-note",
+                note,
+                PriceSourceField::Note,
+                false,
+            ))
+            .child(help(view.note_help.clone(), cx))
+    });
     let mut fields = vec![
         div()
-            .flex()
-            .items_start()
-            .gap(px(16.0))
             .child(
                 div()
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .child(if view.name_read_only {
-                        // Fixed once added, or filled in for a Unit not on this device: drawn as
-                        // a field that takes no press or typing.
-                        let noop: dialog::OnClick = std::rc::Rc::new(|_window, _cx| {});
-                        text_field(
-                            "price-source-name",
-                            view.name.label.clone(),
-                            &view.name.text,
-                            "",
-                            false,
-                            noop,
-                            cx,
-                        )
-                        .into_any_element()
-                    } else {
-                        text(
-                            "price-source-name",
-                            &view.name,
-                            PriceSourceField::Name,
-                            false,
-                        )
-                    })
-                    .child(help(view.name_help.clone(), cx)),
+                    .flex()
+                    .items_start()
+                    .gap(px(16.0))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .child(if view.name_read_only {
+                                // Fixed once added, or filled in for a Unit not on this device: drawn as
+                                // a field that takes no press or typing.
+                                let noop: dialog::OnClick = std::rc::Rc::new(|_window, _cx| {});
+                                text_field(
+                                    "price-source-name",
+                                    view.name.label.clone(),
+                                    &view.name.text,
+                                    "",
+                                    false,
+                                    noop,
+                                    cx,
+                                )
+                                .into_any_element()
+                            } else {
+                                text(
+                                    "price-source-name",
+                                    &view.name,
+                                    PriceSourceField::Name,
+                                    false,
+                                )
+                            })
+                            .child(help(view.name_help.clone(), cx)),
+                    )
+                    .child(segmented(
+                        "price-source-updates",
+                        &view.updates,
+                        actions,
+                        PriceSourceFormEvent::Updates as fn(Updates) -> PriceSourceFormEvent,
+                        cx,
+                    )),
             )
-            .child(segmented(
-                "price-source-updates",
-                &view.updates,
-                actions,
-                PriceSourceFormEvent::Updates as fn(Updates) -> PriceSourceFormEvent,
-                cx,
-            ))
+            .children(note)
             .into_any_element(),
         text(
             "price-source-address",
@@ -930,6 +946,7 @@ fn readback(view: &PriceSourceFormViewModel) -> Vec<(&'static str, String)> {
         |field: Option<&TextFieldView>| field.map(|field| field.text.clone()).unwrap_or_default();
     vec![
         ("name", view.name.text.clone()),
+        ("note", text(view.note.as_ref())),
         ("updates", chosen_label(&view.updates).unwrap_or_default()),
         ("address", text(endpoint.map(|e| &e.address))),
         ("request", text(endpoint.map(|e| &e.request))),

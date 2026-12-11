@@ -829,9 +829,10 @@ mod tests {
             let (on, mut unit) = eur();
             let id = PriceSourceId::new();
             on.sources().push(PriceSourceRecord::Custom(CustomSource {
+                note: None,
                 id,
                 name: "Rates".into(),
-                endpoint: Endpoint {
+                endpoint: Some(Endpoint {
                     address: "https://rates.example".into(),
                     request: "/{symbol}".into(),
                     price_path: "/rate".into(),
@@ -843,7 +844,7 @@ mod tests {
                     headers: Vec::new().into(),
                     batch: None,
                     history: None,
-                },
+                }),
                 updates: Updates::Hourly,
             }));
             unit.link.as_mut().expect("the unit has a link").source = "Rates".into();

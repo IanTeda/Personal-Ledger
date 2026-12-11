@@ -249,10 +249,11 @@ fn device_source(kept: ConfPriceSource) -> Option<DeviceSource> {
                 updates,
             })
         }
-        ConfSourceKind::Custom(custom) => PriceSourceRecord::Custom(CustomSource {
+        ConfSourceKind::Custom { note, request } => PriceSourceRecord::Custom(CustomSource {
             id: custom_source_id(&kept.name),
             name: kept.name,
-            endpoint: endpoint(*custom),
+            endpoint: request.map(|request| endpoint(*request)),
+            note,
             updates,
         }),
     };
@@ -326,7 +327,13 @@ fn conf_source(
         PriceSourceRecord::Custom(source) => (
             source.name.clone(),
             source.updates,
-            ConfSourceKind::Custom(Box::new(conf_custom(&source.endpoint))),
+            ConfSourceKind::Custom {
+                note: source.note.clone(),
+                request: source
+                    .endpoint
+                    .as_ref()
+                    .map(|endpoint| Box::new(conf_custom(endpoint))),
+            },
         ),
     };
     Ok(ConfPriceSource {

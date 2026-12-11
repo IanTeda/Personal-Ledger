@@ -1,5 +1,7 @@
-//! The Add and Edit price source Dialogs. A Custom source is a whole [`Endpoint`], so its form
-//! (16z·custom) has every field. A built-in's endpoint is code (ADR-0043), so its form (16z·edit)
+//! The Add and Edit price source Dialogs. A Custom source is a name, an optional note and an
+//! optional [`Endpoint`], so its form (16z·custom) has every field: the request's fields are left
+//! empty together, for a source priced by hand that never fetches, or filled in together, and a
+//! part-filled request is refused naming the field it lacks. A built-in's endpoint is code (ADR-0043), so its form (16z·edit)
 //! holds only the name and Updates a Ledger stores for it, and shows the endpoint read-only.
 //!
 //! The API key field is always masked, a Custom source's and an optional-keyed built-in's (CoinGecko)
@@ -66,6 +68,8 @@ pub enum HistoryShape {
 pub enum PriceSourceField {
     #[default]
     Name,
+    /// A Custom source's optional note: where a person looks its price up.
+    Note,
     Updates,
     Address,
     Request,
@@ -102,6 +106,7 @@ pub enum PriceSourceField {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TextSlot {
     Name,
+    Note,
     Address,
     Request,
     PricePath,
@@ -118,6 +123,7 @@ impl TextSlot {
     fn of(field: PriceSourceField) -> Option<Self> {
         Some(match field {
             PriceSourceField::Name => Self::Name,
+            PriceSourceField::Note => Self::Note,
             PriceSourceField::Address => Self::Address,
             PriceSourceField::Request => Self::Request,
             PriceSourceField::PricePath => Self::PricePath,
@@ -142,6 +148,7 @@ impl TextSlot {
     fn field(self) -> PriceSourceField {
         match self {
             Self::Name => PriceSourceField::Name,
+            Self::Note => PriceSourceField::Note,
             Self::Address => PriceSourceField::Address,
             Self::Request => PriceSourceField::Request,
             Self::PricePath => PriceSourceField::PricePath,
@@ -157,8 +164,9 @@ impl TextSlot {
 }
 
 impl PriceSourceField {
-    const CUSTOM_ORDER: [Self; 19] = [
+    const CUSTOM_ORDER: [Self; 20] = [
         Self::Name,
+        Self::Note,
         Self::Updates,
         Self::Address,
         Self::Request,
@@ -226,6 +234,10 @@ pub struct PriceSourceFormViewModel {
     /// names.
     pub name_read_only: bool,
     pub name_help: String,
+    /// A Custom source's note field; `None` for a built-in.
+    pub note: Option<TextFieldView>,
+    /// What the note is for.
+    pub note_help: String,
     pub updates: SelectView<Updates>,
     /// A Custom source's endpoint fields; `None` for a built-in.
     pub endpoint: Option<EndpointFields>,
@@ -256,6 +268,7 @@ impl PriceSourceFormViewModel {
         let endpoint = self.endpoint.as_ref();
         match field {
             PriceSourceField::Name => Some(&self.name),
+            PriceSourceField::Note => self.note.as_ref(),
             PriceSourceField::Symbol => Some(&self.test.as_ref()?.symbol),
             PriceSourceField::Address => Some(&endpoint?.address),
             PriceSourceField::Request => Some(&endpoint?.request),
@@ -388,7 +401,7 @@ enum TestOff {
 struct Opened {
     name: String,
     updates: Updates,
-    endpoint: Endpoint,
+    endpoint: Option<Endpoint>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -415,6 +428,7 @@ pub struct PriceSourceFormPresenter {
     keys: DialogKeys,
     mode: Mode,
     name: TextField,
+    note: TextField,
     updates: Updates,
     address: TextField,
     request: TextField,
@@ -465,6 +479,7 @@ impl PriceSourceFormPresenter {
             keys,
             mode: Mode::AddCustom,
             name: TextField::single_line(""),
+            note: TextField::single_line(""),
             updates: Updates::Daily,
             address: TextField::single_line(""),
             request: TextField::single_line(""),
@@ -561,9 +576,13 @@ impl PriceSourceFormPresenter {
                     .set_text(built_in.test_symbol(&quote).to_string());
             }
             SourceOrigin::Custom(custom) => {
-                let endpoint = &custom.endpoint;
                 form.mode = Mode::EditCustom(id);
                 form.focused = PriceSourceField::Updates;
+                form.note.set_text(custom.note.clone().unwrap_or_default());
+                form.opened = Some(form.snapshot());
+                let Some(endpoint) = &custom.endpoint else {
+                    return Some(form);
+                };
                 form.address.set_text(endpoint.address.to_string());
                 form.request.set_text(endpoint.request.to_string());
                 form.price_path.set_text(endpoint.price_path.to_string());
@@ -694,6 +713,8 @@ impl Presenter for PriceSourceFormPresenter {
             name: text(TextSlot::Name),
             name_read_only: self.name_fixed(),
             name_help: msg::prices_price_source_name_help(),
+            note: self.is_custom().then(|| text(TextSlot::Note)),
+            note_help: msg::prices_price_source_note_help(),
             updates: SelectView {
                 label: lib_units::msg::units_price_source_field_updates(),
                 options: updates_choices(),
@@ -747,7 +768,8 @@ impl DialogPresenter for PriceSourceFormPresenter {
             TextSlot::Name => !self.name_fixed(),
             TextSlot::Symbol => self.test.is_some(),
             TextSlot::KeyParam => self.is_custom() && self.auth == AuthChoice::ApiKey,
-            TextSlot::Address
+            TextSlot::Note
+            | TextSlot::Address
             | TextSlot::Request
             | TextSlot::PricePath
             | TextSlot::Headers
@@ -768,6 +790,11 @@ impl PriceSourceFormPresenter {
                 lib_locale::msg::column_name(),
                 &self.name,
                 msg::prices_price_source_name_placeholder(),
+            ),
+            TextSlot::Note => (
+                msg::prices_price_source_field_note(),
+                &self.note,
+                msg::prices_price_source_note_placeholder(),
             ),
             TextSlot::Address => (
                 msg::prices_price_source_field_address(),
@@ -1122,6 +1149,7 @@ impl PriceSourceFormPresenter {
         }
         Some(match field {
             PriceSourceField::Name => &mut self.name,
+            PriceSourceField::Note => &mut self.note,
             PriceSourceField::Address => &mut self.address,
             PriceSourceField::Request => &mut self.request,
             PriceSourceField::PricePath => &mut self.price_path,
@@ -1158,15 +1186,33 @@ impl PriceSourceFormPresenter {
         blank(&self.history_price_path).then_some(PriceSourceField::HistoryPricePath)
     }
 
-    /// Name is required; a Custom source also needs its Address, Request and Price path, any
-    /// Headers well formed, any history request's paths, and with API key authentication the Key
-    /// parameter and, on a new source on a Ledger this device can write keys to, the key itself.
+    /// Whether every field of a Custom source's request is empty, so it saves request-less: its
+    /// Address, Request, Price path, Headers and History request blank and no authentication
+    /// chosen. A history path or key parameter counts only with its request or authentication.
+    fn request_blank(&self) -> bool {
+        let blank = |text: &TextField| text.text().trim().is_empty();
+        self.auth == AuthChoice::None
+            && [
+                &self.address,
+                &self.request,
+                &self.price_path,
+                &self.headers,
+                &self.history_request,
+            ]
+            .into_iter()
+            .all(blank)
+    }
+
+    /// Name is required; a Custom source with any of its request filled in also needs its Address,
+    /// Request and Price path, any Headers well formed, any history request's paths, and with API
+    /// key authentication the Key parameter and, on a new source on a Ledger this device can write
+    /// keys to, the key itself. A Custom source with its request empty needs only its name.
     fn is_valid(&self) -> bool {
         let filled = |text: &TextField| !text.text().trim().is_empty();
         if !filled(&self.name) {
             return false;
         }
-        if !self.is_custom() {
+        if !self.is_custom() || self.request_blank() {
             return true;
         }
         if self.endpoint_problem().is_some() {
@@ -1214,10 +1260,20 @@ impl PriceSourceFormPresenter {
         }
     }
 
-    /// The endpoint the fields describe. The API key is not part of it.
-    fn endpoint(&self) -> Endpoint {
+    /// The note as typed, trimmed; `None` while blank.
+    fn note(&self) -> Option<String> {
+        let note = self.note.text().trim();
+        (!note.is_empty()).then(|| note.to_string())
+    }
+
+    /// The endpoint the fields describe, `None` while the request is empty. The API key is not
+    /// part of it.
+    fn endpoint(&self) -> Option<Endpoint> {
+        if self.request_blank() {
+            return None;
+        }
         let trimmed = |text: &TextField| text.text().trim().to_string().into();
-        Endpoint {
+        Some(Endpoint {
             address: trimmed(&self.address),
             request: trimmed(&self.request),
             price_path: trimmed(&self.price_path),
@@ -1235,7 +1291,7 @@ impl PriceSourceFormPresenter {
                 .into(),
             batch: None,
             history: self.history_endpoint().map(HistoryRef::from),
-        }
+        })
     }
 
     /// The history request the History section describes, `None` while its request is blank.
@@ -1348,7 +1404,10 @@ impl PriceSourceFormPresenter {
                 if let Some(off) = self.endpoint_problem() {
                     return Readiness::Off(off);
                 }
-                (self.mode.id(), self.endpoint())
+                let Some(endpoint) = self.endpoint() else {
+                    return Readiness::Off(TestOff::NeedsField(PriceSourceField::Address));
+                };
+                (self.mode.id(), endpoint)
             }
         };
         let symbol = self.symbol.text().trim();
@@ -1424,17 +1483,7 @@ impl PriceSourceFormPresenter {
         let test = self.test.as_ref()?;
         let readiness = self.readiness();
         let testing = matches!(readiness, Readiness::Off(TestOff::Testing));
-        let label = |field: PriceSourceField| match field {
-            PriceSourceField::Address => msg::prices_price_source_field_address(),
-            PriceSourceField::Request => msg::prices_price_source_field_request(),
-            PriceSourceField::PricePath => msg::prices_price_source_field_price_path(),
-            PriceSourceField::Headers => msg::prices_price_source_field_headers(),
-            PriceSourceField::DatePath => msg::prices_price_source_field_date_path(),
-            PriceSourceField::HistoryPricePath => {
-                msg::prices_price_source_field_history_price_path()
-            }
-            _ => msg::prices_price_source_field_key_param(),
-        };
+        let label = field_label;
         let help = match &readiness {
             Readiness::Ready(_) | Readiness::Off(TestOff::Testing | TestOff::NoFeed) => {
                 let (quote, code) = self.quote();
@@ -1476,6 +1525,14 @@ impl PriceSourceFormPresenter {
     /// source twice.
     fn save(&mut self, router: &mut dyn DialogRouter<PriceSourcesOutcome>) {
         if !self.is_valid() {
+            // A part-filled request is refused naming the first field it lacks, so a person knows
+            // to fill it in or empty the rest; an unfixed field is named by Test's help.
+            if self.is_custom()
+                && !self.request_blank()
+                && let Some(TestOff::NeedsField(field)) = self.endpoint_problem()
+            {
+                self.refusal = Some(msg::prices_refusal_request_part_filled(&field_label(field)));
+            }
             return;
         }
         let name = self.name.text().trim().to_string();
@@ -1487,6 +1544,7 @@ impl PriceSourceFormPresenter {
                     let added = AddPriceSource {
                         name: name.clone(),
                         endpoint: self.endpoint(),
+                        note: self.note(),
                         updates: self.updates,
                     }
                     .run(price_sources);
@@ -1499,7 +1557,8 @@ impl PriceSourceFormPresenter {
                     id,
                     name: name.clone(),
                     updates: self.updates,
-                    endpoint: self.is_custom().then(|| self.endpoint()),
+                    endpoint: self.is_custom().then(|| self.endpoint()).flatten(),
+                    note: self.is_custom().then(|| self.note()).flatten(),
                 }
                 .run(price_sources)
                 .map(|_| id),
@@ -1543,6 +1602,20 @@ impl PriceSourceFormPresenter {
                 Some(lib_units::msg::units_refusal_price_source_gone())
             }
         };
+    }
+}
+
+/// The label of a field a Custom source's request needs or must fix, as Test's help and a
+/// part-filled request's refusal name it.
+fn field_label(field: PriceSourceField) -> String {
+    match field {
+        PriceSourceField::Address => msg::prices_price_source_field_address(),
+        PriceSourceField::Request => msg::prices_price_source_field_request(),
+        PriceSourceField::PricePath => msg::prices_price_source_field_price_path(),
+        PriceSourceField::Headers => msg::prices_price_source_field_headers(),
+        PriceSourceField::DatePath => msg::prices_price_source_field_date_path(),
+        PriceSourceField::HistoryPricePath => msg::prices_price_source_field_history_price_path(),
+        _ => msg::prices_price_source_field_key_param(),
     }
 }
 
@@ -1674,7 +1747,10 @@ mod tests {
         );
         let saved = custom_records(&sources);
         assert_eq!(saved[0].name, "Alpha Vantage");
-        assert_eq!(saved[0].endpoint.auth, PriceSourceAuth::None);
+        assert_eq!(
+            saved[0].endpoint.as_ref().expect("a request").auth,
+            PriceSourceAuth::None
+        );
     }
 
     #[test]
@@ -1711,6 +1787,159 @@ mod tests {
             assert_eq!(form.view_model().refusal.as_deref(), Some(refusal));
         }
         assert_eq!(custom_records(&sources).len(), 1);
+    }
+
+    #[test]
+    fn a_source_with_its_request_empty_saves_request_less_with_its_note() {
+        let (_ports, shared, sources) = sourced();
+        let mut form =
+            PriceSourceFormPresenter::add(Some(shared), sources.clone(), DialogKeys::default());
+        let view = form.view_model();
+        assert_eq!(
+            view.fields[..3],
+            [
+                PriceSourceField::Name,
+                PriceSourceField::Note,
+                PriceSourceField::Updates
+            ]
+        );
+        let note = view.note.expect("a Custom source's form has a note");
+        assert_eq!(note.label, "Note");
+        assert_eq!(
+            view.note_help,
+            "Optional. Where you look this source's prices up, as text or a link."
+        );
+
+        let calls = send(
+            &mut form,
+            [
+                typed(PriceSourceField::Name, " House "),
+                typed(PriceSourceField::Note, " The council's valuation "),
+                vec![PriceSourceFormEvent::Confirm],
+            ]
+            .concat(),
+        );
+
+        assert_eq!(
+            calls,
+            [RouterCall::CloseDialog(Some(
+                PriceSourcesOutcome::SourceSaved {
+                    name: "House".into(),
+                    key_stored: None,
+                }
+            ))]
+        );
+        let saved = custom_records(&sources);
+        assert_eq!(saved[0].endpoint, None);
+        assert_eq!(saved[0].note.as_deref(), Some("The council's valuation"));
+    }
+
+    #[test]
+    fn several_request_less_sources_each_take_their_own_name() {
+        let (_ports, shared, sources) = sourced();
+        for name in ["House", "Broker statement"] {
+            let mut form = PriceSourceFormPresenter::add(
+                Some(shared.clone()),
+                sources.clone(),
+                DialogKeys::default(),
+            );
+            send(
+                &mut form,
+                [
+                    typed(PriceSourceField::Name, name),
+                    vec![PriceSourceFormEvent::Confirm],
+                ]
+                .concat(),
+            );
+        }
+        let names: Vec<_> = custom_records(&sources)
+            .into_iter()
+            .map(|source| (source.name, source.endpoint))
+            .collect();
+        assert_eq!(
+            names,
+            [("House".into(), None), ("Broker statement".into(), None)]
+        );
+    }
+
+    #[test]
+    fn filling_only_the_address_is_refused_naming_the_empty_field() {
+        let (_ports, shared, sources) = sourced();
+        let mut form =
+            PriceSourceFormPresenter::add(Some(shared), sources.clone(), DialogKeys::default());
+        send(
+            &mut form,
+            [
+                typed(PriceSourceField::Name, "House"),
+                typed(PriceSourceField::Address, "https://valuer.example"),
+            ]
+            .concat(),
+        );
+        assert!(!form.view_model().frame.can_confirm);
+
+        assert_eq!(send(&mut form, vec![PriceSourceFormEvent::Confirm]), []);
+
+        assert_eq!(
+            form.view_model().refusal.as_deref(),
+            Some(
+                "Fill in Request, or empty every request field to price this source's units by hand."
+            )
+        );
+        assert!(custom_records(&sources).is_empty());
+    }
+
+    #[test]
+    fn editing_a_request_in_and_clearing_it_out_both_save() {
+        let (_ports, shared, sources) = sourced();
+        let house = sources.add_custom("House".into(), None, Updates::Daily);
+        let edit = || {
+            PriceSourceFormPresenter::edit(
+                Some(shared.clone()),
+                sources.clone(),
+                house.id,
+                DialogKeys::default(),
+            )
+            .expect("a Custom source")
+        };
+
+        let mut form = edit();
+        assert_eq!(form.view_model().endpoint.expect("custom").address.text, "");
+        let mut events: Vec<_> = FILLED[1..]
+            .iter()
+            .flat_map(|(field, text)| typed(*field, text))
+            .collect();
+        events.extend(typed(PriceSourceField::Note, "their API"));
+        events.push(PriceSourceFormEvent::Confirm);
+        send(&mut form, events);
+        let saved = custom_records(&sources);
+        assert_eq!(
+            saved[0]
+                .endpoint
+                .as_ref()
+                .map(|endpoint| endpoint.address.as_ref()),
+            Some("https://www.alphavantage.co")
+        );
+        assert_eq!(saved[0].note.as_deref(), Some("their API"));
+
+        let mut form = edit();
+        assert_eq!(
+            form.view_model().note.expect("custom").text,
+            "their API",
+            "prefilled"
+        );
+        let mut events: Vec<_> = FILLED[1..]
+            .iter()
+            .flat_map(|(field, _)| typed(*field, ""))
+            .collect();
+        events.push(PriceSourceFormEvent::Confirm);
+        let calls = send(&mut form, events);
+        assert!(
+            matches!(calls[..], [RouterCall::CloseDialog(Some(_))]),
+            "{calls:?}"
+        );
+        let saved = custom_records(&sources);
+        assert_eq!(saved[0].endpoint, None, "it stops fetching");
+        assert_eq!(saved[0].note.as_deref(), Some("their API"));
     }
 
     #[test]
@@ -1792,7 +2021,12 @@ mod tests {
             value: value.to_string().into(),
         };
         assert_eq!(
-            saved[0].endpoint.headers.as_ref(),
+            saved[0]
+                .endpoint
+                .as_ref()
+                .expect("a request")
+                .headers
+                .as_ref(),
             [
                 header("Accept", "application/json"),
                 header("X-Client", "ledger; v1")
@@ -1862,7 +2096,12 @@ mod tests {
 
         let saved = custom_records(&sources);
         assert_eq!(
-            saved[0].endpoint.history.as_deref(),
+            saved[0]
+                .endpoint
+                .as_ref()
+                .expect("a request")
+                .history
+                .as_deref(),
             Some(&HistoryEndpoint {
                 request: "/history/{symbol}?from={from_unix}&to={to_unix}".into(),
                 series_path: "/prices".into(),
@@ -1896,7 +2135,13 @@ mod tests {
         );
         send(&mut edit, vec![PriceSourceFormEvent::Confirm]);
         let saved = custom_records(&sources);
-        let history = saved[0].endpoint.history.clone().expect("kept");
+        let history = saved[0]
+            .endpoint
+            .as_ref()
+            .expect("a request")
+            .history
+            .clone()
+            .expect("kept");
         assert_eq!(
             (history.shape.clone(), history.date_path.as_ref()),
             (SeriesShape::Keyed, "")
@@ -1918,7 +2163,11 @@ mod tests {
             .concat(),
         );
         assert_eq!(
-            custom_records(&sources)[0].endpoint.history,
+            custom_records(&sources)[0]
+                .endpoint
+                .as_ref()
+                .expect("a request")
+                .history,
             None,
             "a blank history request is none"
         );
@@ -1991,7 +2240,7 @@ mod tests {
             "the key goes into the device's file, in the same Save"
         );
         assert_eq!(
-            saved[0].endpoint.auth,
+            saved[0].endpoint.as_ref().expect("a request").auth,
             PriceSourceAuth::ApiKey {
                 placement: KeyPlacement::Param,
                 name: "apikey".into(),
@@ -2254,7 +2503,11 @@ mod tests {
 
         assert!(sources.exposed().is_empty());
         assert_eq!(
-            custom_records(&sources)[0].endpoint.auth,
+            custom_records(&sources)[0]
+                .endpoint
+                .as_ref()
+                .expect("a request")
+                .auth,
             PriceSourceAuth::None
         );
     }
@@ -2523,7 +2776,7 @@ mod tests {
         assert!(!format!("{:?}", form.view_model()).contains("k3y"));
         let saved = custom_records(&sources);
         assert!(matches!(
-            saved[0].endpoint.auth,
+            saved[0].endpoint.as_ref().expect("a request").auth,
             PriceSourceAuth::ApiKey { .. }
         ));
     }
@@ -3209,7 +3462,12 @@ mod tests {
                 Some("with unsaved changes")
             );
             assert_eq!(
-                custom_records(on.sources())[0].endpoint.price_path.as_ref(),
+                custom_records(on.sources())[0]
+                    .endpoint
+                    .as_ref()
+                    .expect("a request")
+                    .price_path
+                    .as_ref(),
                 "/Global Quote/05. price",
                 "a test saves nothing"
             );

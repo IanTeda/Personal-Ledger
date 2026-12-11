@@ -3,15 +3,19 @@ use lib_core::PriceSourceId;
 use crate::protocols::{PriceSourcesFile, SourceLayer};
 use crate::{BuiltInOverride, Endpoint, Error, PriceSourceRecord, Result, Updates, built_in};
 
-/// Rename and retime a Price Source. A Custom source also takes a new endpoint when `endpoint` is
-/// given; a built-in stores only the name and Updates, since its endpoint is code (ADR-0043).
+/// Rename and retime a Price Source. A Custom source also takes its request and note, each
+/// replacing the stored one; a built-in stores only the name and Updates, since its endpoint is
+/// code (ADR-0043).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EditPriceSource {
     pub id: PriceSourceId,
     pub name: String,
     pub updates: Updates,
-    /// A Custom source's new endpoint, or `None` to keep it. Always `None` for a built-in.
+    /// A Custom source's request, `None` for none, so it stops fetching. Always `None` for a
+    /// built-in.
     pub endpoint: Option<Endpoint>,
+    /// A Custom source's note, `None` for none. Ignored for a built-in.
+    pub note: Option<String>,
 }
 
 impl EditPriceSource {
@@ -67,9 +71,8 @@ impl EditPriceSource {
                 return Err(Error::SourceNameFixed);
             }
             source.updates = self.updates;
-            if let Some(endpoint) = self.endpoint {
-                source.endpoint = endpoint;
-            }
+            source.endpoint = self.endpoint;
+            source.note = self.note;
             PriceSourceRecord::Custom(source)
         };
         price_sources.replace(&record)?;
@@ -102,6 +105,7 @@ mod tests {
             name: "My broker".into(),
             updates: Updates::Hourly,
             endpoint,
+            note: None,
         }
     }
 
@@ -110,7 +114,8 @@ mod tests {
         let sources = InMemoryPriceSourcesFile::default();
         let added = AddPriceSource {
             name: "My broker".into(),
-            endpoint: endpoint("https://broker.example"),
+            endpoint: Some(endpoint("https://broker.example")),
+            note: None,
             updates: Updates::Daily,
         }
         .run(&sources)
@@ -131,21 +136,31 @@ mod tests {
     }
 
     #[test]
-    fn editing_a_custom_source_without_an_endpoint_keeps_its_endpoint() {
+    fn editing_a_custom_source_without_an_endpoint_clears_its_request_and_takes_its_note() {
         let sources = InMemoryPriceSourcesFile::default();
         let added = AddPriceSource {
             name: "My broker".into(),
-            endpoint: endpoint("https://broker.example"),
+            endpoint: Some(endpoint("https://broker.example")),
+            note: None,
             updates: Updates::Daily,
         }
         .run(&sources)
         .unwrap();
 
-        edit(added.id, None).run(&sources).unwrap();
+        EditPriceSource {
+            note: Some("Their statement".into()),
+            ..edit(added.id, None)
+        }
+        .run(&sources)
+        .unwrap();
 
         let records = sources.records();
         let source = price_source(&records, added.id).unwrap();
-        assert_eq!(source.endpoint(), Some(&endpoint("https://broker.example")));
+        assert_eq!(source.endpoint(), None);
+        let PriceSourceRecord::Custom(stored) = &records[0] else {
+            panic!("a Custom source stays Custom");
+        };
+        assert_eq!(stored.note.as_deref(), Some("Their statement"));
     }
 
     #[test]
@@ -191,7 +206,8 @@ mod tests {
         let sources = InMemoryPriceSourcesFile::default();
         let added = AddPriceSource {
             name: "Broker".into(),
-            endpoint: endpoint("https://broker.example"),
+            endpoint: Some(endpoint("https://broker.example")),
+            note: None,
             updates: Updates::Daily,
         }
         .run(&sources)

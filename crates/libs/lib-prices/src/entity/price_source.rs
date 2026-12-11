@@ -447,7 +447,11 @@ pub struct BuiltInOverride {
 pub struct CustomSource {
     pub id: PriceSourceId,
     pub name: String,
-    pub endpoint: Endpoint,
+    /// How it is asked for a price; `None` for a source whose Units are priced by hand, which
+    /// never fetches and whose Updates only reminds a person to price them.
+    pub endpoint: Option<Endpoint>,
+    /// Where a person looks its price up, as text or a link.
+    pub note: Option<String>,
     pub updates: Updates,
 }
 
@@ -555,11 +559,11 @@ impl<'a> PriceSource<'a> {
         }
     }
 
-    /// How it is asked for a price.
+    /// How it is asked for a price; `None` for a request-less Custom source, which never fetches.
     pub fn endpoint(&self) -> Option<&Endpoint> {
         match self.origin {
             SourceOrigin::BuiltIn(source) => Some(&source.endpoint),
-            SourceOrigin::Custom(source) => Some(&source.endpoint),
+            SourceOrigin::Custom(source) => source.endpoint.as_ref(),
         }
     }
 }
@@ -715,17 +719,18 @@ pub fn custom_source_id(name: &str) -> PriceSourceId {
     PriceSourceId::from_uuid(uuid::Uuid::from_u128(variant))
 }
 
-/// Appends a Custom source and returns it.
+/// Appends a Custom source with no note, and `None` for no request, and returns it.
 pub fn add_custom_source(
     records: &mut Vec<PriceSourceRecord>,
     name: String,
-    endpoint: Endpoint,
+    endpoint: impl Into<Option<Endpoint>>,
     updates: Updates,
 ) -> CustomSource {
     let source = CustomSource {
         id: custom_source_id(&name),
         name,
-        endpoint,
+        endpoint: endpoint.into(),
+        note: None,
         updates,
     };
     records.push(PriceSourceRecord::Custom(source.clone()));
@@ -764,7 +769,7 @@ pub fn edit_custom_source(
     source.name = name;
     source.updates = updates;
     if let Some(endpoint) = endpoint {
-        source.endpoint = endpoint;
+        source.endpoint = Some(endpoint);
     }
     Some(PriceSourceRecord::Custom(source.clone()))
 }
@@ -990,7 +995,7 @@ mod tests {
             (edited.name.as_str(), edited.updates),
             ("Ours", Updates::Hourly)
         );
-        assert_eq!(edited.endpoint, endpoint());
+        assert_eq!(edited.endpoint, Some(endpoint()));
         assert!(
             edit_custom_source(&mut records, COINGECKO, "x".into(), Updates::Daily, None).is_none()
         );

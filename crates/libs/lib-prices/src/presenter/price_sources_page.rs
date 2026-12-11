@@ -26,8 +26,7 @@ use lib_viper::view::{Hint, count};
 use super::PriceSourcesOutcome;
 use super::price_source_test::PriceSourceTest;
 use super::price_sources_table::{
-    RowFacts, SourceKind, SourceLine, SourceMenu, refused_line, source_actions, source_line,
-    tell_started,
+    RowFacts, SourceLine, SourceMenu, actions_of_source, refused_line, source_line, tell_started,
 };
 use super::source_pane::{PaneInput, pane_of};
 use super::unit_hand_offs;
@@ -524,9 +523,10 @@ impl PriceSourcesPagePresenter {
         }
     }
 
-    /// What `source` offers: Fetch now only with the Open Ledger fetching.
+    /// What `source` offers: Fetch now only with the Open Ledger fetching, and neither Test nor
+    /// Fetch now on a request-less source.
     fn actions_of(&self, source: &PriceSource<'_>) -> Vec<MenuAction> {
-        source_actions(SourceKind::of(source), self.ledger_fetching().is_some())
+        actions_of_source(source, self.ledger_fetching().is_some())
     }
 
     /// Every source in drawn order.

@@ -349,6 +349,10 @@ impl Dialog {
                 let view = presenter.view_model();
                 items.push(Item::Text(view.name));
                 items.push(Item::Note(view.name_help));
+                if let Some(note) = view.note {
+                    items.push(Item::Text(note));
+                    items.push(Item::Note(view.note_help));
+                }
                 items.push(select(&view.updates));
                 let history = view
                     .endpoint

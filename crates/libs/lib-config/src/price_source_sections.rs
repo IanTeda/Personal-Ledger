@@ -13,6 +13,7 @@
 //! [Price-Source-my-feed]
 //! name = "My feed"
 //! updates = daily
+//! note = "Their API docs: https://example.com/docs"
 //! address = "https://example.com"
 //! request = "/price?symbol={symbol}"
 //! price_path = "/price"
@@ -25,12 +26,18 @@
 //! history_price_path = "/p"
 //! history_shape = points
 //! api_key = "secret"
+//!
+//! [Price-Source-house]
+//! name = "House"
+//! updates = manual_only
+//! note = "The council's valuation notice"
 //! ```
 //!
 //! A built-in's identity is its fixed key, the header's slug (`coingecko`, `yahoo-finance`,
 //! `frankfurter`); a Custom source's is its `name`, trimmed and
 //! case-folded. A built-in's section holds `name`, `updates` and an optional `api_key`; a Custom
-//! source's adds its endpoint. The keys and their pairings are read here as refusals. A section is
+//! source's adds an optional `note` and its optional request: none of the request's keys, for a
+//! source priced by hand, or `address`, `request` and `price_path` with any of the rest. The keys and their pairings are read here as refusals. A section is
 //! read strictly, as an Assistant's is: a key it doesn't know,
 //! a key given twice, a stray line or a missing key refuses the file's Price Sources, naming the
 //! line. `headers` is one value, its headers (`Name: value`) separated by a literal `\n`.
@@ -173,7 +180,7 @@ pub struct ConfHistory {
     pub shape: ConfHistoryShape,
 }
 
-/// A Custom source's whole endpoint.
+/// A Custom source's whole request, which comes whole or not at all.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfCustomSource {
     pub address: String,
@@ -185,11 +192,16 @@ pub struct ConfCustomSource {
     pub history: Option<ConfHistory>,
 }
 
-/// A built-in, whose fields are code, or a Custom source with its endpoint.
+/// A built-in, whose fields are code, or a Custom source with its note and its request, `None`
+/// for a source priced by hand, which never fetches.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfSourceKind {
     BuiltIn(ConfBuiltIn),
-    Custom(Box<ConfCustomSource>),
+    Custom {
+        /// Where a person looks its price up, as text or a link.
+        note: Option<String>,
+        request: Option<Box<ConfCustomSource>>,
+    },
 }
 
 /// What names a source: a built-in's fixed key, or a Custom source's name (matched trimmed and
@@ -228,7 +240,7 @@ impl ConfPriceSource {
     pub fn id(&self) -> ConfSourceId {
         match &self.kind {
             ConfSourceKind::BuiltIn(built_in) => ConfSourceId::BuiltIn(*built_in),
-            ConfSourceKind::Custom(_) => ConfSourceId::Custom(self.name.clone()),
+            ConfSourceKind::Custom { .. } => ConfSourceId::Custom(self.name.clone()),
         }
     }
 }
@@ -293,9 +305,10 @@ impl ConfLayers {
 }
 
 /// Every key a section may hold.
-const KEYS: [&str; 14] = [
+const KEYS: [&str; 15] = [
     "name",
     "updates",
+    "note",
     "address",
     "request",
     "price_path",
@@ -311,7 +324,23 @@ const KEYS: [&str; 14] = [
 ];
 
 /// The keys only a Custom source has.
-const ENDPOINT_KEYS: [&str; 11] = [
+const CUSTOM_KEYS: [&str; 12] = [
+    "note",
+    "address",
+    "request",
+    "price_path",
+    "key_placement",
+    "key_name",
+    "headers",
+    "history_request",
+    "history_series_path",
+    "history_date_path",
+    "history_price_path",
+    "history_shape",
+];
+
+/// The keys of a Custom source's request.
+const REQUEST_KEYS: [&str; 11] = [
     "address",
     "request",
     "price_path",
@@ -362,7 +391,7 @@ impl Entry {
         let api_key = self.text("api_key").map(SecretString::from);
         let built_in = ConfBuiltIn::from_slug(&self.slug);
         let kind = if let Some(built_in) = built_in {
-            if let Some(line) = self.first_line(&ENDPOINT_KEYS) {
+            if let Some(line) = self.first_line(&CUSTOM_KEYS) {
                 return Err(garbled(line));
             }
             ConfSourceKind::BuiltIn(built_in)
@@ -370,64 +399,13 @@ impl Entry {
             if self.slug.is_empty() || self.slug == "manual" {
                 return Err(garbled(self.opened));
             }
-            let key_field = match (self.text("key_placement"), self.text("key_name")) {
-                (None, None) => None,
-                (Some(placement), Some(name)) => Some(ConfKeyField {
-                    placement: ConfKeyPlacement::parse(placement)
-                        .ok_or(garbled(self.line("key_placement")))?,
-                    name: name.to_owned(),
-                }),
-                _ => {
-                    return Err(garbled(
-                        self.first_line(&["key_placement", "key_name"]).unwrap_or(0),
-                    ));
-                }
+            let note = self.text("note").map(str::to_owned);
+            let request = if self.first_line(&REQUEST_KEYS).is_some() {
+                Some(Box::new(self.request()?))
+            } else {
+                None
             };
-            let history_keys = [
-                "history_request",
-                "history_series_path",
-                "history_date_path",
-                "history_price_path",
-                "history_shape",
-            ];
-            let present = history_keys
-                .iter()
-                .filter(|key| self.fields.contains_key(*key))
-                .count();
-            let history = match present {
-                0 => None,
-                5 => Some(ConfHistory {
-                    request: required("history_request")?.to_owned(),
-                    series_path: required("history_series_path")?.to_owned(),
-                    date_path: required("history_date_path")?.to_owned(),
-                    price_path: required("history_price_path")?.to_owned(),
-                    shape: ConfHistoryShape::parse(required("history_shape")?)
-                        .ok_or(garbled(self.line("history_shape")))?,
-                }),
-                _ => {
-                    return Err(garbled(
-                        self.first_line(&history_keys).unwrap_or(self.opened),
-                    ));
-                }
-            };
-            ConfSourceKind::Custom(Box::new(ConfCustomSource {
-                address: required("address")?.to_owned(),
-                request: required("request")?.to_owned(),
-                price_path: required("price_path")?.to_owned(),
-                key_field,
-                headers: match self.text("headers") {
-                    Some(headers) => {
-                        let headers: Vec<String> =
-                            headers.split("\\n").map(str::to_owned).collect();
-                        if headers.iter().any(|header| !well_formed_header(header)) {
-                            return Err(garbled(self.line("headers")));
-                        }
-                        headers
-                    }
-                    None => Vec::new(),
-                },
-                history,
-            }))
+            ConfSourceKind::Custom { note, request }
         };
         Ok(ConfPriceSource {
             name,
@@ -435,6 +413,69 @@ impl Entry {
             kind,
             api_key,
             source: None,
+        })
+    }
+
+    /// A Custom section's request, from a section holding at least one of its keys: refused at the
+    /// header when a required key is missing, as a section missing its name is.
+    fn request(&self) -> crate::Result<ConfCustomSource> {
+        let required = |key: &str| self.text(key).ok_or(garbled(self.opened));
+        let key_field = match (self.text("key_placement"), self.text("key_name")) {
+            (None, None) => None,
+            (Some(placement), Some(name)) => Some(ConfKeyField {
+                placement: ConfKeyPlacement::parse(placement)
+                    .ok_or(garbled(self.line("key_placement")))?,
+                name: name.to_owned(),
+            }),
+            _ => {
+                return Err(garbled(
+                    self.first_line(&["key_placement", "key_name"]).unwrap_or(0),
+                ));
+            }
+        };
+        let history_keys = [
+            "history_request",
+            "history_series_path",
+            "history_date_path",
+            "history_price_path",
+            "history_shape",
+        ];
+        let present = history_keys
+            .iter()
+            .filter(|key| self.fields.contains_key(*key))
+            .count();
+        let history = match present {
+            0 => None,
+            5 => Some(ConfHistory {
+                request: required("history_request")?.to_owned(),
+                series_path: required("history_series_path")?.to_owned(),
+                date_path: required("history_date_path")?.to_owned(),
+                price_path: required("history_price_path")?.to_owned(),
+                shape: ConfHistoryShape::parse(required("history_shape")?)
+                    .ok_or(garbled(self.line("history_shape")))?,
+            }),
+            _ => {
+                return Err(garbled(
+                    self.first_line(&history_keys).unwrap_or(self.opened),
+                ));
+            }
+        };
+        Ok(ConfCustomSource {
+            address: required("address")?.to_owned(),
+            request: required("request")?.to_owned(),
+            price_path: required("price_path")?.to_owned(),
+            key_field,
+            headers: match self.text("headers") {
+                Some(headers) => {
+                    let headers: Vec<String> = headers.split("\\n").map(str::to_owned).collect();
+                    if headers.iter().any(|header| !well_formed_header(header)) {
+                        return Err(garbled(self.line("headers")));
+                    }
+                    headers
+                }
+                None => Vec::new(),
+            },
+            history,
         })
     }
 }
@@ -582,7 +623,13 @@ pub(crate) fn validate(source: &ConfPriceSource) -> crate::Result<()> {
     if let Some(key) = &source.api_key {
         one_line("API key", key.expose_secret())?;
     }
-    if let ConfSourceKind::Custom(custom) = &source.kind {
+    if let ConfSourceKind::Custom { note, request } = &source.kind {
+        if let Some(note) = note {
+            one_line("note", note)?;
+        }
+        let Some(custom) = request else {
+            return Ok(());
+        };
         one_line("address", &custom.address)?;
         one_line("request", &custom.request)?;
         one_line("price path", &custom.price_path)?;
@@ -620,7 +667,17 @@ pub(crate) fn render(source: &ConfPriceSource, header: &str) -> String {
         source.name.trim(),
         source.updates.key()
     );
-    if let ConfSourceKind::Custom(custom) = &source.kind {
+    if let ConfSourceKind::Custom {
+        note: Some(note), ..
+    } = &source.kind
+    {
+        out.push_str(&format!("note = \"{note}\"\n"));
+    }
+    if let ConfSourceKind::Custom {
+        request: Some(custom),
+        ..
+    } = &source.kind
+    {
         out.push_str(&format!(
             "address = \"{}\"\nrequest = \"{}\"\nprice_path = \"{}\"\n",
             custom.address, custom.request, custom.price_path
@@ -705,8 +762,12 @@ mod tests {
         assert_eq!(read[0].name, "Gecko");
         assert_eq!(read[0].updates, ConfUpdates::Hourly);
         assert_eq!(read[0].api_key.as_ref().unwrap().expose_secret(), "k1");
-        let ConfSourceKind::Custom(custom) = &read[1].kind else {
-            panic!("a custom source");
+        let ConfSourceKind::Custom {
+            request: Some(custom),
+            ..
+        } = &read[1].kind
+        else {
+            panic!("a custom source with a request");
         };
         assert_eq!(custom.address, "https://example.com");
         assert_eq!(
@@ -751,6 +812,7 @@ mod tests {
             (format!("{BUILT_IN}address = x\n"), 4),
             (format!("{BUILT_IN}headers = x\n"), 4),
             (format!("{BUILT_IN}key_name = x\n"), 4),
+            (format!("{BUILT_IN}note = x\n"), 4),
             (
                 "[Price-Source-manual]\nname = M\nupdates = daily\n".into(),
                 1,
@@ -777,6 +839,45 @@ mod tests {
                 refusal(&text),
                 Err(ConfRefusalKind::Garbled { line }),
                 "{text}"
+            );
+        }
+    }
+
+    const HOUSE: &str = "[Price-Source-house]\nname = \"House\"\nupdates = manual_only\n";
+
+    #[test]
+    fn a_custom_section_with_no_request_keys_reads_as_a_request_less_source_with_its_note() {
+        let read = parse(&format!("{HOUSE}note = \"The council's valuation\"\n")).unwrap();
+        assert_eq!(
+            read[0].kind,
+            ConfSourceKind::Custom {
+                note: Some("The council's valuation".into()),
+                request: None,
+            }
+        );
+        let bare = parse(HOUSE).unwrap();
+        assert_eq!(
+            bare[0].kind,
+            ConfSourceKind::Custom {
+                note: None,
+                request: None,
+            }
+        );
+    }
+
+    #[test]
+    fn some_request_keys_without_the_required_ones_refuse_the_sources() {
+        for part in [
+            "address = \"https://example.com\"\n",
+            "request = /p\n",
+            "price_path = /p\n",
+            "headers = \"A: 1\"\n",
+            "key_placement = header\nkey_name = X\n",
+        ] {
+            assert_eq!(
+                refusal(&format!("{HOUSE}{part}")),
+                Err(ConfRefusalKind::Garbled { line: 1 }),
+                "{part}"
             );
         }
     }

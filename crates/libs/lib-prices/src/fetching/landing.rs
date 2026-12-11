@@ -625,9 +625,10 @@ mod tests {
         ledger
             .sources()
             .push(PriceSourceRecord::Custom(CustomSource {
+                note: None,
                 id,
                 name: "Rates".into(),
-                endpoint: Endpoint {
+                endpoint: Some(Endpoint {
                     address: "https://rates.example".into(),
                     request: "/{symbol}".into(),
                     price_path: "/rate".into(),
@@ -648,7 +649,7 @@ mod tests {
                         }
                         .into(),
                     ),
-                },
+                }),
                 updates: Updates::Hourly,
             }));
 

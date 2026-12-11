@@ -360,7 +360,7 @@ port = 7421
 
 Each of this device's Price Sources is a section of its own, written whole when you add one, edit it or save its API key: by Settings › Price sources in the Desktop app (see Price sources page below), and, in the TUI only, by the Units page until its redesign (#805) ([Units](units.md)). They are the device's, never the ledger's, and never travel with it: a unit names its source, and reads *Not on this device* on a device without it. Don't edit them while an app is running, since it rewrites them from what it holds.
 
-A built-in source, CoinGecko, Yahoo Finance or Frankfurter, has a section only once you rename it, change its Updates or save its key, headed by its fixed key, such as `[Price-Source-coingecko]`, over `name`, `updates` (`every_15_minutes`, `hourly`, `daily` or `manual_only`) and an optional `api_key`. A custom source's section is headed by a slug of its name, such as `[Price-Source-my-feed]`, and adds its endpoint: `address`, `request`, `price_path`, `key_placement` (`param` or `header`) and `key_name` when it takes a key, `headers` (each `Name: value`, separated by `\n`), and a history request's five `history_` keys when it has one. A custom source is known by its name, ignoring case and spaces at either end, so the same name on two devices is the same source.
+A built-in source, CoinGecko, Yahoo Finance or Frankfurter, has a section only once you rename it, change its Updates or save its key, headed by its fixed key, such as `[Price-Source-coingecko]`, over `name`, `updates` (`every_15_minutes`, `hourly`, `daily` or `manual_only`) and an optional `api_key`. A custom source's section is headed by a slug of its name, such as `[Price-Source-my-feed]`, and adds an optional `note` (where you look its price up, as text or a link) and its request: `address`, `request`, `price_path`, `key_placement` (`param` or `header`) and `key_name` when it takes a key, `headers` (each `Name: value`, separated by `\n`), and a history request's five `history_` keys when it has one. A custom source with none of the request's keys never fetches: its units are priced by hand and its `updates` only says when they are due. A section with some of the request's keys but not `address`, `request` and `price_path` is refused, as a header without its colon is. A custom source is known by its name, ignoring case and spaces at either end, so the same name on two devices is the same source.
 
 API keys are kept here as plain text. A file holding a Price Source must belong to you with no access for anyone else (`chmod 600`, its folder `chmod 700`), or its sources are ignored and the Units page names the file and the command that fixes it. A source a file above yours sets (the system file, the executable-directory or working-directory file, or `--config`) can't be edited or deleted in the app, which names that file. Environment variables can't set a Price Source.
 
@@ -378,6 +378,11 @@ updates = daily
 address = "https://prices.example.com"
 request = "/quote/{symbol}"
 price_path = "/price"
+
+[Price-Source-house]
+name = "House"
+updates = manual_only
+note = "The council's valuation notice"
 ```
 
 ## The Settings screen in the Desktop app
@@ -484,7 +489,7 @@ Settings › Price sources (`:settings price-sources`, under This device) lists 
 
 The table lists NAME, SOURCE, VALUES and LAST UPDATED, sorted by name. With a Ledger open, VALUES lists the codes of its active units on each source (`—` when none) and LAST UPDATED is the newest last fetch among them; with no Ledger open both are blank. A unit picks its source in Edit unit on the Units page. Opening or closing a Ledger keeps the page and its selection; only VALUES, LAST UPDATED, the pane and Fetch now change.
 
-- `n` adds a source, `e` edits the selected one and `d` deletes it, once you type its name back. Only a Custom source can be deleted; deleting one with no Ledger open warns that units linked to it in any Ledger will read *Not on this device* until you add it again.
+- `n` adds a source, `e` edits the selected one and `d` deletes it, once you type its name back. A Custom source takes an optional Note under its name, and its request fields (Address, Request, Price path, Headers, Authentication and History) are filled in together or all left empty: left empty, the source never fetches, its SOURCE reads `—`, and Test and Fetch now aren't offered on it, so its units are priced by hand. A request filled in only in part is refused, naming the field it lacks. Filling a request into such a source makes it fetch, and emptying a source's request makes it stop. Only a Custom source can be deleted; deleting one with no Ledger open warns that units linked to it in any Ledger will read *Not on this device* until you add it again.
 - `t` tests the selected source in the background, its outcome a Toast: on the symbol of the first active unit that uses it when a Ledger is open, otherwise on a popular symbol for a built-in source. On a Custom source no unit uses, `t` opens its Edit dialog with the Symbol box ready for a symbol to test. A test writes nothing, and one still running when a Ledger opens or closes still lands.
 - `f` fetches now: the price of every active unit of the open Ledger on the selected source. It needs a Ledger open, and on a source no unit uses it sends nothing and says so.
 - Double-click a row to edit it, or right-click it for a menu of what it offers. The `:price-sources new`, `edit`, `delete`, `test` and `fetch` Commands run the same actions from anywhere, opening the page first; `:price-sources fetch` is unavailable with no Ledger open.

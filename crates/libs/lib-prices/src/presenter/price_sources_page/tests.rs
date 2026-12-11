@@ -84,11 +84,14 @@ impl Page {
 
     fn add_custom(&self, name: &str) -> PriceSourceId {
         AddPriceSource {
+            note: None,
             name: name.into(),
-            endpoint: crate::built_in(COINGECKO)
-                .expect("a built-in")
-                .endpoint
-                .clone(),
+            endpoint: Some(
+                crate::built_in(COINGECKO)
+                    .expect("a built-in")
+                    .endpoint
+                    .clone(),
+            ),
             updates: Updates::Daily,
         }
         .run(&**self.prices.sources())
@@ -605,8 +608,9 @@ fn a_linked_sources_save_fetches_the_unit_and_toasts_and_logs_even_docked() {
     btc_on(&page, "Rates");
     page.send(PriceSourcesPageEvent::AddLinkedSource(UnitId::SEED_BTC));
     AddPriceSource {
+        note: None,
         name: "Rates".into(),
-        endpoint: crate::Endpoint {
+        endpoint: Some(crate::Endpoint {
             address: "https://rates.example".into(),
             request: "/{symbol}".into(),
             price_path: "/rate".into(),
@@ -614,7 +618,7 @@ fn a_linked_sources_save_fetches_the_unit_and_toasts_and_logs_even_docked() {
             headers: Vec::new().into(),
             batch: None,
             history: None,
-        },
+        }),
         updates: Updates::Hourly,
     }
     .run(&**page.prices.sources())
@@ -650,9 +654,10 @@ fn fetch_unit_on_a_source_needing_a_key_toasts_and_logs_it_missing_even_docked()
     page.prices
         .sources()
         .push(crate::PriceSourceRecord::Custom(crate::CustomSource {
+            note: None,
             id: PriceSourceId::new(),
             name: "Rates".into(),
-            endpoint: crate::Endpoint {
+            endpoint: Some(crate::Endpoint {
                 address: "https://rates.example".into(),
                 request: "/{symbol}".into(),
                 price_path: "/rate".into(),
@@ -664,7 +669,7 @@ fn fetch_unit_on_a_source_needing_a_key_toasts_and_logs_it_missing_even_docked()
                 headers: Vec::new().into(),
                 batch: None,
                 history: None,
-            },
+            }),
             updates: Updates::Hourly,
         }));
     btc_on(&page, "Rates");
@@ -708,4 +713,63 @@ fn the_unit_hand_offs_do_nothing_with_no_ledger_open() {
         page.send(PriceSourcesPageEvent::AddLinkedSource(UnitId::SEED_BTC)),
         []
     );
+}
+
+/// Adds a request-less Custom source named `name` and points the sample's BTC at it.
+fn btc_by_hand_on(page: &Page, name: &str) -> PriceSourceId {
+    let source = page
+        .prices
+        .sources()
+        .add_custom(name.into(), None, Updates::Daily);
+    btc_on(page, name);
+    source.id
+}
+
+#[test]
+fn a_request_less_rows_source_is_a_dash_and_its_values_list_its_units() {
+    let page = Page::open();
+    btc_by_hand_on(&page, "House");
+
+    let house = page.row("House");
+
+    assert_eq!(house.line.address, "—");
+    assert_eq!(house.values, "BTC");
+    assert_eq!(house.line.last_updated, "—", "it never fetches");
+    assert!(!house.line.not_fetched);
+}
+
+#[test]
+fn test_fetch_now_and_fetch_a_source_are_unavailable_on_a_request_less_row() {
+    let mut page = Page::open();
+    let house = btc_by_hand_on(&page, "House");
+    page.select(house);
+
+    let hints: Vec<_> = page
+        .view()
+        .hints
+        .into_iter()
+        .map(|hint| format!("{} {}", hint.chord, hint.action))
+        .collect();
+    assert_eq!(hints, ["j/k price source", "e edit", "d delete", "n new"]);
+    page.send(PriceSourcesPageEvent::OpenMenu(house));
+    let entries: Vec<_> = page
+        .view()
+        .menu
+        .expect("a menu")
+        .entries
+        .iter()
+        .map(|entry| entry.action)
+        .collect();
+    assert_eq!(entries, [MenuAction::EditSource, MenuAction::DeleteSource]);
+    page.send(PriceSourcesPageEvent::CloseMenu);
+
+    assert_eq!(page.send(PriceSourcesPageEvent::Test), []);
+    assert_eq!(page.send(PriceSourcesPageEvent::FetchNow), []);
+    assert_eq!(
+        page.send(PriceSourcesPageEvent::Action(MenuAction::FetchNow, house)),
+        []
+    );
+    assert!(page.prices.transport().requests().is_empty());
+    assert!(page.device.requests().is_empty());
+    assert!(page.view().activity.is_empty());
 }

@@ -6031,6 +6031,45 @@ mod tests {
     }
 
     #[test]
+    fn a_request_less_custom_source_is_added_through_the_units_price_sources_table() {
+        crate::locale::init_for_tests();
+        let dir = tempfile::TempDir::new().unwrap();
+        // The folder holding Price Sources must be the user's alone, as the ownership check wants.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let path = dir.path().join("personal-ledger.conf");
+        let writer = ConfigWriter::new(Some(path.clone()), lib_config::Overrides::default());
+        let (stores, _) = Stores::fake(lib_database::FakeStores::sample(SAMPLE_DAY));
+        // Configured before the Ledger opens, so its Units read this device's Price Sources.
+        let mut shell = Shell::with_keybindings(KeyBindingConfig::default(), test_clock())
+            .with_configuration(&lib_config::Config::default(), writer)
+            .with_open_ledger("test.pldb", stores);
+        shell.update(Action::OpenSettingsPage(SettingsPage::Units));
+        press(
+            &mut shell,
+            &[KeyCode::Char('o'), KeyCode::Tab, KeyCode::Char('n')],
+        );
+        type_text(&mut shell, "House");
+        press(&mut shell, &[KeyCode::Tab]);
+        type_text(&mut shell, "Council valuation");
+        press(&mut shell, &[KeyCode::Enter]);
+
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "[Price-Source-house]\nname = \"House\"\nupdates = daily\nnote = \"Council valuation\"\n"
+        );
+        let text = drawn_at(&mut shell, 160, 40);
+        assert!(!text.contains("Add price source"), "it closed:\n{text}");
+        assert!(
+            row_of(&text, "House").contains('—'),
+            "its SOURCE is a dash:\n{text}"
+        );
+    }
+
+    #[test]
     fn settings_accounts_keys_open_the_not_yet_built_dialog() {
         crate::locale::init_for_tests();
         let mut shell = opened();

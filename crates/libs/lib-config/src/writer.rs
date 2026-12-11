@@ -1321,23 +1321,26 @@ back = \"esc\"
             ConfPriceSource {
                 name: name.into(),
                 updates: ConfUpdates::Daily,
-                kind: ConfSourceKind::Custom(Box::new(ConfCustomSource {
-                    address: "https://example.com".into(),
-                    request: "/p?s={symbol}".into(),
-                    price_path: "/price".into(),
-                    key_field: Some(ConfKeyField {
-                        placement: ConfKeyPlacement::Param,
-                        name: "apikey".into(),
-                    }),
-                    headers: vec!["A: 1".into(), "B: 2".into()],
-                    history: Some(ConfHistory {
-                        request: "/h".into(),
-                        series_path: "/s".into(),
-                        date_path: "/d".into(),
-                        price_path: "/p".into(),
-                        shape: ConfHistoryShape::Points,
-                    }),
-                })),
+                kind: ConfSourceKind::Custom {
+                    note: None,
+                    request: Some(Box::new(ConfCustomSource {
+                        address: "https://example.com".into(),
+                        request: "/p?s={symbol}".into(),
+                        price_path: "/price".into(),
+                        key_field: Some(ConfKeyField {
+                            placement: ConfKeyPlacement::Param,
+                            name: "apikey".into(),
+                        }),
+                        headers: vec!["A: 1".into(), "B: 2".into()],
+                        history: Some(ConfHistory {
+                            request: "/h".into(),
+                            series_path: "/s".into(),
+                            date_path: "/d".into(),
+                            price_path: "/p".into(),
+                            shape: ConfHistoryShape::Points,
+                        }),
+                    })),
+                },
                 api_key: Some("secret".to_owned().into()),
                 source: None,
             }
@@ -1352,7 +1355,11 @@ back = \"esc\"
             let (_home, path, writer) = writer();
             hand_written(&path, MINE);
             let mut source = custom("My Feed");
-            if let ConfSourceKind::Custom(endpoint) = &mut source.kind {
+            if let ConfSourceKind::Custom {
+                request: Some(endpoint),
+                ..
+            } = &mut source.kind
+            {
                 endpoint.headers = vec!["X-Token".into()];
             }
 
@@ -1389,10 +1396,33 @@ back = \"esc\"
         }
 
         #[test]
+        fn a_request_less_custom_source_with_a_note_round_trips() {
+            let (_home, path, writer) = writer();
+            let mut house = custom("House");
+            house.api_key = None;
+            house.kind = ConfSourceKind::Custom {
+                note: Some("https://valuer.example/house".into()),
+                request: None,
+            };
+
+            writer.add_price_source(&house).unwrap();
+
+            assert_eq!(
+                text(&path),
+                "[Price-Source-house]\nname = \"House\"\nupdates = daily\nnote = \"https://valuer.example/house\"\n"
+            );
+            assert_eq!(writer.price_sources().sources, vec![house]);
+        }
+
+        #[test]
         fn a_keyed_history_at_the_answers_root_reads_back_with_its_blank_paths() {
             let (_home, _path, writer) = writer();
             let mut keyed = custom("Rates");
-            if let ConfSourceKind::Custom(custom) = &mut keyed.kind {
+            if let ConfSourceKind::Custom {
+                request: Some(custom),
+                ..
+            } = &mut keyed.kind
+            {
                 custom.history = Some(ConfHistory {
                     request: "/h".into(),
                     series_path: String::new(),
@@ -1581,7 +1611,10 @@ back = \"esc\"
                 Err(crate::Error::Validation(_))
             ));
             let mut bad = custom("x");
-            if let ConfSourceKind::Custom(c) = &mut bad.kind {
+            if let ConfSourceKind::Custom {
+                request: Some(c), ..
+            } = &mut bad.kind
+            {
                 c.address = " ".into();
             }
             assert!(matches!(

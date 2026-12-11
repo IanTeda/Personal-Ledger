@@ -16,7 +16,8 @@ use crate::{
 fn custom_source(name: &str) -> AddPriceSource {
     AddPriceSource {
         name: name.into(),
-        endpoint: Endpoint {
+        note: None,
+        endpoint: Some(Endpoint {
             address: "https://prices.example.com".into(),
             request: "/quote/{symbol}?in={quote}".into(),
             price_path: "/price".into(),
@@ -38,7 +39,7 @@ fn custom_source(name: &str) -> AddPriceSource {
                 price_path: "/{quote}".into(),
                 shape: crate::SeriesShape::Keyed,
             })),
-        },
+        }),
         updates: Updates::Hourly,
     }
 }
@@ -59,6 +60,7 @@ pub trait PriceSourcesFileFactory {
 pub fn price_sources_file_run_all(factory: &mut impl PriceSourcesFileFactory) {
     empty_files_read_no_sources(&factory.empty());
     added_sources_read_back_from_the_users_file(&factory.empty());
+    a_request_less_source_reads_back_with_its_note(&factory.empty());
     adding_a_source_the_device_has_is_refused(&factory.empty());
     replace_rewrites_a_source_and_keeps_its_key(&factory.empty());
     remove_takes_the_section_and_its_key(&factory.empty());
@@ -81,7 +83,19 @@ fn custom_record(name: &str) -> PriceSourceRecord {
         id: crate::custom_source_id(name),
         name: name.into(),
         endpoint: source.endpoint,
+        note: source.note,
         updates: source.updates,
+    })
+}
+
+/// A Custom source with no request and a note, priced by hand.
+fn request_less_record(name: &str) -> PriceSourceRecord {
+    PriceSourceRecord::Custom(crate::CustomSource {
+        id: crate::custom_source_id(name),
+        name: name.into(),
+        endpoint: None,
+        note: Some("https://valuer.example.com/house".into()),
+        updates: Updates::ManualOnly,
     })
 }
 
@@ -116,6 +130,25 @@ pub fn added_sources_read_back_from_the_users_file(file: &impl PriceSourcesFile)
     assert!(file.read().refused.is_empty());
 }
 
+/// A Custom source with no request reads back request-less, its note kept, and a request edited
+/// into it reads back too.
+pub fn a_request_less_source_reads_back_with_its_note(file: &impl PriceSourcesFile) {
+    let house = request_less_record("House");
+    file.add(&house).expect("no source has the name");
+    assert_eq!(sorted(file), vec![mine(house.clone(), None)]);
+
+    let PriceSourceRecord::Custom(mut fetching) = house else {
+        unreachable!("a Custom record");
+    };
+    let PriceSourceRecord::Custom(requested) = custom_record("House") else {
+        unreachable!("a Custom record");
+    };
+    fetching.endpoint = requested.endpoint;
+    let fetching = PriceSourceRecord::Custom(fetching);
+    file.replace(&fetching).expect("the source is the user's");
+    assert_eq!(sorted(file), vec![mine(fetching, None)]);
+}
+
 pub fn adding_a_source_the_device_has_is_refused(file: &impl PriceSourcesFile) {
     file.add(&custom_record("Example prices"))
         .expect("no source has the name");
@@ -139,7 +172,11 @@ pub fn replace_rewrites_a_source_and_keeps_its_key(file: &impl PriceSourcesFile)
         unreachable!("a Custom record");
     };
     edited.updates = Updates::Every15Minutes;
-    edited.endpoint.address = "https://elsewhere.example.com".into();
+    edited
+        .endpoint
+        .as_mut()
+        .expect("the source has a request")
+        .address = "https://elsewhere.example.com".into();
     let edited = PriceSourceRecord::Custom(edited);
 
     file.replace(&edited).expect("the source is the user's");

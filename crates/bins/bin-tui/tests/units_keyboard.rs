@@ -496,9 +496,10 @@ fn f_after_a_429_waits_out_its_retry_after_and_a_tick_sends_it_once_the_clock_pa
 /// [`abc_on_a_broker_and_bhp_on_yahoo`].
 fn broker() -> lib_prices::PriceSourceRecord {
     lib_prices::PriceSourceRecord::Custom(lib_prices::CustomSource {
+        note: None,
         id: lib_prices::custom_source_id("Broker"),
         name: "Broker".into(),
-        endpoint: lib_prices::Endpoint {
+        endpoint: Some(lib_prices::Endpoint {
             address: "https://broker.example".to_string().into(),
             request: "/quote/{symbol}".to_string().into(),
             price_path: "/last".to_string().into(),
@@ -510,7 +511,7 @@ fn broker() -> lib_prices::PriceSourceRecord {
             .into(),
             batch: None,
             history: None,
-        },
+        }),
         updates: lib_units::Updates::Hourly,
     })
 }
@@ -991,7 +992,8 @@ fn test_on_an_unsaved_custom_source_shows_no_price_and_its_response_indented() {
     press(&mut shell, "o");
     press(&mut shell, "Tab n");
     type_text(&mut shell, "Broker");
-    press(&mut shell, "Tab Tab");
+    // Past Note and Updates.
+    press(&mut shell, "Tab Tab Tab");
     type_text(&mut shell, "https://broker.example");
     press(&mut shell, "Tab");
     type_text(&mut shell, "/quote/{symbol}");
@@ -1132,7 +1134,8 @@ fn a_custom_sources_history_request_is_typed_and_tested_after_its_price() {
     press(&mut shell, "o");
     press(&mut shell, "Tab n");
     type_text(&mut shell, "Broker");
-    press(&mut shell, "Tab Tab");
+    // Past Note and Updates.
+    press(&mut shell, "Tab Tab Tab");
     type_text(&mut shell, "https://broker.example");
     press(&mut shell, "Tab");
     type_text(&mut shell, "/quote/{symbol}");

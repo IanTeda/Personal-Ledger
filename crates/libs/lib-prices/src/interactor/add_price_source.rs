@@ -9,7 +9,9 @@ use crate::{
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AddPriceSource {
     pub name: String,
-    pub endpoint: Endpoint,
+    /// Its request; `None` for a source priced by hand, which never fetches.
+    pub endpoint: Option<Endpoint>,
+    pub note: Option<String>,
     pub updates: Updates,
 }
 
@@ -27,6 +29,7 @@ impl AddPriceSource {
             id: custom_source_id(&name),
             name,
             endpoint: self.endpoint,
+            note: self.note,
             updates: self.updates,
         };
         if let Err(refusal) = price_sources.add(&PriceSourceRecord::Custom(source.clone())) {
@@ -62,8 +65,9 @@ mod tests {
         };
 
         let added = AddPriceSource {
+            note: None,
             name: "Broker".into(),
-            endpoint: endpoint.clone(),
+            endpoint: Some(endpoint.clone()),
             updates: Updates::Daily,
         }
         .run(&sources)
@@ -79,8 +83,9 @@ mod tests {
 
     fn add(name: &str) -> AddPriceSource {
         AddPriceSource {
+            note: None,
             name: name.into(),
-            endpoint: Endpoint {
+            endpoint: Some(Endpoint {
                 address: "https://broker.example".to_string().into(),
                 request: "/price?id={symbol}".to_string().into(),
                 price_path: "/price".to_string().into(),
@@ -88,7 +93,7 @@ mod tests {
                 headers: Vec::new().into(),
                 batch: None,
                 history: None,
-            },
+            }),
             updates: Updates::Daily,
         }
     }

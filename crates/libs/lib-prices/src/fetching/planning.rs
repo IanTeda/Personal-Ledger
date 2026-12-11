@@ -506,6 +506,24 @@ mod tests {
     }
 
     #[test]
+    fn a_unit_on_a_request_less_source_never_backfills() {
+        let ledger = ledger(Vec::new());
+        ledger
+            .sources()
+            .add_custom("House".into(), None, Updates::Daily);
+        ledger
+            .ports()
+            .borrow_mut()
+            .units
+            .units
+            .push(on("House", "EUR", "EUR"));
+        ledger.edit_unit("EUR", |eur| eur.created_on = Some(Date::ymd(2026, 9, 30)));
+
+        assert_eq!(backfill(&ledger), 0);
+        assert!(ledger.urls().is_empty());
+    }
+
+    #[test]
     fn with_no_accounts_the_floor_is_the_units_creation_and_with_neither_nothing_is_asked() {
         let ledger = ledger(vec![currency("EUR"), currency("USD")]);
         ledger.edit_unit("EUR", |eur| eur.created_on = Some(Date::ymd(2026, 9, 30)));
@@ -759,6 +777,19 @@ mod tests {
             let mut eur = unit("EUR", UnitKind::Currency, FRANKFURTER, "EUR");
             eur.link.as_mut().expect("the unit has a link").source = "Gone broker".into();
             let mut check = on(vec![eur]);
+
+            assert_eq!(check.run(), Vec::<PriceSourceId>::new());
+            assert_eq!(check.transport.urls(), Vec::<String>::new());
+        }
+
+        #[test]
+        fn a_unit_on_a_request_less_source_is_never_planned_into_a_round() {
+            let mut house = unit("HOUSE", UnitKind::Custom, FRANKFURTER, "");
+            house.link.as_mut().expect("the unit has a link").source = "House".into();
+            let mut check = on(vec![house]);
+            check
+                .sources
+                .add_custom("House".into(), None, Updates::Every15Minutes);
 
             assert_eq!(check.run(), Vec::<PriceSourceId>::new());
             assert_eq!(check.transport.urls(), Vec::<String>::new());

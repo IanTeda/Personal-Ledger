@@ -177,7 +177,7 @@ fn n_opens_add_price_source_and_its_save_lands_in_the_table(app: &mut TestAppCon
     ui.press("n");
     assert_eq!(ui.dialog(), Some("AddPriceSource"));
     ui.type_word("broker");
-    ui.press("tab tab");
+    ui.press("tab tab tab");
     ui.type_word("h");
     ui.press("tab");
     ui.type_word("p");
@@ -488,6 +488,8 @@ fn a_custom_price_source_is_added_by_typing_tab_and_left_right(app: &mut TestApp
     ui.press("n");
     ui.type_word("broker");
     ui.press("tab");
+    assert_eq!(ui.dialog_value("field").as_deref(), Some("Note"));
+    ui.press("tab");
     assert_eq!(ui.dialog_value("field").as_deref(), Some("Updates"));
     ui.press("left");
     assert_eq!(ui.dialog_value("updates").as_deref(), Some("Hourly"));
@@ -554,7 +556,7 @@ fn api_key_fact(ui: &mut Harness<'_>) -> Option<String> {
 fn add_keyed_source(ui: &mut Harness<'_>, name: &str, key: &str) {
     ui.press("n");
     ui.type_word(name);
-    ui.press("tab tab");
+    ui.press("tab tab tab");
     ui.type_word("https://b.example");
     ui.press("tab");
     ui.type_word("/p");
@@ -781,7 +783,7 @@ fn a_custom_source_is_deleted_once_its_name_is_typed_back(app: &mut TestAppConte
     let mut ui = on_sources(app);
     ui.press("n");
     ui.type_word("broker");
-    ui.press("tab tab");
+    ui.press("tab tab tab");
     ui.type_word("h");
     ui.press("tab");
     ui.type_word("r");
@@ -828,7 +830,7 @@ fn test_tests_an_unsaved_custom_source_and_opens_its_response_on_no_price(
     to_price_sources(&mut ui);
     ui.press("n");
     ui.type_word("broker");
-    ui.press("tab tab");
+    ui.press("tab tab tab");
     ui.type_word("https://b.example");
     ui.press("tab");
     ui.type_word("/q");
@@ -949,7 +951,7 @@ fn a_custom_sources_history_request_is_typed_and_tested_after_its_price(app: &mu
     to_price_sources(&mut ui);
     ui.press("n");
     ui.type_word("broker");
-    ui.press("tab tab");
+    ui.press("tab tab tab");
     ui.type_word("https://b.example");
     ui.press("tab");
     ui.type_word("/q");
@@ -1032,7 +1034,7 @@ fn an_empty_history_opens_the_test_response_by_itself(app: &mut TestAppContext) 
     to_price_sources(&mut ui);
     ui.press("n");
     ui.type_word("broker");
-    ui.press("tab tab");
+    ui.press("tab tab tab");
     ui.type_word("https://b.example");
     ui.press("tab");
     ui.type_word("/q");
@@ -1229,7 +1231,7 @@ fn a_pasted_name_turns_delete_price_source_on_capitals_included(app: &mut TestAp
     let mut ui = on_sources(app);
     ui.press("n");
     ui.type_word("Broker");
-    ui.press("tab tab");
+    ui.press("tab tab tab");
     ui.type_word("h");
     ui.press("tab");
     ui.type_word("r");
@@ -1262,7 +1264,7 @@ fn a_pasted_name_turns_delete_price_source_on_capitals_included(app: &mut TestAp
 #[gpui::test]
 fn a_paste_into_a_custom_sources_address_draws_with_the_caret_after_it(app: &mut TestAppContext) {
     let mut ui = on_sources(app);
-    ui.press("n tab tab");
+    ui.press("n tab tab tab");
     assert_eq!(ui.dialog_value("field").as_deref(), Some("Address"));
     seed_clipboard(&mut ui, "https://example.com\n");
     ui.press("ctrl-v");
@@ -1341,4 +1343,66 @@ fn the_table_fills_the_page_from_the_medium_floor_to_x_large(app: &mut TestAppCo
         assert_eq!(width, page, "the table fills the page");
         assert!(width >= MIN_WIDTH, "the table keeps its minimum");
     }
+}
+
+#[gpui::test]
+fn n_adds_a_request_less_source_on_which_t_and_f_are_unavailable(app: &mut TestAppContext) {
+    let (ledger, ledger_responses) = FakeTransport::channel();
+    let (device, responses) = FakeTransport::channel();
+    let mut ui = on_ledger(
+        app,
+        (ledger.clone(), ledger_responses),
+        (device.clone(), responses),
+    );
+    to_price_sources(&mut ui);
+
+    ui.press("n");
+    ui.type_word("House");
+    ui.press("tab");
+    assert_eq!(ui.dialog_value("field").as_deref(), Some("Note"));
+    ui.type_word("valuation");
+    ui.press("enter");
+
+    assert_eq!(ui.dialog(), None, "{:?}", ui.dialog_value("refusal"));
+    assert!(
+        ui.conf().contains(
+            "[Price-Source-house]\nname = \"House\"\nupdates = daily\nnote = \"valuation\"\n"
+        ),
+        "{}",
+        ui.conf()
+    );
+    select(&mut ui, "House");
+    let view = page(&mut ui);
+    let house = view
+        .rows
+        .iter()
+        .find(|row| row.line.name == "House")
+        .expect("a House row");
+    assert_eq!(house.line.address, "\u{2014}");
+    assert!(!view.hints.iter().any(|hint| hint.chord == "t"));
+    assert!(!view.hints.iter().any(|hint| hint.chord == "f"));
+
+    ui.press("t");
+    ui.press("f");
+
+    assert_eq!(ui.dialog(), None, "t opens nothing on it");
+    assert!(device.requests().is_empty());
+    assert!(ledger.requests().is_empty());
+}
+
+#[gpui::test]
+fn a_part_filled_request_is_refused_naming_the_empty_field(app: &mut TestAppContext) {
+    let mut ui = on_sources(app);
+    ui.press("n");
+    ui.type_word("House");
+    ui.press("tab tab tab");
+    assert_eq!(ui.dialog_value("field").as_deref(), Some("Address"));
+    ui.type_word("https://valuer.example");
+    ui.press("enter");
+
+    assert_eq!(ui.dialog(), Some("AddPriceSource"));
+    assert_eq!(
+        ui.dialog_value("refusal").as_deref(),
+        Some("Fill in Request, or empty every request field to price this source's units by hand.")
+    );
 }

@@ -89,11 +89,12 @@ impl InMemoryPriceSourcesFile {
         }
     }
 
-    /// Adds a Custom source to the user's file directly, as [`Self::push`] does, returning it.
+    /// Adds a Custom source to the user's file directly, as [`Self::push`] does, returning it;
+    /// `None` for a request-less one.
     pub fn add_custom(
         &self,
         name: String,
-        endpoint: crate::Endpoint,
+        endpoint: impl Into<Option<crate::Endpoint>>,
         updates: Updates,
     ) -> crate::CustomSource {
         let mut records = Vec::new();

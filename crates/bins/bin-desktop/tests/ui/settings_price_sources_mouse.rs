@@ -296,6 +296,9 @@ fn clicking_add_price_source_opens_its_dialog(app: &mut TestAppContext) {
 fn clicking_a_custom_sources_headers_field_focuses_it_for_typing(app: &mut TestAppContext) {
     let mut ui = on_sources(app);
     ui.click("settings-add-price-source");
+    // Below the Note the body scrolls, so focus on Authentication brings Headers into view.
+    ui.press("tab tab tab tab tab tab tab");
+    assert_eq!(ui.dialog_value("field").as_deref(), Some("Auth"));
 
     ui.click("price-source-headers");
     assert_eq!(ui.dialog_value("field").as_deref(), Some("Headers"));
@@ -716,4 +719,36 @@ fn a_middle_click_pastes_the_primary_selection_at_the_click(app: &mut TestAppCon
         "the selection was cleared, not replaced"
     );
     assert_eq!(ui.dialog_value("api_key_caret").as_deref(), Some("4"));
+}
+
+#[gpui::test]
+fn the_plus_adds_a_request_less_source_whose_menu_offers_no_test(app: &mut TestAppContext) {
+    let (device, responses) = FakeTransport::channel();
+    let mut ui = without_ledger(app, (device.clone(), responses));
+
+    ui.click("settings-add-price-source");
+    ui.click("price-source-name");
+    ui.type_word("House");
+    ui.click("price-source-note");
+    assert_eq!(ui.dialog_value("field").as_deref(), Some("Note"));
+    ui.type_word("valuation");
+    ui.click("add-price-source-confirm");
+
+    assert_eq!(ui.dialog(), None, "{:?}", ui.dialog_value("refusal"));
+    assert!(
+        ui.conf().contains(
+            "[Price-Source-house]\nname = \"House\"\nupdates = daily\nnote = \"valuation\"\n"
+        ),
+        "{}",
+        ui.conf()
+    );
+    let house = row(&mut ui, "House");
+    ui.right_click(&house);
+    assert!(ui.is_drawn("settings-price-sources-menu-edit-source"));
+    assert!(ui.is_drawn("settings-price-sources-menu-delete-source"));
+    assert!(
+        !ui.is_drawn("settings-price-sources-menu-test-source"),
+        "a request-less source has nothing to test"
+    );
+    assert!(device.requests().is_empty());
 }
