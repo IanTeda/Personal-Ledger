@@ -113,6 +113,8 @@ units-precision-placeholder = 0 to { $max }
 units-precision-help = Decimal places its amounts, and prices quoted in it, show at.
 units-group-source = Price source
 units-field-source = Source
+# The Source select's first option, a Unit with no Price Source.
+units-source-none = None (priced by hand)
 units-source-help = From Settings › Price Sources.
 units-field-symbol = Symbol
 units-symbol-placeholder = e.g. bitcoin
@@ -166,7 +168,7 @@ units-set-base =
     .submit = Set base unit
 units-set-base-label = Base unit
 
-## The Set price Dialog, for a unit on Manual entry. `$date` is the week's Monday.
+## The Set price Dialog, for a unit priced by hand. `$date` is the week's Monday.
 
 units-set-price =
     .title = Set price — { $code }

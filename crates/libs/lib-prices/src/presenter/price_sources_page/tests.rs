@@ -156,7 +156,11 @@ fn values_lists_the_open_ledgers_active_units_on_each_source() {
     let page = Page::open();
     assert!(page.view().ledger_open);
     assert_eq!(page.row("CoinGecko").values, "BTC");
-    assert_eq!(page.row("Manual entry").values, "AUD, VAS");
+    assert_eq!(
+        page.row("Manual entry").values,
+        "—",
+        "no Unit links to Manual entry: a Unit priced by hand has no link"
+    );
     assert_eq!(page.row("Frankfurter").values, "—");
 }
 
@@ -568,7 +572,7 @@ fn btc_on(page: &Page, source: &str) {
         .iter_mut()
         .find(|unit| unit.id == UnitId::SEED_BTC)
         .expect("the sample has btc");
-    btc.link.source = source.into();
+    btc.link.as_mut().expect("the unit has a link").source = source.into();
 }
 
 fn activity(page: &Page) -> Vec<String> {

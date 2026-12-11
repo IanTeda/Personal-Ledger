@@ -6001,6 +6001,36 @@ mod tests {
     }
 
     #[test]
+    fn the_unit_form_offers_none_priced_by_hand_first_and_hides_the_symbol_on_it() {
+        crate::locale::init_for_tests();
+        let mut shell = opened();
+        shell.update(Action::OpenSettingsPage(SettingsPage::Units));
+        press(&mut shell, &[KeyCode::Char('n')]);
+        press(&mut shell, &[KeyCode::Tab; 4]);
+        let text = drawn(&mut shell);
+        assert!(
+            text.contains("None (priced by hand)"),
+            "the default:\n{text}"
+        );
+        assert!(!text.contains("Symbol"), "{text}");
+
+        press(&mut shell, &[KeyCode::Left]);
+        let text = drawn(&mut shell);
+        assert!(
+            text.contains("None (priced by hand)"),
+            "it is first:\n{text}"
+        );
+
+        press(&mut shell, &[KeyCode::Right]);
+        let text = drawn(&mut shell);
+        assert!(!text.contains("None (priced by hand)"), "{text}");
+        assert!(
+            text.contains("Symbol"),
+            "a source shows the symbol:\n{text}"
+        );
+    }
+
+    #[test]
     fn settings_accounts_keys_open_the_not_yet_built_dialog() {
         crate::locale::init_for_tests();
         let mut shell = opened();
@@ -8937,10 +8967,10 @@ mod tests {
                 lib_core::UnitKind::Currency,
                 lib_units::Precision::of_kind(lib_core::UnitKind::Currency),
                 lib_core::UnitId::SEED_AUD,
-                lib_units::PriceLink {
+                Some(lib_units::PriceLink {
                     source: "frankfurter".into(),
                     symbol: code.into(),
-                },
+                }),
             )
         }
 

@@ -1,24 +1,18 @@
 //! What `lib-units` sees of pricing (ADR-0077's amendment "what lib-units sees of pricing"): the
 //! [`UnitPricing`](crate::UnitPricing) port's value types, which `lib-prices` builds from the
 //! device's Price Sources and its fetching, and the few facts about a link every Client shares
-//! (Manual entry's key, how often a source updates, the grains a Unit's prices show at). The
+//! (the built-ins' keys, how often a source updates, the grains a Unit's prices show at). The
 //! sources themselves, and all fetching, are `lib-prices`'.
 
 use std::time::Duration;
 
 use lib_core::{Date, LocalDateTime, Money, PriceSourceId, Timestamp, UnitKind};
 
-/// Manual entry's id. Fixed for good, not a sample seed: the Unit form chooses it for a new Unit.
-pub const MANUAL_ENTRY: PriceSourceId = PriceSourceId::seed(0);
-
-/// The key a Unit's link names Manual entry by. A link names a built-in by its own fixed key and a
-/// Custom source by its name (ADR-0043's amendment "a Custom source is named, and a Unit keeps a
-/// link to a source this device lacks"), never by a [`PriceSourceId`], so it means the same
-/// source on every device.
-pub const MANUAL_ENTRY_KEY: &str = "manual";
-
 /// The fixed keys a link names the built-in sources by, which `lib-prices`' built-in table holds
-/// and a test there keeps in step: a link naming one is never a Custom source's name.
+/// and a test there keeps in step: a link naming one is never a Custom source's name. A link names
+/// a built-in by its own fixed key and a Custom source by its name (ADR-0043's amendment "a Custom
+/// source is named, and a Unit keeps a link to a source this device lacks"), never by a
+/// [`PriceSourceId`], so it means the same source on every device.
 pub const BUILT_IN_KEYS: &[&str] = &["coingecko", "yahoo-finance", "frankfurter"];
 
 /// How often a source is asked for a new price.
@@ -48,9 +42,9 @@ pub fn same_name(a: &str, b: &str) -> bool {
     lib_core::name_key::same_name(a, b)
 }
 
-/// Whether `key` is a fixed key, Manual entry's or a built-in's, which a link names exactly.
+/// Whether `key` is a built-in's fixed key, which a link names exactly.
 pub fn is_fixed_key(key: &str) -> bool {
-    key == MANUAL_ENTRY_KEY || BUILT_IN_KEYS.contains(&key)
+    BUILT_IN_KEYS.contains(&key)
 }
 
 /// How finely the Unit prices view shows a Unit's prices: its Weekly Prices from the Ledger, or
@@ -110,7 +104,7 @@ pub struct FinePrice {
 pub struct PricingSource {
     /// The source's id, the Unit form's Source select value.
     pub id: PriceSourceId,
-    /// What a link names it by: Manual entry's and a built-in's fixed key, a Custom source's name.
+    /// What a link names it by: a built-in's fixed key, a Custom source's name.
     pub link_key: String,
     pub name: String,
     /// The Unit Kinds it can price.
@@ -122,7 +116,7 @@ pub struct PricingSource {
     pub reach: Vec<(Grain, u32)>,
     /// What its provider's terms ask shown on every Unit it prices.
     pub attribution: Option<String>,
-    /// Where it is asked, the pane's URL fact; `None` for Manual entry.
+    /// Where it is asked, the pane's URL fact; `None` for a source with no request.
     pub address: Option<String>,
     /// Whether it has a history request, without which a Unit on it never backfills.
     pub has_history: bool,
@@ -142,11 +136,6 @@ impl PricingSource {
     /// Whether it can price a Unit of `kind`.
     pub fn prices(&self, kind: UnitKind) -> bool {
         self.kinds.contains(&kind)
-    }
-
-    /// Whether it is Manual entry, which never fetches.
-    pub fn is_manual(&self) -> bool {
-        self.link_key == MANUAL_ENTRY_KEY
     }
 
     /// How many days back its `grain` reaches; `None` for no limit.
@@ -272,6 +261,5 @@ mod tests {
         assert!(source("coingecko").is_named_by("coingecko"));
         assert!(!source("coingecko").is_named_by(" CoinGecko"));
         assert!(source("My broker").is_named_by(" my BROKER "));
-        assert!(source(MANUAL_ENTRY_KEY).is_manual());
     }
 }

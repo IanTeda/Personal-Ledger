@@ -24,7 +24,8 @@ pub(super) fn not_on_device(
     ports
         .units()
         .unit(id)
-        .is_some_and(|unit| catalogue.linked(&unit.link).is_none())
+        .and_then(|unit| unit.link)
+        .is_some_and(|link| catalogue.linked(&link).is_none())
 }
 
 /// Whether `f` fetches `unit`: it is active and its source fetches.
@@ -32,7 +33,7 @@ pub(super) fn fetches(unit: &UnitRow, sources: &[PriceSource<'_>]) -> bool {
     unit.is_active
         && sources
             .iter()
-            .any(|source| source.is_named_by(&unit.link.source) && source.endpoint().is_some())
+            .any(|source| source.links(unit) && source.endpoint().is_some())
 }
 
 /// Asks Unit `id`'s source for its price; the response writes it. A Unit fetching isn't offered
@@ -68,7 +69,8 @@ pub(super) fn fetch_unit<N: Notify + ?Sized>(
     if let Some(source) = ports
         .units()
         .unit(id)
-        .and_then(|unit| catalogue.linked(&unit.link))
+        .and_then(|unit| unit.link)
+        .and_then(|link| catalogue.linked(&link))
     {
         notify.notify(Notice::Toast(
             ToastKind::Warning,

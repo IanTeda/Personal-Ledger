@@ -3,7 +3,7 @@ use lib_core::{Date, Money, Timestamp, UnitId};
 use crate::protocols::UnitRepository;
 use crate::{Error, Result, UnitRow, WeeklyPrice};
 
-/// Set a Unit's close for one week by hand, the only way a Unit on Manual entry is priced. The week
+/// Set a Unit's close for one week by hand, the only way a Unit with no Price Source is priced. The week
 /// is the one holding `day`; the current week takes it as its provisional price, an earlier week
 /// as final.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,7 +35,7 @@ impl SetPrice {
 
     fn apply(self, units: &mut dyn UnitRepository, today: Date, at: Timestamp) -> Result<UnitRow> {
         let mut unit = units.unit(self.id).ok_or(Error::UnitGone)?;
-        if !unit.link.is_manual() {
+        if unit.link.is_some() {
             return Err(Error::PricedBySource);
         }
         if WeeklyPrice::week_of(self.day) > WeeklyPrice::week_of(today) {

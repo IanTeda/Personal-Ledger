@@ -719,7 +719,7 @@ impl LedgerPricesFixture {
     pub(crate) fn unit_failure(&self, code: &str) -> Option<FetchFailure> {
         let unit = self.unit(code);
         let catalogue = self.sources.catalogue();
-        let source = catalogue.linked(&unit.link)?;
+        let source = catalogue.linked(unit.link.as_ref()?)?;
         self.fetching()
             .borrow()
             .unit_fetch(&unit, &source)
@@ -775,10 +775,10 @@ pub(crate) fn currency(code: &str) -> crate::UnitRow {
         UnitKind::Currency,
         Precision::of_kind(UnitKind::Currency),
         UnitId::SEED_AUD,
-        PriceLink {
+        Some(PriceLink {
             source: "frankfurter".into(),
             symbol: code.into(),
-        },
+        }),
     )
 }
 

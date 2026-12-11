@@ -197,9 +197,9 @@ mod tests {
     use std::sync::mpsc;
 
     use lib_core::{UnitId, UnitKind};
+    use lib_units::Precision;
     use lib_units::fake::{InMemoryPorts, InMemoryUnitUsage};
     use lib_units::interactor::AddUnit;
-    use lib_units::{Precision, PriceLink};
     use sqlx::SqliteConnection;
     use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
@@ -271,11 +271,11 @@ mod tests {
                 kind: UnitKind::Currency,
                 precision: Precision::of_kind(UnitKind::Currency),
                 quote: UnitId::SEED_AUD,
-                link: PriceLink::manual(),
+                link: None,
                 created_on: lib_core::Date::ymd(2026, 9, 19),
             }
             .run(ports.units, &lib_units::fake::FakeUnitPricing::default())
-            .expect("Manual entry exists");
+            .expect("a Unit with no source is added");
             self.pending.push(AddNote(note));
         }
 

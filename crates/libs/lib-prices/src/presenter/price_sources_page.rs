@@ -462,7 +462,7 @@ impl PriceSourcesPagePresenter {
                 let values = if ledger_open {
                     let codes: Vec<&str> = by_code
                         .iter()
-                        .filter(|unit| source.is_named_by(&unit.link.source))
+                        .filter(|unit| source.links(unit))
                         .map(|unit| unit.code.as_str())
                         .collect();
                     if codes.is_empty() {
@@ -619,12 +619,17 @@ impl PriceSourcesPagePresenter {
             let units = ports.units().units();
             let first = lib_units::units_by_code(&units)
                 .into_iter()
-                .find(|unit| unit.is_active && source.is_named_by(&unit.link.source))
+                .find(|unit| unit.is_active && source.links(unit))
                 .cloned();
             if let Some(unit) = first {
                 let refusal = PriceSourceTest::in_background(&tests, &self.clock, &*ports, &unit);
                 drop(ports);
-                self.tested(refusal, source.name, &unit.link.symbol, router);
+                self.tested(
+                    refusal,
+                    source.name,
+                    crate::entity::link_symbol(&unit),
+                    router,
+                );
                 return;
             }
         }

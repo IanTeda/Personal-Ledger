@@ -27,7 +27,7 @@ impl RecordFetchedPrices {
         for price in self.prices {
             let unit_id = price.unit;
             let mut unit = match units.unit(unit_id) {
-                Some(unit) if unit.is_active && unit.link == price.link => unit,
+                Some(unit) if unit.is_active && unit.link.as_ref() == Some(&price.link) => unit,
                 _ => {
                     tracing::info!(
                         %unit_id,
@@ -87,10 +87,10 @@ mod tests {
             UnitKind::Currency,
             Precision::of_kind(UnitKind::Currency),
             UnitId::SEED_AUD,
-            PriceLink {
+            Some(PriceLink {
                 source: "frankfurter".into(),
                 symbol: "EUR".into(),
-            },
+            }),
         );
         let eur = unit.id;
         ports.units.units.push(unit);
@@ -150,7 +150,13 @@ mod tests {
             written,
             [FetchedPrice {
                 unit: round.eur,
-                link: round.ports.units.unit(round.eur).expect("eur").link,
+                link: round
+                    .ports
+                    .units
+                    .unit(round.eur)
+                    .expect("eur")
+                    .link
+                    .expect("the unit has a link"),
                 close: money("1.6512")
             }]
         );
@@ -198,7 +204,11 @@ mod tests {
             },
             |ports, id| {
                 let unit = ports.units.units.iter_mut().find(|unit| unit.id == id);
-                unit.expect("eur").link.symbol = "USD".into();
+                unit.expect("eur")
+                    .link
+                    .as_mut()
+                    .expect("the unit has a link")
+                    .symbol = "USD".into();
             },
         ];
         for change in changes {
@@ -253,11 +263,11 @@ mod tests {
         let eur = round.ports.units.unit(round.eur).expect("eur");
         let price = FetchedPrice {
             unit: eur.id,
-            link: eur.link.clone(),
+            link: eur.link.clone().expect("the unit has a link"),
             close: money("1.6"),
         };
         let mut relinked = eur.clone();
-        relinked.link.symbol = "USD".into();
+        relinked.link.as_mut().expect("the unit has a link").symbol = "USD".into();
         let mut inactive = eur.clone();
         inactive.is_active = false;
 

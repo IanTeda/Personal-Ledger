@@ -102,8 +102,10 @@ impl LastFetches {
     ) -> Option<&LastFetch> {
         let record = self.units.get(&unit.id)?;
         (unit.is_active
-            && source.is_named_by(&unit.link.source)
-            && record.link == unit.link
+            && unit
+                .link
+                .as_ref()
+                .is_some_and(|link| source.is_named_by(&link.source) && record.link == *link)
             && record.settings.matches(source))
         .then_some(&record.last)
     }
@@ -161,7 +163,7 @@ impl LastFetches {
     pub(super) fn relinked(&self, unit: &UnitRow) -> bool {
         self.units
             .get(&unit.id)
-            .is_some_and(|record| record.link != unit.link)
+            .is_some_and(|record| unit.link.as_ref() != Some(&record.link))
     }
 
     /// Backs `source` off until `until` on `settings` without touching its Last fetch.

@@ -174,15 +174,15 @@ pub trait UnitsRouter: Notify {
     fn fetch_unit(&mut self, unit: UnitId);
     /// The palette's `units fetch-all`: every fetching source's Units, one round per source.
     fn fetch_all(&mut self);
-    /// `t` on a Unit off Manual entry: tests its link on its source, writing nothing.
+    /// `t` on a Unit with a Price Source: tests its link on its source, writing nothing.
     fn test_link(&mut self, unit: UnitId);
     /// `p` or Add price source… on a Unit whose link names a source this device lacks: the Add
     /// price source Dialog with that name filled in, the Unit fetched once it is saved.
     fn add_linked_source(&mut self, unit: UnitId);
-    /// `o` or the pane's Open source on a Unit on Manual entry or on a source this device has:
+    /// `o` or the pane's Open source on a Unit with no source or on a source this device has:
     /// that source, shown where the Client lists the Price Sources, with it selected.
     fn open_source(&mut self, unit: UnitId);
-    /// The pane's Add price source on a Unit on Manual entry: `lib-prices`' Add price source
+    /// The pane's Add price source on a Unit with no source: `lib-prices`' Add price source
     /// Dialog, whose save lands on the Price Sources table.
     fn add_source(&mut self);
 }
@@ -193,7 +193,7 @@ pub trait UnitsRouter: Notify {
 /// Ledger's fetching or, with no price feed, over the device's sources alone, where nothing
 /// fetches. Every Units Presenter that shows pricing takes it, never optional.
 pub trait UnitPricing {
-    /// Every source on this device, Manual entry among them, sorted by name.
+    /// Every source on this device, sorted by name.
     fn sources(&self) -> Vec<PricingSource>;
 
     /// The source `link` names, or `None` when this device lacks it: the Unit reads Not on this

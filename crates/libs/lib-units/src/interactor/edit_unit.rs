@@ -13,7 +13,8 @@ pub struct EditUnit {
     pub kind: UnitKind,
     pub precision: Precision,
     pub quote: UnitId,
-    pub link: PriceLink,
+    /// `None` for a Unit priced by hand.
+    pub link: Option<PriceLink>,
 }
 
 impl EditUnit {
@@ -33,7 +34,13 @@ impl EditUnit {
     fn apply(self, units: &mut dyn UnitRepository, pricing: &dyn UnitPricing) -> Result<UnitRow> {
         let mut unit = units.unit(self.id).ok_or(Error::UnitGone)?;
         // A link this device lacks the source of is kept as it is, never refused or rewritten.
-        if self.link.source != unit.link.source && pricing.linked(&self.link).is_none() {
+        let source = |link: &Option<PriceLink>| link.as_ref().map(|link| link.source.clone());
+        if source(&self.link) != source(&unit.link)
+            && self
+                .link
+                .as_ref()
+                .is_some_and(|link| pricing.linked(link).is_none())
+        {
             return Err(Error::PriceSourceGone);
         }
         if units.unit(self.quote).is_none() {
@@ -60,7 +67,7 @@ mod tests {
     use crate::interactor::DeactivateUnit;
     use crate::presenter::test_support;
 
-    fn edit(id: UnitId, quote: UnitId, link: PriceLink) -> EditUnit {
+    fn edit(id: UnitId, quote: UnitId, link: Option<PriceLink>) -> EditUnit {
         EditUnit {
             id,
             code: "XBT".into(),
@@ -106,6 +113,24 @@ mod tests {
     }
 
     #[test]
+    fn switching_a_unit_to_no_source_and_back_keeps_its_weekly_prices() {
+        let mut ports = InMemoryPorts::sample(test_support::now());
+        let sources = FakeUnitPricing::default();
+        let btc = ports.units.unit(UnitId::SEED_BTC).unwrap();
+        assert!(!btc.prices.is_empty());
+
+        let by_hand = edit(UnitId::SEED_BTC, btc.quote, None)
+            .run(&mut ports.units, &sources)
+            .unwrap();
+        assert_eq!((by_hand.link, &by_hand.prices), (None, &btc.prices));
+
+        let relinked = edit(UnitId::SEED_BTC, btc.quote, btc.link.clone())
+            .run(&mut ports.units, &sources)
+            .unwrap();
+        assert_eq!((relinked.link, relinked.prices), (btc.link, btc.prices));
+    }
+
+    #[test]
     fn editing_a_deactivated_unit_keeps_it_deactivated() {
         let mut ports = InMemoryPorts::sample(test_support::now());
         let sources = FakeUnitPricing::default();
@@ -128,8 +153,7 @@ mod tests {
         let before = ports.clone();
 
         assert_eq!(
-            edit(UnitId::new(), UnitId::SEED_AUD, PriceLink::manual())
-                .run(&mut ports.units, &sources),
+            edit(UnitId::new(), UnitId::SEED_AUD, None).run(&mut ports.units, &sources),
             Err(Error::UnitGone)
         );
         assert_eq!(ports, before);
@@ -140,10 +164,10 @@ mod tests {
         let mut ports = InMemoryPorts::sample(test_support::now());
         let sources = FakeUnitPricing::default();
         let before = ports.clone();
-        let gone = PriceLink {
+        let gone = Some(PriceLink {
             source: "Gone broker".into(),
             symbol: "x".into(),
-        };
+        });
 
         assert_eq!(
             edit(UnitId::SEED_BTC, UnitId::SEED_AUD, gone).run(&mut ports.units, &sources),
@@ -171,7 +195,7 @@ mod tests {
         let mut ports = InMemoryPorts::sample(test_support::now());
         let sources = FakeUnitPricing::default();
 
-        let edited = edit(UnitId::SEED_BTC, UnitId::SEED_BTC, PriceLink::manual())
+        let edited = edit(UnitId::SEED_BTC, UnitId::SEED_BTC, None)
             .run(&mut ports.units, &sources)
             .expect("a Unit may quote itself");
 

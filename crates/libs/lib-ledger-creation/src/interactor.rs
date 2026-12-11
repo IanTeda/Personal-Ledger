@@ -9,7 +9,7 @@ use lib_core::{Date, FinancialYearStart, LedgerName, Owner, UnitId};
 use lib_locale::Currency;
 use lib_toast::{Notice, Notify, ToastKind};
 use lib_units::interactor::AddUnit;
-use lib_units::{Precision, PriceLink, UnitKind, UnitRow, is_fixed_key};
+use lib_units::{Precision, UnitKind, UnitRow, is_fixed_key};
 
 use crate::error::{Error, Result};
 use crate::msg;
@@ -94,8 +94,8 @@ impl CreateLedger {
     }
 }
 
-/// The base Unit a new Ledger is prefilled with: `currency`, the Locale's (`Locale::currency`), on
-/// Manual entry and quoted in itself, named in the Locale in effect.
+/// The base Unit a new Ledger is prefilled with: `currency`, the Locale's (`Locale::currency`), with
+/// no Price Source and quoted in itself, named in the Locale in effect.
 pub fn base_unit_for(currency: Currency, created_on: Date) -> AddUnit {
     let id = UnitId::new();
     AddUnit {
@@ -105,7 +105,7 @@ pub fn base_unit_for(currency: Currency, created_on: Date) -> AddUnit {
         kind: UnitKind::Currency,
         precision: Precision::of_kind(UnitKind::Currency),
         quote: id,
-        link: PriceLink::manual(),
+        link: None,
         created_on,
     }
 }
@@ -126,7 +126,7 @@ pub fn name_for(path: &Path) -> LedgerName {
 }
 
 /// The base Unit Add unit would add, as the Ledger's only Unit: no other Unit or stored Price
-/// Source exists yet, so it is quoted in itself and priced by Manual entry or a built-in.
+/// Source exists yet, so it is quoted in itself and priced by hand or by a built-in.
 fn checked(draft: AddUnit) -> Result<UnitRow> {
     let code = draft.code.trim();
     let name = draft.name.trim();
@@ -136,7 +136,11 @@ fn checked(draft: AddUnit) -> Result<UnitRow> {
     if name.is_empty() {
         return Err(Error::NameNeeded);
     }
-    if !is_fixed_key(&draft.link.source) {
+    if draft
+        .link
+        .as_ref()
+        .is_some_and(|link| !is_fixed_key(&link.source))
+    {
         return Err(lib_units::Error::PriceSourceGone.into());
     }
     if draft.quote != draft.id {
@@ -185,6 +189,7 @@ mod tests {
 
     use super::*;
     use crate::fake::InMemoryLedgerCreation;
+    use lib_units::PriceLink;
 
     fn path() -> PathBuf {
         PathBuf::from("/ledgers/teda.pldb")
@@ -200,7 +205,7 @@ mod tests {
             kind: UnitKind::Currency,
             precision: Precision::of_kind(UnitKind::Currency),
             quote: id,
-            link: PriceLink::manual(),
+            link: None,
             created_on: Date::ymd(2026, 9, 19),
         }
     }
@@ -314,10 +319,10 @@ mod tests {
             AddUnit {
                 kind: UnitKind::Crypto,
                 quote: id,
-                link: PriceLink {
+                link: Some(PriceLink {
                     source: "coingecko".into(),
                     symbol: "bitcoin".into(),
-                },
+                }),
                 ..base
             },
         );
@@ -353,7 +358,7 @@ mod tests {
     fn a_base_unit_quoted_in_another_unit_is_refused() {
         let (refusal, _) = refused(AddUnit {
             quote: UnitId::new(),
-            link: PriceLink::manual(),
+            link: None,
             ..aud()
         });
 
@@ -366,10 +371,10 @@ mod tests {
         let id = base.id;
         let (refusal, _) = refused(AddUnit {
             quote: id,
-            link: PriceLink {
+            link: Some(PriceLink {
                 source: "Broker".into(),
                 symbol: "x".into(),
-            },
+            }),
             ..base
         });
 
@@ -415,7 +420,7 @@ mod tests {
     }
 
     #[test]
-    fn each_locales_prefill_is_its_currency_on_manual_entry_and_creates_a_ledger() {
+    fn each_locales_prefill_is_its_currency_with_no_source_and_creates_a_ledger() {
         lib_locale::init_with_layers("en-US", &[msg::LAYER]);
         for (locale, code, name) in [
             (lib_locale::Locale::EnUs, "USD", "US Dollar"),
@@ -429,7 +434,7 @@ mod tests {
                 (code, name, UnitKind::Currency),
                 "{locale}"
             );
-            assert_eq!((base.quote, &base.link), (base.id, &PriceLink::manual()));
+            assert_eq!((base.quote, &base.link), (base.id, &None));
             let mut port = InMemoryLedgerCreation::default();
             assert!(create(&mut port, base).0.is_ok(), "{locale}");
         }

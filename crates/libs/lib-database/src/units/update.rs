@@ -86,12 +86,13 @@ mod tests {
     async fn update_replaces_editable_fields(pool: SqlitePool) {
         let mut unit = crate::Units::mock().insert(&pool).await.unwrap();
         unit.name = "Updated Name".to_string();
-        unit.price_symbol = "bitcoin".to_string();
+        unit.price_source = Some("coingecko".to_string());
+        unit.price_symbol = Some("bitcoin".to_string());
 
         let updated = unit.update(&pool).await.unwrap();
 
         assert_eq!(updated.name, "Updated Name");
-        assert_eq!(updated.price_symbol, "bitcoin");
+        assert_eq!(updated.price_symbol.as_deref(), Some("bitcoin"));
     }
 
     #[sqlx::test(migrations = "migrations/client")]

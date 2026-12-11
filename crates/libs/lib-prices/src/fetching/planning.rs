@@ -111,7 +111,8 @@ impl PriceFetching {
         let units = ports.units().units();
         let mut rounds: Vec<(PriceSourceId, Vec<Wanted>)> = Vec::new();
         for unit in units_by_code(&units) {
-            let Some(source) = catalogue.linked(&unit.link) else {
+            // A Unit with no link is priced by hand: never fetched.
+            let Some(source) = unit.link.as_ref().and_then(|link| catalogue.linked(link)) else {
                 continue;
             };
             if !self.due(unit, &source, base, today, now) {
@@ -207,7 +208,11 @@ impl PriceFetching {
             if !unit.is_active || unit.id == base || self.backfill.wanted(unit.id) {
                 continue;
             }
-            let Some(source) = catalogue.linked(&unit.link) else {
+            // A Unit with no link is priced by hand: never backfilled.
+            let Some(link) = &unit.link else {
+                continue;
+            };
+            let Some(source) = catalogue.linked(link) else {
                 continue;
             };
             let Some(endpoint) = source.endpoint() else {
@@ -239,7 +244,7 @@ impl PriceFetching {
             let mut call = HistoryCall {
                 unit: unit.id,
                 code: unit.code.clone(),
-                link: unit.link.clone(),
+                link: link.clone(),
                 source: source.id,
                 settings: SourceSettings::of(&source),
                 history: history.clone(),
@@ -257,7 +262,7 @@ impl PriceFetching {
             call.request = Some(history_request(
                 endpoint,
                 history,
-                &unit.link.symbol,
+                &link.symbol,
                 &quote.code,
                 (from, to.add_days(6)),
                 key,
@@ -312,8 +317,8 @@ mod tests {
 
     fn on(source: impl crate::entity::LinkKeyOf, code: &str, symbol: &str) -> UnitRow {
         let mut unit = currency(code);
-        unit.link.source = source.link_key();
-        unit.link.symbol = symbol.into();
+        unit.link.as_mut().expect("the unit has a link").source = source.link_key();
+        unit.link.as_mut().expect("the unit has a link").symbol = symbol.into();
         unit
     }
 
@@ -397,7 +402,9 @@ mod tests {
             1,
             "the weeks that came back empty aren't asked again until the link changes"
         );
-        ledger.edit_unit("EUR", |eur| eur.link.symbol = "eur".into());
+        ledger.edit_unit("EUR", |eur| {
+            eur.link.as_mut().expect("the unit has a link").symbol = "eur".into()
+        });
         backfill(&ledger);
         assert_eq!(ledger.urls().len(), 2, "a relinked Unit asks again");
     }
@@ -589,12 +596,44 @@ mod tests {
     }
 
     #[test]
-    fn manual_entry_deactivated_base_and_manual_only_units_never_backfill_on_open() {
+    fn a_unit_with_no_link_is_never_planned_backfilled_or_out_of_date() {
+        let mut by_hand = currency("NZD");
+        by_hand.link = None;
+        let a_year_ago = now() - Duration::from_hours(24 * 365);
+        by_hand.record_price(
+            "0.91".parse().expect("a decimal"),
+            a_year_ago.date_utc(),
+            a_year_ago,
+        );
+        let mut ledger = ledger(vec![by_hand]);
+        ledger.opened("NZD", Date::ymd(2025, 9, 1));
+
+        ledger.check();
+        backfill(&ledger);
+
+        let nzd = ledger.unit("NZD");
+        assert!(
+            ledger.urls().iter().all(|url| !url.contains("NZD")),
+            "{:?}",
+            ledger.urls()
+        );
+        assert!(!ledger.fetching().borrow().history_fetching(nzd.id));
+        let catalogue = ledger.sources().catalogue();
+        let updates = nzd
+            .link
+            .as_ref()
+            .and_then(|link| catalogue.linked(link))
+            .map(|source| source.updates);
+        assert!(!nzd.is_out_of_date(updates, now()));
+    }
+
+    #[test]
+    fn no_source_deactivated_base_and_manual_only_units_never_backfill_on_open() {
         let mut gone = currency("GBP");
         gone.is_active = false;
-        let mut manual = currency("NZD");
-        manual.link = PriceLink::manual();
-        let mut ledger = ledger(vec![gone, manual, on(YAHOO_FINANCE, "BHP", "BHP.AX")]);
+        let mut by_hand = currency("NZD");
+        by_hand.link = None;
+        let mut ledger = ledger(vec![gone, by_hand, on(YAHOO_FINANCE, "BHP", "BHP.AX")]);
         for code in ["GBP", "NZD", "AUD", "BHP"] {
             ledger.opened(code, Date::ymd(2026, 9, 28));
         }
@@ -667,7 +706,7 @@ mod tests {
         use super::*;
         use crate::fake::{FakeTransport, InMemoryPorts};
         use crate::fetching::Landing;
-        use crate::{FRANKFURTER, MANUAL_ENTRY, Precision};
+        use crate::{FRANKFURTER, Precision};
 
         fn today() -> Date {
             Date::ymd(2026, 10, 21)
@@ -681,10 +720,10 @@ mod tests {
                 kind,
                 Precision::of_kind(kind),
                 UnitId::SEED_AUD,
-                PriceLink {
+                Some(PriceLink {
                     source: source.link_key(),
                     symbol: symbol.into(),
-                },
+                }),
             )
         }
 
@@ -719,7 +758,7 @@ mod tests {
         #[test]
         fn a_unit_not_on_this_device_is_never_planned_into_a_round() {
             let mut eur = unit("EUR", UnitKind::Currency, FRANKFURTER, "EUR");
-            eur.link.source = "Gone broker".into();
+            eur.link.as_mut().expect("the unit has a link").source = "Gone broker".into();
             let mut check = on(vec![eur]);
 
             assert_eq!(check.run(), Vec::<PriceSourceId>::new());
@@ -843,12 +882,14 @@ mod tests {
         }
 
         #[test]
-        fn manual_entry_deactivated_manual_only_and_base_units_are_never_fetched() {
+        fn no_source_deactivated_manual_only_and_base_units_are_never_fetched() {
             let mut inactive = unit("EUR", UnitKind::Currency, FRANKFURTER, "EUR");
             inactive.is_active = false;
+            let mut by_hand = unit("GOLD", UnitKind::Commodity, FRANKFURTER, "");
+            by_hand.link = None;
             let mut check = on(vec![
                 inactive,
-                unit("GOLD", UnitKind::Commodity, MANUAL_ENTRY, ""),
+                by_hand,
                 unit("ETH", UnitKind::Crypto, COINGECKO, "ethereum"),
             ]);
             check
@@ -866,8 +907,10 @@ mod tests {
                 .iter_mut()
                 .find(|unit| unit.id == UnitId::SEED_AUD)
                 .expect("aud");
-            base.link.source = "frankfurter".into();
-            base.link.symbol = "AUD".into();
+            base.link = Some(PriceLink {
+                source: "frankfurter".into(),
+                symbol: "AUD".into(),
+            });
 
             assert!(check.run().is_empty());
             assert!(check.transport.requests().is_empty());

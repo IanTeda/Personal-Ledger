@@ -314,7 +314,7 @@ impl Dialog {
                 items.push(Item::Note(view.source_help));
                 items.extend(view.symbol.map(Item::Text));
                 items.extend(view.symbol_help.map(Item::Note));
-                items.extend(view.quote.as_ref().map(select));
+                items.push(select(&view.quote));
                 items.extend(view.usage.map(Item::Note));
                 (view.frame, view.refusal)
             }
@@ -492,8 +492,10 @@ fn unit_form_event(
     if view.source.focused {
         return stepped(&view.source, delta).map(UnitFormEvent::Source);
     }
-    let quote = view.quote.as_ref().filter(|select| select.focused)?;
-    stepped(quote, delta).map(UnitFormEvent::Quote)
+    if !view.quote.focused {
+        return None;
+    }
+    stepped(&view.quote, delta).map(UnitFormEvent::Quote)
 }
 
 fn price_source_event(

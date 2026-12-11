@@ -285,7 +285,11 @@ mod tests {
         }
         .run(&*sources)
         .unwrap();
-        ports.borrow_mut().units.units[1].link.source = source.name.clone();
+        ports.borrow_mut().units.units[1]
+            .link
+            .as_mut()
+            .expect("the unit has a link")
+            .source = source.name.clone();
         sources.put_key(source.id, "k3y");
         let mut dialog = DeletePriceSourcePresenter::new(
             Some(shared),
@@ -321,8 +325,11 @@ mod tests {
             ))]
         );
         assert_eq!(
-            ports.borrow().units.units[1].link.source,
-            "Broker",
+            ports.borrow().units.units[1]
+                .link
+                .as_ref()
+                .map(|link| link.source.as_str()),
+            Some("Broker"),
             "its Units keep their links, which read Not on this device"
         );
         assert!(sources.exposed().is_empty(), "its key goes with it");

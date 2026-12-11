@@ -11,16 +11,15 @@ use lib_core::{Date, PriceSourceId, Timestamp, UnitId, UnitKind};
 use lib_toast::{Notice, Notify};
 use lib_viper::dialog::DialogRouter;
 
+#[cfg(test)]
+use crate::Precision;
 use crate::protocols::{
     PortsMut, SharedPorts, UnitPricing, UnitsDialog, UnitsOutcome, UnitsPorts, UnitsRouter,
 };
 use crate::{
-    BaseUnitRepository, FineState, Grain, Holding, MANUAL_ENTRY, MANUAL_ENTRY_KEY, PricingSource,
-    UnitBackfill, UnitFetch, UnitHoldings, UnitOpenings, UnitRepository, UnitRow, UnitUsage,
-    UnitUse, Updates, sample_units,
+    BaseUnitRepository, FineState, Grain, Holding, PricingSource, UnitBackfill, UnitFetch,
+    UnitHoldings, UnitOpenings, UnitRepository, UnitRow, UnitUsage, UnitUse, Updates, sample_units,
 };
-#[cfg(test)]
-use crate::{Precision, PriceLink};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InMemoryUnits {
@@ -357,7 +356,7 @@ impl UnitPricing for FakeUnitPricing {
     }
 }
 
-/// The device's sources with nothing added: Manual entry and the built-ins on their defaults, in
+/// The device's sources with nothing added: the built-ins on their defaults, in
 /// name order, as `lib-prices` builds them (a test there keeps the two in step).
 pub fn sample_sources() -> Vec<PricingSource> {
     let source = |id: u32, key: &str, name: &str, kinds: &[UnitKind], updates| PricingSource {
@@ -398,16 +397,6 @@ pub fn sample_sources() -> Vec<PricingSource> {
             Updates::Daily,
         )
     };
-    let manual = PricingSource {
-        id: MANUAL_ENTRY,
-        ..source(
-            0,
-            MANUAL_ENTRY_KEY,
-            "Manual entry",
-            UnitKind::all(),
-            Updates::ManualOnly,
-        )
-    };
     let yahoo = PricingSource {
         grains: vec![Grain::Week, Grain::Day, Grain::Hour],
         reach: vec![(Grain::Hour, 700)],
@@ -421,7 +410,7 @@ pub fn sample_sources() -> Vec<PricingSource> {
             Updates::Hourly,
         )
     };
-    vec![coingecko, frankfurter, manual, yahoo]
+    vec![coingecko, frankfurter, yahoo]
 }
 
 /// A Custom source named `name` at `address`, with a history request, pricing every Kind.
@@ -470,7 +459,7 @@ mod tests {
             UnitKind::Crypto,
             Precision::of_kind(UnitKind::Crypto),
             UnitId::SEED_AUD,
-            PriceLink::manual(),
+            None,
         );
         units.upsert_unit(eth.clone());
 
@@ -491,7 +480,9 @@ mod tests {
             .expect("seeded");
         assert!(pricing.fetches());
         assert_eq!(
-            pricing.linked(&btc.link).map(|source| source.name),
+            pricing
+                .linked(btc.link.as_ref().expect("linked"))
+                .map(|source| source.name),
             Some("CoinGecko".to_string())
         );
         assert_eq!(pricing.unit_fetch(&btc), UnitFetch::default());

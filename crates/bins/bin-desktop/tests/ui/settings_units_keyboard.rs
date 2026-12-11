@@ -999,7 +999,7 @@ fn clear(ui: &mut Harness<'_>, field: &str) {
 }
 
 #[gpui::test]
-fn p_on_a_manual_entry_unit_sets_this_weeks_price_and_the_pane_shows_it(app: &mut TestAppContext) {
+fn p_on_a_hand_priced_unit_sets_this_weeks_price_and_the_pane_shows_it(app: &mut TestAppContext) {
     let mut ui = on_units_at(app, WindowSize::XLarge);
     ui.press("j j");
     assert_eq!(pane_last_price(&mut ui).as_deref(), Some("—"));
@@ -1320,10 +1320,10 @@ fn eur_unpriced(fakes: &mut FakeStores) {
         lib_core::UnitKind::Currency,
         lib_units::Precision::of_kind(lib_core::UnitKind::Currency),
         UnitId::SEED_AUD,
-        lib_units::PriceLink {
+        Some(lib_units::PriceLink {
             source: "frankfurter".into(),
             symbol: "EUR".into(),
-        },
+        }),
     ));
 }
 
@@ -1419,10 +1419,10 @@ fn one_unit_on_each_fetching_source(fakes: &mut FakeStores) {
             kind,
             lib_units::Precision::of_kind(kind),
             UnitId::SEED_AUD,
-            lib_units::PriceLink {
+            Some(lib_units::PriceLink {
                 source: source.to_string(),
                 symbol: symbol.into(),
-            },
+            }),
         ));
     }
     for unit in &mut fakes.units.units.units {
@@ -1579,12 +1579,12 @@ fn coingeckos_credit_and_yahoos_unofficial_note_show_in_the_pane(app: &mut TestA
     select_unit(&mut ui, "VAS");
     assert!(
         !ui.is_drawn("units-pane-attribution"),
-        "VAS is on Manual entry"
+        "VAS is priced by hand"
     );
 }
 
 #[gpui::test]
-fn f_on_a_manual_entry_unit_sends_nothing(app: &mut TestAppContext) {
+fn f_on_a_hand_priced_unit_sends_nothing(app: &mut TestAppContext) {
     let (transport, responses) = lib_prices::fake::FakeTransport::channel();
     let mut ui = Harness::fetching(app, (transport.clone(), responses), eur_on_frankfurter);
     ui.resize_to(WindowSize::Large);
@@ -1760,7 +1760,7 @@ fn a_price_past_twice_its_interval_is_out_of_date_in_the_row_and_the_history(
     let (index, btc) = unit_line(&mut ui, "BTC");
     assert!(btc.out_of_date);
     assert!(ui.is_drawn(&format!("unit-last-age-{index}")));
-    assert!(!unit_line(&mut ui, "VAS").1.out_of_date, "Manual entry");
+    assert!(!unit_line(&mut ui, "VAS").1.out_of_date, "no source");
     assert_eq!(history(&mut ui).warning.as_deref(), Some("⚠ Out of date"));
     assert!(ui.is_drawn("units-history-warning"));
 }
@@ -2064,10 +2064,10 @@ fn custom_units(fakes: &mut FakeStores) {
             lib_core::UnitKind::Custom,
             lib_units::Precision::of_kind(lib_core::UnitKind::Custom),
             UnitId::SEED_AUD,
-            lib_units::PriceLink {
+            Some(lib_units::PriceLink {
                 source: source.to_string(),
                 symbol: code.into(),
-            },
+            }),
         );
         unit.created_on = Some(common::today().add_days(-3 * 7));
         fakes.units.units.units.push(unit);
@@ -2196,7 +2196,9 @@ fn btc_on_a_broker_this_device_lacks(fakes: &mut FakeStores) {
         .iter_mut()
         .find(|unit| unit.id == UnitId::SEED_BTC)
         .expect("btc is seeded");
-    btc.link.source = "Broker".into();
+    if let Some(link) = &mut btc.link {
+        link.source = "Broker".into();
+    }
 }
 
 #[expect(clippy::expect_used, reason = "the sample seeds btc")]
@@ -2422,14 +2424,53 @@ fn o_opens_price_sources_with_the_units_source_selected_and_back_returns_with_th
 }
 
 #[gpui::test]
-fn o_on_a_unit_on_manual_entry_selects_the_manual_entry_row(app: &mut TestAppContext) {
+fn o_on_a_unit_with_no_source_opens_nothing(app: &mut TestAppContext) {
     let mut ui = on_units(app);
     assert_eq!(selected(&mut ui), "AUD", "AUD is priced by hand");
 
     ui.press("o");
 
-    assert_eq!(ui.settings_frame().page, "PriceSources");
-    assert_eq!(selected_source(&mut ui), "Manual entry");
+    assert_eq!(
+        ui.settings_frame().page,
+        "Units",
+        "it has no source to show"
+    );
+}
+
+#[gpui::test]
+fn choosing_none_in_edit_unit_hides_the_symbol_and_saves_the_unit_priced_by_hand(
+    app: &mut TestAppContext,
+) {
+    let mut ui = on_units(app);
+    ui.press("j");
+    assert_eq!(selected(&mut ui), "BTC");
+    let price = unit_line(&mut ui, "BTC").1.last_price;
+    ui.press("e");
+    ui.press("tab tab tab tab");
+    assert_eq!(ui.dialog_value("field").as_deref(), Some("Source"));
+    assert_eq!(ui.dialog_value("source").as_deref(), Some("CoinGecko"));
+    assert!(ui.is_drawn("edit-unit-symbol"));
+
+    ui.press("space up enter");
+
+    assert_eq!(
+        ui.dialog_value("source").as_deref(),
+        Some("None (priced by hand)")
+    );
+    // gpui's test frame never forgets an element's bounds, so the hidden Symbol is read from the
+    // fields the form shows rather than from what was drawn.
+    assert_eq!(
+        ui.dialog_value("visible").as_deref(),
+        Some("Code|Type|Name|Precision|Source|Quote"),
+        "None hides the Symbol"
+    );
+    ui.press("ctrl-enter");
+
+    assert_eq!(ui.dialog(), None, "{:?}", ui.dialog_value("refusal"));
+    let (_, btc) = unit_line(&mut ui, "BTC");
+    assert_eq!(btc.price_source, "\u{2014}");
+    assert!(!btc.not_on_device);
+    assert_eq!(btc.last_price, price, "its Weekly Prices stay");
 }
 
 #[gpui::test]

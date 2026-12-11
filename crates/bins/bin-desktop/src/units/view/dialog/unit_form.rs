@@ -66,7 +66,7 @@ fn focused(view: &UnitFormViewModel, field: UnitField) -> bool {
         UnitField::Precision => view.precision.focused,
         UnitField::Source => view.source.focused,
         UnitField::Symbol => view.symbol.as_ref().is_some_and(|symbol| symbol.focused),
-        UnitField::Quote => view.quote.as_ref().is_some_and(|quote| quote.focused),
+        UnitField::Quote => view.quote.focused,
     }
 }
 
@@ -166,22 +166,25 @@ fn render(view: &UnitFormViewModel, actions: &Clicks, cx: &App) -> AnyElement {
             .child(help(view.source_help.clone(), cx))
             .into_any_element(),
     ];
-    if let (Some(symbol), Some(quote)) = (&view.symbol, &view.quote) {
-        fields.push(two_up([
+    let quote = select_field_of(
+        ids.quote,
+        &view.quote,
+        list_of(view, &view.quote),
+        UnitField::Quote,
+        actions,
+    );
+    // The Symbol shows beside Quoted in only with a source; Quoted in shows either way.
+    match &view.symbol {
+        Some(symbol) => fields.push(two_up([
             div()
                 .flex_1()
                 .min_w(px(0.0))
                 .child(symbol_field(ids.symbol, symbol, actions, cx))
                 .children(view.symbol_help.clone().map(|text| help(text, cx)))
                 .into_any_element(),
-            select_field_of(
-                ids.quote,
-                quote,
-                list_of(view, quote),
-                UnitField::Quote,
-                actions,
-            ),
-        ]));
+            quote,
+        ])),
+        None => fields.push(quote),
     }
     if let Some(usage) = &view.usage {
         fields.push(
@@ -300,10 +303,7 @@ fn readback(view: &UnitFormViewModel) -> Vec<(&'static str, String)> {
         ),
         (
             "quote",
-            view.quote
-                .as_ref()
-                .and_then(super::chosen_label)
-                .unwrap_or_default(),
+            super::chosen_label(&view.quote).unwrap_or_default(),
         ),
         (
             "field",

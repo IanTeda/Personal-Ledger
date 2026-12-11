@@ -55,14 +55,14 @@ impl UnitsBuilder {
         self
     }
 
-    /// Set the id of the Price Source that prices the Unit, defaulting to `manual` when unset.
+    /// Set the Price Source that prices the Unit, with no source when unset.
     #[must_use]
     pub fn with_price_source(mut self, price_source: impl Into<String>) -> Self {
         self.price_source = Some(price_source.into());
         self
     }
 
-    /// Set what the Price Source calls the Unit, defaulting to empty when unset.
+    /// Set what the Price Source calls the Unit, set exactly when the source is.
     #[must_use]
     pub fn with_price_symbol(mut self, price_symbol: impl Into<String>) -> Self {
         self.price_symbol = Some(price_symbol.into());
@@ -127,8 +127,8 @@ impl UnitsBuilder {
             code,
             name,
             unit_kind: self.unit_kind.unwrap_or_default(),
-            price_source: self.price_source.unwrap_or_else(|| "manual".to_string()),
-            price_symbol: self.price_symbol.unwrap_or_default(),
+            price_source: self.price_source,
+            price_symbol: self.price_symbol,
             quote_unit_id: self.quote_unit_id.unwrap_or(id),
             is_active: self.is_active.unwrap_or(true),
             created_on,

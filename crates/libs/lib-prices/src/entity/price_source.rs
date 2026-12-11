@@ -9,14 +9,19 @@
 use std::borrow::Cow;
 
 use lib_core::{PriceSourceId, Timestamp, UnitKind};
-use lib_units::{
-    Grain, MANUAL_ENTRY, MANUAL_ENTRY_KEY, PricingSource, UnitRow, Updates, same_name,
-};
+use lib_units::{Grain, PricingSource, UnitRow, Updates, same_name};
 
 use crate::fetching::CallRate;
 
+/// Manual entry's id, the catalogue's row until it leaves the Price Sources table (#1902). No
+/// Unit links to it: a Unit priced by hand has no link (ADR-0078).
+pub const MANUAL_ENTRY: PriceSourceId = PriceSourceId::seed(0);
+
+/// The key the catalogue's Manual entry row is named by, which a Custom source's name may not take.
+pub const MANUAL_ENTRY_KEY: &str = "manual";
+
 /// The built-ins' ids. These ids are fixed for good, not sample seeds: a device refers to the
-/// built-ins by them. Manual entry's is `lib-units`' [`MANUAL_ENTRY`].
+/// built-ins by them.
 pub const COINGECKO: PriceSourceId = PriceSourceId::seed(1);
 pub const YAHOO_FINANCE: PriceSourceId = PriceSourceId::seed(2);
 pub const FRANKFURTER: PriceSourceId = PriceSourceId::seed(3);
@@ -507,6 +512,13 @@ impl<'a> PriceSource<'a> {
         }
     }
 
+    /// Whether `unit`'s link names this source; never for a Unit with no link.
+    pub(crate) fn links(&self, unit: &UnitRow) -> bool {
+        unit.link
+            .as_ref()
+            .is_some_and(|link| self.is_named_by(&link.source))
+    }
+
     /// Whether it can price a Unit of `kind`: a built-in only its own Kinds, Manual entry and a
     /// Custom source every Kind.
     pub fn prices(&self, kind: UnitKind) -> bool {
@@ -701,12 +713,17 @@ pub fn sources_for_kind<'a>(
         .collect()
 }
 
+/// What `unit`'s link calls it, filling a request's `{symbol}`; empty for a Unit with no link.
+pub(crate) fn link_symbol(unit: &UnitRow) -> &str {
+    unit.link.as_ref().map_or("", |link| link.symbol.as_str())
+}
+
 /// When `source` last fetched a price for any of its Units, or `None` when it has not fetched
 /// yet.
 pub fn last_fetched(units: &[UnitRow], source: &PriceSource<'_>) -> Option<Timestamp> {
     units
         .iter()
-        .filter(|unit| source.is_named_by(&unit.link.source))
+        .filter(|unit| source.links(unit))
         .filter_map(UnitRow::last_price)
         .map(|price| price.written_at)
         .max()
@@ -839,8 +856,10 @@ mod tests {
     #[test]
     fn the_sources_read_as_lib_units_fake_pricing_holds_them() {
         crate::presenter::test_support::locale();
+        // Manual entry stays in the catalogue until it leaves the table, but no Unit links to it.
         let sources: Vec<PricingSource> = price_sources(&[], MANUAL)
             .iter()
+            .filter(|source| source.id != MANUAL_ENTRY)
             .map(pricing_source)
             .collect();
         assert_eq!(sources, lib_units::fake::sample_sources());

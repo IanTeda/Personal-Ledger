@@ -521,10 +521,10 @@ fn abc_on_a_broker_and_bhp_on_yahoo(fakes: &mut lib_database::FakeStores) {
             lib_core::UnitKind::Equity,
             lib_units::Precision::of_kind(lib_core::UnitKind::Equity),
             lib_core::UnitId::SEED_AUD,
-            lib_units::PriceLink {
+            Some(lib_units::PriceLink {
                 source: source.to_string(),
                 symbol: symbol.into(),
-            },
+            }),
         ));
     }
 }
@@ -711,7 +711,11 @@ fn the_weekly_prices_region_says_why_the_base_and_an_unpriced_unit_have_no_price
 
     press(&mut shell, "j j");
     let vas = large(&mut shell);
-    assert!(vas.contains("WEEKLY PRICES  VAS · Manual entry"), "{vas}");
+    assert!(vas.contains("WEEKLY PRICES  VAS"), "{vas}");
+    assert!(
+        !vas.contains("VAS · "),
+        "a Unit with no source names none: {vas}"
+    );
     assert!(
         vas.contains("VAS has no prices yet. A fetch or backfill will fill this."),
         "{vas}"
@@ -1025,10 +1029,10 @@ fn aed_held_since_2019(fakes: &mut lib_database::FakeStores) {
         lib_core::UnitKind::Currency,
         lib_units::Precision::of_kind(lib_core::UnitKind::Currency),
         lib_core::UnitId::SEED_AUD,
-        lib_units::PriceLink {
+        Some(lib_units::PriceLink {
             source: "frankfurter".into(),
             symbol: "AED".into(),
-        },
+        }),
     );
     let mut account = fakes
         .accounts
@@ -1181,10 +1185,10 @@ fn custom_units(fakes: &mut lib_database::FakeStores) {
             lib_core::UnitKind::Custom,
             lib_units::Precision::of_kind(lib_core::UnitKind::Custom),
             lib_core::UnitId::SEED_AUD,
-            lib_units::PriceLink {
+            Some(lib_units::PriceLink {
                 source: source.to_string(),
                 symbol: code.into(),
-            },
+            }),
         );
         unit.created_on = Some(created);
         fakes.units.units.units.push(unit);
@@ -1393,8 +1397,10 @@ fn units_fetch_all_from_the_palette_fetches_every_source_and_lands_each_price() 
 /// Links BTC to "Broker", a Custom source this device lacks, so it reads Not on this device.
 fn btc_on_a_broker_this_device_lacks(fakes: &mut lib_database::FakeStores) {
     for unit in &mut fakes.units.units.units {
-        if unit.id == lib_core::UnitId::SEED_BTC {
-            unit.link.source = "Broker".into();
+        if unit.id == lib_core::UnitId::SEED_BTC
+            && let Some(link) = &mut unit.link
+        {
+            link.source = "Broker".into();
         }
     }
 }

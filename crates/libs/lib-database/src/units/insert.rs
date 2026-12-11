@@ -109,8 +109,8 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(btc.price_source, "coingecko");
-        assert_eq!(btc.price_symbol, "bitcoin");
+        assert_eq!(btc.price_source.as_deref(), Some("coingecko"));
+        assert_eq!(btc.price_symbol.as_deref(), Some("bitcoin"));
         assert_eq!(btc.quote_unit_id, base.id);
     }
 
@@ -134,7 +134,7 @@ mod tests {
 
         let result = sqlx::query(
             "INSERT INTO units (id, code, name, unit_kind, price_source, price_symbol, quote_unit_id) \
-             VALUES (?, 'ZZZ', 'Zed', 'gizmo', 'manual', '', ?)",
+             VALUES (?, 'ZZZ', 'Zed', 'gizmo', NULL, NULL, ?)",
         )
         .bind(unit.id)
         .bind(unit.id)

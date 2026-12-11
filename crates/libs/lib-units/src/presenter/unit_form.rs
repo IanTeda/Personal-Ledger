@@ -1,10 +1,12 @@
 //! The Add unit and Edit unit Dialogs: one form, Edit pre-filled from the row.
 //!
-//! The Source select offers only the sources able to price the chosen Type, so changing Type
-//! re-filters it and falls back to Manual entry when the chosen source no longer fits. Add starts
-//! Precision on the Type's and follows Type until a Precision is typed; Edit never re-defaults it. Manual entry
-//! has no Symbol or Quoted in to fill, so those fields are hidden and `Tab` skips them. The options
-//! are copied when the Dialog opens, as the Dialog is modal and nothing changes them under it.
+//! The Source select opens with None (priced by hand), a new Unit's default, then offers only the
+//! sources able to price the chosen Type, so changing Type re-filters it and falls back to None
+//! when the chosen source no longer fits. Add starts Precision on the Type's and follows Type until
+//! a Precision is typed; Edit never re-defaults it. A Unit with no source has no Symbol to fill, so
+//! that field is hidden and `Tab` skips it; it keeps its Quoted in, the Unit Set price states its
+//! price in. The options are copied when the Dialog opens, as the Dialog is modal and nothing
+//! changes them under it.
 
 use std::rc::Rc;
 
@@ -19,7 +21,7 @@ use lib_viper::view::{Choice, DialogFrame, Hint, SelectList, SelectView, TextFie
 use super::{UnitChange, UnitsOutcome, cycle, unique_label, uses_text};
 use crate::interactor::{AddUnit, EditUnit};
 use crate::protocols::{SharedPorts, UnitPricing};
-use crate::{Error, MANUAL_ENTRY, Precision, PrecisionStep, PriceLink, UnitUse, msg};
+use crate::{Error, Precision, PrecisionStep, PriceLink, UnitUse, msg};
 
 /// The form's fields, in `Tab` order: the mockup's reading order, Code and Type, Name and
 /// Precision, then the PRICE SOURCE group.
@@ -90,11 +92,12 @@ pub struct UnitFormViewModel {
     pub source_group: String,
     pub source: SelectView<PriceSourceId>,
     pub source_help: String,
-    /// Symbol and Quoted in, hidden on Manual entry.
+    /// The Symbol, hidden for a Unit with no source.
     pub symbol: Option<TextFieldView>,
     /// `CoinGecko's id for this unit.`
     pub symbol_help: Option<String>,
-    pub quote: Option<SelectView<UnitId>>,
+    /// Quoted in, shown with or without a source.
+    pub quote: SelectView<UnitId>,
     /// The Test price button's label, shown beside a fetching source.
     pub test_price: Option<String>,
     /// The fields on screen, in `Tab` order.
@@ -109,12 +112,13 @@ pub struct UnitFormViewModel {
     pub hints: Vec<Hint>,
 }
 
-/// A Price Source as the Source select offers it.
+/// A Price Source as the Source select offers it, or None, the first option.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct SourceOption {
     id: PriceSourceId,
-    /// What a link names it by ([`crate::PricingSource::link_key`]).
-    key: String,
+    /// What a link names it by ([`crate::PricingSource::link_key`]); `None` for None, which
+    /// leaves the Unit with no link.
+    key: Option<String>,
     /// A source the edited Unit's link names that this device lacks: kept, marked, as the
     /// current choice, so saving never rewrites the link.
     missing: bool,
@@ -137,8 +141,10 @@ pub struct UnitFormPresenter {
     precision: TextField,
     /// Whether a person has typed a Precision, which stops Add following Type.
     precision_typed: bool,
-    /// Offers only the sources able to price the chosen Type.
+    /// Offers None, then only the sources able to price the chosen Type.
     source: Select<PriceSourceId>,
+    /// None's option id, made when the form opens: no Price Source has it.
+    no_source: PriceSourceId,
     symbol: TextField,
     quote: Select<UnitId>,
     focused: UnitField,
@@ -149,7 +155,7 @@ pub struct UnitFormPresenter {
 }
 
 impl UnitFormPresenter {
-    /// An empty Add unit form: the first Kind, on Manual entry, quoted in the base Unit.
+    /// An empty Add unit form: the first Kind, with no source, quoted in the base Unit.
     /// `keys` are the Dialog keymap's chords, which its hints show.
     pub fn add(
         ports: SharedPorts,
@@ -187,23 +193,31 @@ impl UnitFormPresenter {
         form.name.set_text(unit.name);
         form.kind.choose_value(&unit.kind);
         form.precision.set_text(unit.precision.to_string());
-        let linked = form.pricing.linked(&unit.link).map(|source| source.id);
-        // A link to a source this device lacks keeps its name, marked, as the current choice, an
-        // option of its own offered for every Kind (`GLOSSARY.md`'s not on this device).
-        let chosen = linked.unwrap_or_else(|| {
-            let id = PriceSourceId::new();
-            form.sources.push(SourceOption {
-                id,
-                label: msg::units_source_not_on_device(&unit.link.source),
-                key: unit.link.source.clone(),
-                missing: true,
-                kinds: UnitKind::all().to_vec(),
-            });
-            id
-        });
+        let chosen = match &unit.link {
+            None => form.no_source,
+            Some(link) => form
+                .pricing
+                .linked(link)
+                .map(|source| source.id)
+                // A link to a source this device lacks keeps its name, marked, as the current
+                // choice, an option of its own offered for every Kind (`GLOSSARY.md`'s not on
+                // this device).
+                .unwrap_or_else(|| {
+                    let id = PriceSourceId::new();
+                    form.sources.push(SourceOption {
+                        id,
+                        label: msg::units_source_not_on_device(&link.source),
+                        key: Some(link.source.clone()),
+                        missing: true,
+                        kinds: UnitKind::all().to_vec(),
+                    });
+                    id
+                }),
+        };
         // Built anew rather than chosen, so a stored source that can't price the Kind shows.
         form.source = Select::new(form.source_options(unit.kind), Some(chosen));
-        form.symbol.set_text(unit.link.symbol);
+        form.symbol
+            .set_text(unit.link.map(|link| link.symbol).unwrap_or_default());
         form.usage = Some(form.ports.borrow().usage().unit_usage(id));
         Some(form)
     }
@@ -214,35 +228,33 @@ impl UnitFormPresenter {
         clock: Clock,
         keys: DialogKeys,
     ) -> Self {
+        let no_source = PriceSourceId::new();
         let (sources, quotes) = {
             let ports = ports.borrow();
-            let listed = pricing.sources();
-            let manual = listed
-                .iter()
-                .find(|source| source.is_manual())
-                .map_or_else(lib_locale::msg::price_source_manual_entry, |source| {
-                    source.name.clone()
-                });
-            // Manual entry is labelled first so a Custom source named the same takes the suffix.
-            let mut seen = vec![manual.clone()];
-            let sources = listed
-                .iter()
-                .map(|source| SourceOption {
+            let none = msg::units_source_none();
+            // None is labelled first so a Custom source named the same takes the suffix.
+            let mut seen = vec![none.clone()];
+            let sources = std::iter::once(SourceOption {
+                id: no_source,
+                key: None,
+                missing: false,
+                label: none,
+                kinds: UnitKind::all().to_vec(),
+            })
+            .chain(pricing.sources().iter().map(|source| {
+                SourceOption {
                     id: source.id,
-                    key: source.link_key.clone(),
+                    key: Some(source.link_key.clone()),
                     missing: false,
-                    label: if source.id == MANUAL_ENTRY {
-                        manual.clone()
-                    } else {
-                        unique_label(&source.name, &mut seen)
-                    },
+                    label: unique_label(&source.name, &mut seen),
                     kinds: UnitKind::all()
                         .iter()
                         .copied()
                         .filter(|kind| source.prices(*kind))
                         .collect(),
-                })
-                .collect();
+                }
+            }))
+            .collect();
             let base = ports.base_unit().base_unit();
             let mut seen = Vec::new();
             let quotes = ports
@@ -282,7 +294,8 @@ impl UnitFormPresenter {
             precision: TextField::single_line(Precision::of_kind(UnitKind::default()).to_string())
                 .accepting(digit),
             precision_typed: false,
-            source: Select::new(Vec::new(), Some(MANUAL_ENTRY)),
+            source: Select::new(Vec::new(), Some(no_source)),
+            no_source,
             symbol: TextField::single_line(""),
             quote: Select::new(quotes, None),
             focused: UnitField::default(),
@@ -290,7 +303,7 @@ impl UnitFormPresenter {
             usage: None,
             refusal: None,
         };
-        form.source = Select::new(form.source_options(form.kind()), Some(MANUAL_ENTRY));
+        form.source = Select::new(form.source_options(form.kind()), Some(no_source));
         form
     }
 
@@ -340,7 +353,7 @@ impl Presenter for UnitFormPresenter {
     }
 
     fn view_model(&self) -> UnitFormViewModel {
-        let fetching = !self.is_manual();
+        let fetching = self.has_source();
         let (title, submit) = match self.editing {
             Some(_) => (
                 msg::units_edit_title(self.code.text()),
@@ -372,10 +385,9 @@ impl Presenter for UnitFormPresenter {
             source_help: msg::units_source_help(),
             symbol: self.symbol_view(),
             symbol_help: fetching.then(|| msg::units_symbol_help(self.source_label())),
-            quote: fetching.then(|| {
-                self.quote
-                    .view(msg::units_field_quote(), self.focused == UnitField::Quote)
-            }),
+            quote: self
+                .quote
+                .view(msg::units_field_quote(), self.focused == UnitField::Quote),
             // A source not on this device has nothing to test with.
             test_price: (fetching && !self.chosen_source().is_some_and(|source| source.missing))
                 .then(msg::units_test_price),
@@ -474,7 +486,7 @@ impl UnitFormPresenter {
 
     /// The symbol, shown only for a Unit whose price is fetched.
     fn symbol_view(&self) -> Option<TextFieldView> {
-        (!self.is_manual()).then(|| {
+        self.has_source().then(|| {
             self.symbol.view(
                 msg::units_field_symbol(),
                 msg::units_symbol_placeholder(),
@@ -612,7 +624,8 @@ impl UnitFormPresenter {
     }
 
     /// The side effects of `field`'s select changing: a new Type re-defaults an Add's untyped
-    /// Precision and re-filters Source, and either may hide the focused field.
+    /// Precision and re-filters Source, falling back to None, and either may hide the focused
+    /// field.
     fn changed(&mut self, field: UnitField, outcome: SelectOutcome) {
         if outcome != SelectOutcome::Changed {
             return;
@@ -624,7 +637,7 @@ impl UnitFormPresenter {
                     .set_text(Precision::of_kind(kind).to_string());
             }
             if !self.source.set_options(self.source_options(kind)) {
-                self.source.choose_value(&MANUAL_ENTRY);
+                self.source.choose_value(&self.no_source);
             }
         }
         if !self.shows(self.focused) {
@@ -632,7 +645,7 @@ impl UnitFormPresenter {
         }
     }
 
-    /// The Source select's options for `kind`: the sources able to price it.
+    /// The Source select's options for `kind`: None, then the sources able to price it.
     fn source_options(&self, kind: UnitKind) -> Vec<Choice<PriceSourceId>> {
         self.sources
             .iter()
@@ -651,8 +664,9 @@ impl UnitFormPresenter {
             .map_or("", |source| source.label.as_str())
     }
 
-    fn is_manual(&self) -> bool {
-        self.source.chosen() == Some(&MANUAL_ENTRY)
+    /// Whether a source is chosen: anything but None.
+    fn has_source(&self) -> bool {
+        self.source.chosen() != Some(&self.no_source)
     }
 
     /// The chosen source, as the Source select offers it.
@@ -662,39 +676,33 @@ impl UnitFormPresenter {
             .find(|source| Some(&source.id) == self.source.chosen())
     }
 
-    /// Whether `field` is on screen: Manual entry hides Symbol and Quoted in.
+    /// Whether `field` is on screen: None hides the Symbol.
     fn shows(&self, field: UnitField) -> bool {
-        !(self.is_manual() && matches!(field, UnitField::Symbol | UnitField::Quote))
+        self.has_source() || field != UnitField::Symbol
     }
 
-    /// Code, Name and a Precision in range are required, and a source that fetches needs a Unit to
-    /// quote in. Type always has a value, so it never blocks.
+    /// Code, Name and a Precision in range are required, and a source needs a Unit to quote in.
+    /// Type always has a value, so it never blocks.
     fn is_valid(&self) -> bool {
         !self.code.text().trim().is_empty()
             && !self.name.text().trim().is_empty()
             && Precision::parse(self.precision.text()).is_some()
-            && (self.is_manual() || self.quote.chosen().is_some())
+            && (!self.has_source() || self.quote.chosen().is_some())
     }
 
-    /// The quote Unit the form describes for Unit `id`. Manual entry never reads it, so with no
-    /// Units at all the Unit is quoted in itself.
+    /// The quote Unit the form describes for Unit `id`: with no Units at all to choose from, which
+    /// only a Unit with no source can save with, the Unit is quoted in itself.
     fn quote(&self, id: UnitId) -> UnitId {
         self.quote.chosen().copied().unwrap_or(id)
     }
 
-    /// The link the form describes. A Manual entry link keeps no Symbol.
-    fn link(&self) -> PriceLink {
-        if self.is_manual() {
-            PriceLink::manual()
-        } else {
-            PriceLink {
-                source: self.chosen_source().map_or_else(
-                    || crate::MANUAL_ENTRY_KEY.to_string(),
-                    |source| source.key.clone(),
-                ),
-                symbol: self.symbol.text().trim().to_string(),
-            }
-        }
+    /// The link the form describes; `None` for None, which keeps no Symbol.
+    fn link(&self) -> Option<PriceLink> {
+        let source = self.chosen_source()?.key.clone()?;
+        Some(PriceLink {
+            source,
+            symbol: self.symbol.text().trim().to_string(),
+        })
     }
 
     fn save(&mut self, router: &mut dyn DialogRouter<UnitsOutcome>) {
@@ -812,17 +820,29 @@ mod tests {
             .collect()
     }
 
+    /// The label of the Source select's chosen option.
+    fn chosen_source(view: &UnitFormViewModel) -> Option<String> {
+        view.source
+            .options
+            .iter()
+            .find(|choice| Some(choice.value) == view.source.chosen)
+            .map(|choice| choice.label.clone())
+    }
+
     #[test]
-    fn a_new_form_is_on_manual_entry_quoted_in_the_base_unit_and_hides_symbol_and_quote() {
+    fn a_new_form_has_no_source_quoted_in_the_base_unit_and_hides_the_symbol() {
         let (_, ports, sources) = sourced();
         let form =
             UnitFormPresenter::add(ports, sources.clone(), form_clock(), DialogKeys::default());
         let view = form.view_model();
 
         assert_eq!(view.frame.title, "Add unit");
-        assert_eq!(view.source.chosen, Some(MANUAL_ENTRY));
+        assert_eq!(view.source.options[0].label, "None (priced by hand)");
+        assert_eq!(view.source.chosen, Some(view.source.options[0].value));
         assert_eq!(view.symbol, None);
-        assert_eq!(view.quote, None);
+        assert_eq!(view.symbol_help, None);
+        assert_eq!(view.test_price, None);
+        assert_eq!(view.quote.chosen, Some(UnitId::SEED_AUD), "the quote stays");
         assert_eq!(
             view.fields,
             [
@@ -830,10 +850,42 @@ mod tests {
                 UnitField::Type,
                 UnitField::Name,
                 UnitField::Precision,
-                UnitField::Source
+                UnitField::Source,
+                UnitField::Quote
             ]
         );
         assert!(!view.frame.can_confirm, "Code and Name are required");
+    }
+
+    #[test]
+    fn choosing_a_source_shows_the_symbol_and_choosing_none_again_hides_it() {
+        let (_, ports, sources) = sourced();
+        let mut form =
+            UnitFormPresenter::add(ports, sources.clone(), form_clock(), DialogKeys::default());
+        send(
+            &mut form,
+            vec![
+                UnitFormEvent::Kind(UnitKind::Crypto),
+                UnitFormEvent::Source(COINGECKO),
+            ],
+        );
+        let view = form.view_model();
+        assert_eq!(
+            view.symbol.map(|symbol| symbol.label).as_deref(),
+            Some("Symbol")
+        );
+        assert!(view.fields.contains(&UnitField::Symbol));
+
+        let none = view.source.options[0].value;
+        send(&mut form, vec![UnitFormEvent::Source(none)]);
+        let view = form.view_model();
+        assert_eq!(
+            chosen_source(&view).as_deref(),
+            Some("None (priced by hand)")
+        );
+        assert_eq!(view.symbol, None);
+        assert!(!view.fields.contains(&UnitField::Symbol));
+        assert!(view.fields.contains(&UnitField::Quote));
     }
 
     #[test]
@@ -869,19 +921,22 @@ mod tests {
             UnitFormPresenter::add(ports, sources.clone(), form_clock(), DialogKeys::default());
 
         send(&mut form, vec![UnitFormEvent::Kind(UnitKind::Crypto)]);
-        assert_eq!(source_labels(&form), ["CoinGecko", "Manual entry"]);
+        assert_eq!(source_labels(&form), ["None (priced by hand)", "CoinGecko"]);
         send(&mut form, vec![UnitFormEvent::Kind(UnitKind::Currency)]);
-        assert_eq!(source_labels(&form), ["Frankfurter", "Manual entry"]);
+        assert_eq!(
+            source_labels(&form),
+            ["None (priced by hand)", "Frankfurter"]
+        );
         send(&mut form, vec![UnitFormEvent::Source(COINGECKO)]);
         assert_eq!(
-            form.view_model().source.chosen,
-            Some(MANUAL_ENTRY),
+            chosen_source(&form.view_model()).as_deref(),
+            Some("None (priced by hand)"),
             "a source that can't price the Kind is not taken"
         );
     }
 
     #[test]
-    fn a_fetching_source_shows_symbol_and_quote_and_changing_type_falls_back_to_manual_entry() {
+    fn a_fetching_source_shows_symbol_and_changing_type_falls_back_to_none() {
         let (_, ports, sources) = sourced();
         let mut form =
             UnitFormPresenter::add(ports, sources.clone(), form_clock(), DialogKeys::default());
@@ -898,14 +953,16 @@ mod tests {
             view.symbol_help.as_deref(),
             Some("CoinGecko's id for this unit.")
         );
-        let quote = view.quote.expect("a fetching source shows Quoted in");
-        assert_eq!(quote.chosen, Some(UnitId::SEED_AUD));
-        assert_eq!(quote.options[0].label, "AUD (base unit)");
+        assert_eq!(view.quote.chosen, Some(UnitId::SEED_AUD));
+        assert_eq!(view.quote.options[0].label, "AUD (base unit)");
 
         send(&mut form, vec![UnitFormEvent::Kind(UnitKind::Equity)]);
 
         let view = form.view_model();
-        assert_eq!(view.source.chosen, Some(MANUAL_ENTRY));
+        assert_eq!(
+            chosen_source(&view).as_deref(),
+            Some("None (priced by hand)")
+        );
         assert_eq!(view.symbol, None);
         assert!(
             view.source.focused,
@@ -915,7 +972,7 @@ mod tests {
     }
 
     #[test]
-    fn tab_skips_fields_manual_entry_hides_and_wraps() {
+    fn tab_skips_the_symbol_none_hides_and_wraps() {
         let (_, ports, sources) = sourced();
         let mut form =
             UnitFormPresenter::add(ports, sources.clone(), form_clock(), DialogKeys::default());
@@ -932,9 +989,14 @@ mod tests {
                 UnitFormEvent::NextField,
             ],
         );
+        assert!(
+            form.view_model().quote.focused,
+            "the hidden Symbol is skipped"
+        );
+        send(&mut form, vec![UnitFormEvent::NextField]);
         assert!(form.view_model().code.focused);
         send(&mut form, vec![UnitFormEvent::PrevField]);
-        assert!(form.view_model().source.focused);
+        assert!(form.view_model().quote.focused);
     }
 
     #[test]
@@ -969,10 +1031,10 @@ mod tests {
             (added.quote, &added.link),
             (
                 UnitId::SEED_AUD,
-                &PriceLink {
+                &Some(PriceLink {
                     source: "coingecko".into(),
                     symbol: "ethereum".into(),
-                }
+                })
             )
         );
         assert_eq!(added.created_on, Some(form_day()));
@@ -1081,15 +1143,20 @@ mod tests {
         );
         let edited = ports.borrow().units.units[1].clone();
         assert_eq!(
-            (edited.code.as_str(), edited.link.source.as_str()),
-            ("XBT", "coingecko")
+            (
+                edited.code.as_str(),
+                edited.link.map(|link| link.source).as_deref()
+            ),
+            ("XBT", Some("coingecko"))
         );
     }
 
     #[test]
     fn editing_a_unit_not_on_this_device_keeps_its_source_marked_as_the_choice_and_its_link() {
         let (ports, shared, sources) = sourced();
-        ports.borrow_mut().units.units[1].link.source = "Broker".into();
+        if let Some(link) = &mut ports.borrow_mut().units.units[1].link {
+            link.source = "Broker".into();
+        }
         let mut form = UnitFormPresenter::edit(
             shared,
             sources.clone(),
@@ -1120,7 +1187,11 @@ mod tests {
 
         let edited = ports.borrow().units.units[1].clone();
         assert_eq!(edited.name, "Bitcoin core");
-        assert_eq!(edited.link.source, "Broker", "never rewritten");
+        assert_eq!(
+            edited.link.map(|link| link.source).as_deref(),
+            Some("Broker"),
+            "never rewritten"
+        );
     }
 
     #[test]
@@ -1179,7 +1250,7 @@ mod tests {
         );
         assert!(
             form.view_model().frame.can_confirm,
-            "Manual entry never reads its quote"
+            "a Unit with no source with no Unit to quote in is quoted in itself"
         );
 
         send(&mut form, vec![UnitFormEvent::Source(FRANKFURTER)]);
@@ -1340,7 +1411,8 @@ mod tests {
                 UnitField::Type,
                 UnitField::Name,
                 UnitField::Precision,
-                UnitField::Source
+                UnitField::Source,
+                UnitField::Quote
             ]
         );
     }
@@ -1492,33 +1564,27 @@ mod tests {
         assert_eq!(view.kind.chosen, Some(UnitKind::Crypto));
         assert!(!view.list.is_open());
         assert_eq!(view.precision.text, "8", "Precision follows Type");
-        assert_eq!(source_labels(&form), ["CoinGecko", "Manual entry"]);
+        assert_eq!(source_labels(&form), ["None (priced by hand)", "CoinGecko"]);
 
         send(
             &mut form,
             vec![
                 UnitFormEvent::Select(UnitField::Source, SelectEvent::Toggle),
-                UnitFormEvent::Select(UnitField::Source, SelectEvent::Choose(0)),
+                UnitFormEvent::Select(UnitField::Source, SelectEvent::Choose(1)),
             ],
         );
         let view = form.view_model();
         assert_eq!(view.source.chosen, Some(COINGECKO));
-        assert!(view.quote.is_some(), "a fetching source shows Quoted in");
+        assert!(view.symbol.is_some(), "a source shows the Symbol");
     }
 
     #[test]
-    fn a_hidden_select_takes_no_click_and_a_click_away_closes_without_picking() {
+    fn a_hidden_field_takes_no_click_and_a_click_away_closes_without_picking() {
         let (_, ports, sources) = sourced();
         let mut form =
             UnitFormPresenter::add(ports, sources.clone(), form_clock(), DialogKeys::default());
-        send(
-            &mut form,
-            vec![UnitFormEvent::Select(UnitField::Quote, SelectEvent::Toggle)],
-        );
-        assert!(
-            form.view_model().code.focused,
-            "Manual entry hides Quoted in"
-        );
+        send(&mut form, vec![UnitFormEvent::Focus(UnitField::Symbol)]);
+        assert!(form.view_model().code.focused, "None hides the Symbol");
 
         send(
             &mut form,
@@ -1555,7 +1621,7 @@ mod tests {
             "the highlight, Currency's next, was committed"
         );
         assert_eq!(view.precision.text, "8", "Precision follows Type");
-        assert_eq!(source_labels(&form), ["CoinGecko", "Manual entry"]);
+        assert_eq!(source_labels(&form), ["None (priced by hand)", "CoinGecko"]);
     }
 
     #[test]

@@ -12,7 +12,7 @@ use lib_budgets::Budget;
 use lib_core::{FinancialYearStart, LedgerName, Owner, UnitId};
 use lib_documents::types::DocumentTypeRow;
 use lib_institutions::Institution;
-use lib_units::{Precision, PriceLink, UnitKind, UnitRow};
+use lib_units::{Precision, UnitKind, UnitRow};
 
 use crate::Error;
 use crate::fake::InMemoryLedgerCreation;
@@ -124,7 +124,7 @@ pub fn usd_ledger() -> NewLedger {
             UnitKind::Currency,
             Precision::of_kind(UnitKind::Currency),
             id,
-            PriceLink::manual(),
+            None,
         )
     };
     NewLedger::new(

@@ -61,7 +61,11 @@ impl DeletePriceSource {
         let stranded = units
             .units()
             .iter()
-            .filter(|unit| lib_units::same_name(&unit.link.source, &source.name))
+            .filter(|unit| {
+                unit.link
+                    .as_ref()
+                    .is_some_and(|link| lib_units::same_name(&link.source, &source.name))
+            })
             .count();
         price_sources.remove(id)?;
         Ok(PriceSourceDeleted { source, stranded })
@@ -101,7 +105,11 @@ mod tests {
         let mut ports = InMemoryPorts::sample(test_support::now());
         let sources = InMemoryPriceSourcesFile::default();
         let source = add_custom(&sources);
-        ports.units.units[1].link.source = "broker".into();
+        ports.units.units[1]
+            .link
+            .as_mut()
+            .expect("the unit has a link")
+            .source = "broker".into();
         let btc = ports.units.units[1].clone();
 
         let deleted = DeletePriceSource(source.id)
@@ -118,7 +126,10 @@ mod tests {
         assert_eq!(ports.units.unit(UnitId::SEED_BTC).unwrap(), btc);
         let records = sources.records();
         assert!(records.is_empty());
-        assert!(!crate::price_source_exists(&records, &btc.link.source));
+        assert!(!crate::price_source_exists(
+            &records,
+            &btc.link.as_ref().expect("the unit has a link").source
+        ));
     }
 
     #[test]

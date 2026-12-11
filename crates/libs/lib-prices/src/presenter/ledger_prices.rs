@@ -225,7 +225,7 @@ impl LedgerPrices {
                     .map(|quote| quote.code)
                     .unwrap_or_default();
                 let asked = Asked {
-                    symbol: &unit.link.symbol,
+                    symbol: crate::entity::link_symbol(&unit),
                     quote: &quote,
                 };
                 router.notify(warn(unit_failed_toast(&unit.code, *reason, &source, asked)));
@@ -601,6 +601,8 @@ mod tests {
                 .find(|unit| unit.code == "EUR")
                 .expect("eur")
                 .link
+                .as_mut()
+                .expect("the unit has a link")
                 .symbol = "EURO".into();
 
             assert_eq!(client.unit_failure("EUR"), None);
@@ -644,7 +646,7 @@ mod tests {
         fn a_source_needing_a_key_fails_key_missing_unsent_until_a_key_is_stored() {
             let id = PriceSourceId::new();
             let mut eur = currency("EUR");
-            eur.link.source = "Rates".into();
+            eur.link.as_mut().expect("the unit has a link").source = "Rates".into();
             let mut client = client(vec![eur]);
             client
                 .sources()
@@ -698,9 +700,9 @@ mod tests {
         fn a_source_with_no_key_here_reads_as_key_missing_and_coingecko_asks_keyless() {
             let id = PriceSourceId::new();
             let mut eur = currency("EUR");
-            eur.link.source = "Rates".into();
+            eur.link.as_mut().expect("the unit has a link").source = "Rates".into();
             let mut btc = currency("BTC");
-            btc.link.source = "coingecko".into();
+            btc.link.as_mut().expect("the unit has a link").source = "coingecko".into();
             let mut client = client(vec![eur, btc]);
             let keyed = Endpoint {
                 address: "https://rates.example".into(),

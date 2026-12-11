@@ -45,7 +45,7 @@ pub enum UnitPricesEvent {
     CycleGrain,
     /// A click on the Desktop's *Week · Day · Hour* switch.
     SetGrain(Grain),
-    /// `p`: Set price, for a Unit on Manual entry.
+    /// `p`: Set price, for a Unit with no source.
     SetPrice,
     /// `esc`: back to the Units page.
     Back,
@@ -257,7 +257,7 @@ impl Presenter for UnitPricesPresenter {
                 }
             }
             UnitPricesEvent::SetPrice => {
-                if self.unit_row().is_some_and(|unit| manual(&unit)) {
+                if self.unit_row().is_some_and(|unit| by_hand(&unit)) {
                     router.open_dialog(UnitsDialog::SetPrice(self.unit));
                 }
             }
@@ -369,7 +369,7 @@ impl Presenter for UnitPricesPresenter {
             columns: PriceColumns::of(self.grain),
             rows,
             empty,
-            hints: self.hints(unit.is_some_and(manual), offered.len() > 1),
+            hints: self.hints(unit.is_some_and(by_hand), offered.len() > 1),
             back: msg::units_prices_hint_back(),
         }
     }
@@ -380,11 +380,12 @@ impl UnitPricesPresenter {
     /// symbol and the Unit it is priced in.
     fn facts(&self, unit: &UnitRow, quote: Option<&UnitRow>) -> Vec<Fact> {
         let code = quote.map_or("", |quote| quote.code.as_str());
-        let symbol = if unit.link.symbol.is_empty() {
-            msg::units_none()
-        } else {
-            unit.link.symbol.clone()
-        };
+        let symbol = unit
+            .link
+            .as_ref()
+            .map(|link| link.symbol.clone())
+            .filter(|symbol| !symbol.is_empty())
+            .unwrap_or_else(msg::units_none);
         let mut facts = price_figures(unit, quote, self.now());
         facts.push(Fact::plain(
             msg::units_prices_symbol(),
@@ -429,8 +430,9 @@ impl UnitPricesPresenter {
         let Some(unit) = self.unit_row().filter(|_| self.pricing.fetches()) else {
             return vec![Grain::Week];
         };
-        self.pricing
-            .linked(&unit.link)
+        unit.link
+            .as_ref()
+            .and_then(|link| self.pricing.linked(link))
             .map_or_else(|| vec![Grain::Week], |source| source.grains)
     }
 
@@ -466,7 +468,7 @@ impl UnitPricesPresenter {
         if !self.pricing.fetches() {
             return None;
         }
-        let source = self.pricing.linked(&unit.link)?;
+        let source = self.pricing.linked(unit.link.as_ref()?)?;
         let reach = source.reach(self.grain)?;
         let (first, _) = fine_window(self.grain, self.today(), self.fine_back.saturating_add(1));
         (first
@@ -513,9 +515,10 @@ impl UnitPricesPresenter {
             });
             return (shown, empty);
         }
-        let name = self
-            .pricing
-            .linked(&unit.link)
+        let name = unit
+            .link
+            .as_ref()
+            .and_then(|link| self.pricing.linked(link))
             .map_or_else(String::new, |source| source.name);
         let window_empty = || match self.grain {
             Grain::Hour => msg::units_prices_window_empty_hour(),
@@ -656,8 +659,9 @@ pub(super) fn quoted(quote: Option<&UnitRow>) -> AmountStyle {
     })
 }
 
-pub(super) fn manual(unit: &UnitRow) -> bool {
-    unit.link.is_manual()
+/// Whether `unit` is priced by hand: it has no Price Source.
+pub(super) fn by_hand(unit: &UnitRow) -> bool {
+    unit.link.is_none()
 }
 
 /// The Weekly Price of the week before `price`'s, if `unit` has one.
@@ -911,7 +915,7 @@ mod tests {
     }
 
     #[test]
-    fn set_price_opens_its_dialog_only_for_a_manual_entry_unit() {
+    fn set_price_opens_its_dialog_only_for_a_unit_with_no_source() {
         let mut btc = View::of(UnitId::SEED_BTC);
         assert_eq!(btc.send(UnitPricesEvent::SetPrice), []);
         assert!(!btc.view().hints.iter().any(|hint| hint.chord == "p"));

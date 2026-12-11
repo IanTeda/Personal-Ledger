@@ -503,10 +503,11 @@ impl PriceSourceFormPresenter {
     ) -> Option<Self> {
         let name = {
             let unit = ports.borrow().units().unit(unit)?;
-            if sources.catalogue().linked(&unit.link).is_some() {
+            let link = unit.link?;
+            if sources.catalogue().linked(&link).is_some() {
                 return None;
             }
-            unit.link.source
+            link.source
         };
         let mut form = Self::add(Some(ports), sources, keys);
         form.name.set_text(name);
@@ -1290,7 +1291,7 @@ impl PriceSourceFormPresenter {
             .units()
             .units()
             .into_iter()
-            .filter(|unit| unit.is_active && source.is_named_by(&unit.link.source))
+            .filter(|unit| unit.is_active && source.links(unit))
             .map(|unit| unit.code)
             .collect();
         Some(msg::prices_price_source_usage(
@@ -1718,7 +1719,11 @@ mod tests {
     #[test]
     fn add_for_a_unit_not_on_this_device_fills_its_links_name_read_only() {
         let (ports, shared, sources) = sourced();
-        ports.borrow_mut().units.units[1].link.source = "Alpha Vantage".into();
+        ports.borrow_mut().units.units[1]
+            .link
+            .as_mut()
+            .expect("the unit has a link")
+            .source = "Alpha Vantage".into();
         assert!(
             PriceSourceFormPresenter::add_for(
                 shared.clone(),
@@ -1758,7 +1763,12 @@ mod tests {
         );
         let ports = ports.borrow();
         let catalogue = sources.catalogue();
-        let linked = catalogue.linked(&ports.units.units[1].link);
+        let linked = catalogue.linked(
+            ports.units.units[1]
+                .link
+                .as_ref()
+                .expect("the unit has a link"),
+        );
         assert_eq!(linked.map(|source| source.name), Some("Alpha Vantage"));
     }
 
@@ -2028,7 +2038,11 @@ mod tests {
     #[test]
     fn editing_a_built_in_saves_only_its_name_and_updates_and_shows_its_endpoint_read_only() {
         let (ports, shared, sources) = sourced();
-        ports.borrow_mut().units.units[1].link.source = "coingecko".into();
+        ports.borrow_mut().units.units[1]
+            .link
+            .as_mut()
+            .expect("the unit has a link")
+            .source = "coingecko".into();
         let mut form = PriceSourceFormPresenter::edit(
             Some(shared),
             sources.clone(),
@@ -3027,10 +3041,13 @@ mod tests {
                 self.sources().records().is_empty()
                     && self.sources().exposed().is_empty()
                     && ports.units.units.iter().all(|unit| {
-                        catalogue.linked(&unit.link).is_none_or(|source| {
-                            fetching.unit_fetch(unit, &source).is_none()
-                                && fetching.source_fetch(&source).is_none()
-                        })
+                        unit.link
+                            .as_ref()
+                            .and_then(|link| catalogue.linked(link))
+                            .is_none_or(|source| {
+                                fetching.unit_fetch(unit, &source).is_none()
+                                    && fetching.source_fetch(&source).is_none()
+                            })
                     })
                     && ports.units.units == InMemoryPorts::sample(now()).units.units
             }

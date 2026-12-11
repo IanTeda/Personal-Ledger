@@ -287,7 +287,7 @@ pub(crate) mod test_support {
     }
 
     /// The sample seed, shared, with what it shows of pricing beside it: none but the built-ins
-    /// and Manual entry, and no fetching. The handles the test reads and sets them through.
+    /// and no fetching. The handles the test reads and sets them through.
     pub fn sourced() -> (Rc<RefCell<InMemoryPorts>>, SharedPorts, Rc<FakeUnitPricing>) {
         let (ports, shared) = sample();
         (ports, shared, Rc::new(FakeUnitPricing::default()))

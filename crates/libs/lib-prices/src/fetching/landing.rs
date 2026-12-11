@@ -174,7 +174,7 @@ impl PriceFetching {
                 let current = ports
                     .units()
                     .unit(unit_id)
-                    .is_some_and(|unit| unit.is_active && unit.link == call.link);
+                    .is_some_and(|unit| unit.is_active && unit.link.as_ref() == Some(&call.link));
                 if !current {
                     tracing::info!(
                         %unit_id,
@@ -359,7 +359,7 @@ mod tests {
     ) -> Option<(FetchFailure, Timestamp)> {
         let unit = ledger.unit(code);
         let catalogue = ledger.sources().catalogue();
-        let source = catalogue.linked(&unit.link)?;
+        let source = catalogue.linked(unit.link.as_ref()?)?;
         ledger.fetching().borrow().history_failure(&unit, &source)
     }
 
@@ -620,7 +620,7 @@ mod tests {
 
         let id = PriceSourceId::new();
         let mut eur = currency("EUR");
-        eur.link.source = "Rates".into();
+        eur.link.as_mut().expect("the unit has a link").source = "Rates".into();
         let ledger = sample_with(vec![eur]);
         ledger
             .sources()
@@ -682,7 +682,10 @@ mod tests {
         let mut ledger = sample_with(vec![currency("EUR"), currency("USD")]);
         // Frankfurter's round alone, so the sample's btc never comes due beside it.
         for unit in &mut ledger.ports().borrow_mut().units.units {
-            unit.is_active &= unit.link.source != "coingecko";
+            unit.is_active &= unit
+                .link
+                .as_ref()
+                .is_none_or(|link| link.source != "coingecko");
         }
         let sources = ledger.sources().records();
         ledger.check();
@@ -738,7 +741,9 @@ mod tests {
     fn a_unit_changed_since_its_round_went_out_lands_no_price() {
         let ledger = sample_with(vec![currency("EUR")]);
         ledger.fetch_now("EUR");
-        ledger.edit_unit("EUR", |eur| eur.link.symbol = "EURO".into());
+        ledger.edit_unit("EUR", |eur| {
+            eur.link.as_mut().expect("the unit has a link").symbol = "EURO".into()
+        });
 
         let (prices, outcome) = round(answer(&ledger, priced));
 

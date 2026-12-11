@@ -4,8 +4,9 @@
 //! stock, precious metal, or other tradeable instrument a Client's Accounts and
 //! Transactions are denominated in (FR.1, `docs/product-requirements.md`). No cross-Unit
 //! conversion exists in V1 (see `GLOSSARY.md`'s Unit glossary entry) — `unit_kind` is a
-//! descriptive grouping only. Each Unit links to a Price Source (`price_source`,
-//! `price_symbol`, `quote_unit_id`) and keeps its newest price with no history (ADR-0043).
+//! descriptive grouping only. Each Unit is quoted in a Unit (`quote_unit_id`) and may link to a
+//! Price Source (`price_source`, `price_symbol`, both or neither, ADR-0078) and keeps its newest
+//! price with no history (ADR-0043).
 
 /// Database row model representing one persisted Unit.
 #[derive(Debug, sqlx::FromRow, serde::Deserialize, serde::Serialize, PartialEq, Clone)]
@@ -24,13 +25,13 @@ pub struct Units {
     /// Descriptive grouping — fiat, crypto, stock, precious metal, or other.
     pub unit_kind: lib_core::UnitKind,
 
-    /// Id of the Price Source that prices this Unit. Not a foreign key yet: Price Sources
-    /// persist in a later ticket.
-    pub price_source: String,
+    /// The Price Source that prices this Unit, by key or name; `None`, with `price_symbol`, for
+    /// a Unit priced by hand.
+    pub price_source: Option<String>,
 
-    /// What the Price Source calls this Unit, filling a request's `{symbol}`. Empty for
-    /// Manual entry.
-    pub price_symbol: String,
+    /// What the Price Source calls this Unit, filling a request's `{symbol}`; `None` exactly when
+    /// `price_source` is.
+    pub price_symbol: Option<String>,
 
     /// The Unit the price is quoted in. The base Unit quotes itself.
     pub quote_unit_id: lib_core::RowID,

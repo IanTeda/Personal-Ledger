@@ -59,7 +59,7 @@ impl FetchSource {
         let units = ports.units().units();
         let mut asked = Vec::new();
         for unit in units_by_code(&units) {
-            if !unit.is_active || unit.id == base || !source.is_named_by(&unit.link.source) {
+            if !unit.is_active || unit.id == base || !source.links(unit) {
                 continue;
             }
             match Wanted::of(unit, &units) {
@@ -101,10 +101,10 @@ mod tests {
             UnitKind::Currency,
             Precision::of_kind(UnitKind::Currency),
             UnitId::SEED_AUD,
-            PriceLink {
+            Some(PriceLink {
                 source: crate::entity::LinkKeyOf::link_key(source),
                 symbol: code.into(),
-            },
+            }),
         )
     }
 
@@ -198,10 +198,10 @@ mod tests {
     #[test]
     fn coingeckos_units_go_in_one_batch_asking_every_quote_they_need() {
         let mut eth = unit("ETH", COINGECKO);
-        eth.link.symbol = "Ethereum".into();
+        eth.link.as_mut().expect("the unit has a link").symbol = "Ethereum".into();
         let usd = unit("USD", MANUAL_ENTRY);
         let mut btc_usd = unit("BTCUSD", COINGECKO);
-        btc_usd.link.symbol = "bitcoin".into();
+        btc_usd.link.as_mut().expect("the unit has a link").symbol = "bitcoin".into();
         btc_usd.quote = usd.id;
         let mut ask = on(vec![eth, btc_usd, usd]);
 

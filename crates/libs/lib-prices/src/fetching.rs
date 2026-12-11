@@ -383,11 +383,15 @@ impl PriceFetching {
         let Some(row) = ports.units().unit(unit) else {
             return;
         };
-        if self.fine_fresh(key, &row.link, now) {
+        // A Unit with no link is priced by hand: nothing asks for its finer prices.
+        let Some(link) = row.link.clone() else {
+            return;
+        };
+        if self.fine_fresh(key, &link, now) {
             return;
         }
         let catalogue = self.catalogue();
-        let Some(source) = catalogue.linked(&row.link) else {
+        let Some(source) = catalogue.linked(&link) else {
             return;
         };
         let (Some(endpoint), Some(history)) = (source.endpoint(), source.fine_history(grain))
@@ -399,13 +403,13 @@ impl PriceFetching {
         };
         let secret = catalogue.key(source.id);
         if endpoint.needs_key() && secret.is_none() {
-            self.fine_refused(key, row.link.clone(), FetchFailure::KeyMissing);
+            self.fine_refused(key, link, FetchFailure::KeyMissing);
             return;
         }
         let request = history_request(
             endpoint,
             history,
-            &row.link.symbol,
+            &link.symbol,
             &quote.code,
             (first, last),
             secret,
@@ -414,7 +418,7 @@ impl PriceFetching {
             key,
             source: source.id,
             last,
-            link: row.link.clone(),
+            link,
             settings: SourceSettings::of(&source),
             history: history.clone(),
             quote: quote.code,
@@ -482,7 +486,9 @@ impl PriceFetching {
             grain,
             first,
         };
-        let link = &unit.link;
+        let Some(link) = &unit.link else {
+            return FineState::Unasked;
+        };
         let (queued, hold) = match self.fine.out_call(key) {
             Some((id, source)) => (self.calls.queued(id), self.calls.held_until(Some(source))),
             None => (false, None),

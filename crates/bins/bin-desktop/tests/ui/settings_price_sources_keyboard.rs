@@ -115,7 +115,7 @@ fn the_palette_opens_the_page_on_the_open_ledgers_values(app: &mut TestAppContex
         [
             ("CoinGecko", "BTC"),
             ("Frankfurter", "\u{2014}"),
-            ("Manual entry", "AUD, VAS"),
+            ("Manual entry", "\u{2014}"),
             ("Yahoo Finance", "\u{2014}"),
         ]
     );
@@ -1298,10 +1298,10 @@ fn a_scheduled_round_that_fails_shows_its_reason_in_last_updated_and_flags_the_r
             lib_core::UnitKind::Currency,
             lib_units::Precision::of_kind(lib_core::UnitKind::Currency),
             lib_core::UnitId::SEED_AUD,
-            lib_units::PriceLink {
+            Some(lib_units::PriceLink {
                 source: "frankfurter".into(),
                 symbol: "EUR".into(),
-            },
+            }),
         ));
     });
     ui.resize_to(WindowSize::Large);

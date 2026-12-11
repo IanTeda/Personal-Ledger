@@ -15,7 +15,7 @@ use super::unit_prices::price_figures;
 use super::units_page::{ActivityLine, MenuAction, UnitsPageEvent, UnitsRow};
 use super::updates_label;
 use crate::protocols::{UnitPricing, UnitsPorts};
-use crate::{PricingSource, UnitRow, msg};
+use crate::{PriceLink, PricingSource, UnitRow, msg};
 
 /// The ✗ before LAST UPDATED for a source that hasn't fetched yet. A glyph, not a Message; both
 /// Clients draw it from here.
@@ -108,7 +108,7 @@ pub struct SourceGroup<E = UnitsPageEvent> {
     pub heading: String,
     /// The selected source's name; `None` for a selected Unit's link.
     pub title: Option<String>,
-    /// `built-in · prices Crypto · key not needed`; `None` for Manual entry and a Unit's link.
+    /// `built-in · prices Crypto · key not needed`; `None` for a Unit's link.
     pub meta: Option<String>,
     pub facts: Vec<Fact>,
     pub note: Option<String>,
@@ -303,7 +303,9 @@ fn unit_group(input: &PaneInput<'_>, unit: &UnitRow) -> UnitGroup {
         buttons: buttons(
             &MenuAction::for_unit(
                 unit,
-                input.sources.iter().any(|source| unit.link.names(source)),
+                unit.link
+                    .as_ref()
+                    .is_some_and(|link| input.sources.iter().any(|source| link.names(source))),
                 input.pricing.fetches(),
             ),
             |action| UnitsPageEvent::Action(action, UnitsRow::Unit(unit.id)),
@@ -312,8 +314,8 @@ fn unit_group(input: &PaneInput<'_>, unit: &UnitRow) -> UnitGroup {
 }
 
 /// A selected Unit's PRICE SOURCE: the source its link names with the Unit's own last price and
-/// Open source, which shows that source in the Price Sources table, or while it sits on Manual
-/// entry the last price set by hand and Add price source.
+/// Open source, which shows that source in the Price Sources table, or while it has no source the
+/// last price set by hand and Add price source.
 fn linked_source(input: &PaneInput<'_>, unit: &UnitRow) -> SourceGroup {
     let heading = msg::units_price_sources_heading();
     let quote = unit_of(input.units, unit.quote);
@@ -322,22 +324,13 @@ fn linked_source(input: &PaneInput<'_>, unit: &UnitRow) -> SourceGroup {
         unit.last_price()
             .map_or_else(msg::units_none, |price| amount(&price.close, quote)),
     );
-    let source = (!unit.link.is_manual())
-        .then(|| input.sources.iter().find(|source| unit.link.names(source)))
-        .flatten();
-    let Some(source) = source else {
-        if !unit.link.is_manual() {
-            return not_on_device(input, unit, heading, last_price);
-        }
+    let Some(link) = &unit.link else {
         return SourceGroup {
             heading,
             title: None,
             meta: None,
             facts: vec![
-                Fact::plain(
-                    msg::units_column_source(),
-                    lib_locale::msg::price_source_manual_entry(),
-                ),
+                Fact::plain(msg::units_column_source(), msg::units_source_none()),
                 last_price,
                 Fact::plain(
                     msg::units_column_last_updated(),
@@ -354,6 +347,9 @@ fn linked_source(input: &PaneInput<'_>, unit: &UnitRow) -> SourceGroup {
                 event: UnitsPageEvent::NewPriceSource,
             }],
         };
+    };
+    let Some(source) = input.sources.iter().find(|source| link.names(source)) else {
+        return not_on_device(input, unit, link, heading, last_price);
     };
     let mut facts = vec![
         Fact::plain(msg::units_column_source(), source.name.clone()),
@@ -398,6 +394,7 @@ fn linked_source(input: &PaneInput<'_>, unit: &UnitRow) -> SourceGroup {
 fn not_on_device(
     input: &PaneInput<'_>,
     unit: &UnitRow,
+    link: &PriceLink,
     heading: String,
     last_price: Fact,
 ) -> SourceGroup {
@@ -408,7 +405,7 @@ fn not_on_device(
         facts: vec![
             Fact::plain(
                 msg::units_column_source(),
-                msg::units_source_not_on_device(&unit.link.source),
+                msg::units_source_not_on_device(&link.source),
             ),
             last_price,
             Fact::plain(

@@ -193,11 +193,12 @@ fn values_group(input: &PaneInput<'_>, source: &PriceSource<'_>) -> ValuesGroup 
     let rows: Vec<ValueLine> = input
         .units
         .iter()
-        .filter(|unit| source.is_named_by(&unit.link.source))
+        .filter(|unit| source.links(unit))
         .map(|unit| {
             let quote = unit_of(input.units, unit.quote);
-            let symbol = (!unit.link.symbol.is_empty())
-                .then(|| (msg::prices_pane_symbol(), unit.link.symbol.clone()));
+            let symbol = crate::entity::link_symbol(unit);
+            let symbol =
+                (!symbol.is_empty()).then(|| (msg::prices_pane_symbol(), symbol.to_string()));
             let quoted_in = msg::prices_pane_quoted_in(&code_of(input.units, unit.quote));
             ValueLine {
                 code: unit.code.clone(),

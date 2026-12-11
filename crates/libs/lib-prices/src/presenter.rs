@@ -148,7 +148,7 @@ fn linked_codes(
         .units()
         .units()
         .into_iter()
-        .filter(|unit| source.is_named_by(&unit.link.source))
+        .filter(|unit| source.links(unit))
         .map(|unit| unit.code)
         .collect()
 }
@@ -163,7 +163,7 @@ fn first_linked(
     let units = ports.units().units();
     lib_units::units_by_code(&units)
         .into_iter()
-        .find(|unit| source.is_named_by(&unit.link.source))
+        .find(|unit| source.links(unit))
         .cloned()
 }
 

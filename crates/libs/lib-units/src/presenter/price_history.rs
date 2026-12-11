@@ -8,7 +8,7 @@ use lib_core::{Date, Money, UnitId};
 use lib_locale::format::{format_amount, format_date};
 use lib_viper::view::count;
 
-use super::unit_prices::{PriceColumns, change, manual, number, percent, quoted};
+use super::unit_prices::{PriceColumns, by_hand, change, number, percent, quoted};
 use crate::{PricingSource, UnitRow, WeeklyPrice, msg};
 
 /// How many of the newest weeks the history lists; the prices view holds the rest.
@@ -60,7 +60,7 @@ pub struct HistoryRow {
     pub week: Date,
     /// Its Monday, in the Locale's medium form.
     pub label: String,
-    /// — for a Unit on Manual entry, which is priced by its close alone.
+    /// — for a Unit priced by hand, by its close alone.
     pub open: String,
     pub high: String,
     pub low: String,
@@ -91,12 +91,12 @@ pub(super) struct HistoryInput<'a> {
 pub(super) fn price_history(input: &HistoryInput<'_>, unit: &UnitRow) -> PriceHistory {
     let quote = input.units.iter().find(|quote| quote.id == unit.quote);
     let is_base = unit.id == input.base;
-    let by_hand = manual(unit);
+    let hand_priced = by_hand(unit);
     let current = WeeklyPrice::week_of(input.today);
     let style = quoted(quote);
     let places = |money: &Money| format_amount(money, style).text;
     let optional = |money: Option<&Money>| match money {
-        Some(money) if !by_hand => places(money),
+        Some(money) if !hand_priced => places(money),
         _ => msg::units_none(),
     };
     let rows: Vec<HistoryRow> = unit
@@ -130,7 +130,7 @@ pub(super) fn price_history(input: &HistoryInput<'_>, unit: &UnitRow) -> PriceHi
     let source = input
         .sources
         .iter()
-        .find(|source| unit.link.names(source))
+        .find(|source| unit.link.as_ref().is_some_and(|link| link.names(source)))
         .map(|source| source.name.clone());
     let subtitle = match source {
         Some(source) if !is_base => msg::units_history_subtitle(&unit.code, &source),

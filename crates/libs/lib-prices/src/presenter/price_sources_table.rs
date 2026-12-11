@@ -348,7 +348,7 @@ impl PriceSourcesTablePresenter {
             PriceSourcesTableEvent::FetchAll => self.fetch_all(router),
             PriceSourcesTableEvent::TestLink(id) => {
                 let unit = self.ports.borrow().units().unit(id);
-                if let Some(unit) = unit.filter(|unit| !unit.link.is_manual()) {
+                if let Some(unit) = unit.filter(|unit| unit.link.is_some()) {
                     self.test_link(&unit, router);
                 }
             }
@@ -359,8 +359,9 @@ impl PriceSourcesTablePresenter {
             }
             PriceSourcesTableEvent::ShowSourceOf(id) => {
                 let unit = self.ports.borrow().units().unit(id);
-                if let Some(source) =
-                    unit.and_then(|unit| self.sources.catalogue().linked(&unit.link).map(|s| s.id))
+                if let Some(source) = unit
+                    .and_then(|unit| unit.link)
+                    .and_then(|link| self.sources.catalogue().linked(&link).map(|s| s.id))
                 {
                     self.selected = Some(source);
                 }
@@ -1263,7 +1264,7 @@ mod tests {
     }
 
     #[test]
-    fn manual_entry_shows_its_note_and_the_units_priced_by_hand_with_no_buttons() {
+    fn manual_entry_shows_its_note_and_no_units_and_no_buttons() {
         let mut page = docked();
         page.send(PriceSourcesTableEvent::Select(MANUAL_ENTRY));
         let groups = pane(&page);
@@ -1276,8 +1277,10 @@ mod tests {
         let PaneGroup::Values(values) = &groups[1] else {
             panic!("VALUES second")
         };
-        let codes: Vec<_> = values.rows.iter().map(|row| row.code.as_str()).collect();
-        assert_eq!(codes, ["AUD", "VAS"]);
+        assert!(
+            values.rows.is_empty(),
+            "no Unit links to Manual entry: a Unit priced by hand has no link"
+        );
     }
 
     #[test]
@@ -1411,7 +1414,7 @@ mod tests {
             .iter_mut()
             .find(|unit| unit.id == UnitId::SEED_BTC)
             .expect("the sample has btc");
-        btc.link.source = source.into();
+        btc.link.as_mut().expect("the unit has a link").source = source.into();
     }
 
     #[test]
@@ -1499,10 +1502,10 @@ mod tests {
                 UnitKind::Currency,
                 Precision::of_kind(UnitKind::Currency),
                 UnitId::SEED_AUD,
-                PriceLink {
+                Some(PriceLink {
                     source: "frankfurter".into(),
                     symbol: "EUR".into(),
-                },
+                }),
             );
             let eur = unit.id;
             prices.ports().borrow_mut().units.units.push(unit);
@@ -1595,6 +1598,8 @@ mod tests {
                 .find(|unit| unit.id == on.eur)
                 .expect("eur")
                 .link
+                .as_mut()
+                .expect("the unit has a link")
                 .source = "Rates".into();
             on.page
                 .units(UnitsPageEvent::Select(UnitsRow::Unit(on.eur)));
@@ -1666,7 +1671,7 @@ mod tests {
                 kind,
                 Precision::of_kind(kind),
                 quote,
-                link,
+                Some(link),
             );
             let id = unit.id;
             on.page.ports.borrow_mut().units.units.push(unit);
@@ -1834,10 +1839,10 @@ mod tests {
                 UnitKind::Currency,
                 Precision::of_kind(UnitKind::Currency),
                 UnitId::SEED_AUD,
-                PriceLink {
+                Some(PriceLink {
                     source: "frankfurter".into(),
                     symbol: "USD".into(),
-                },
+                }),
             );
             on.page.ports.borrow_mut().units.units.push(usd);
             on.page.send(PriceSourcesTableEvent::Select(FRANKFURTER));
@@ -2131,6 +2136,8 @@ mod tests {
                 .find(|unit| unit.id == on.eur)
                 .expect("eur")
                 .link
+                .as_mut()
+                .expect("the unit has a link")
                 .source = "Rates".into();
             on.page
                 .units(UnitsPageEvent::Select(UnitsRow::Unit(on.eur)));
@@ -2184,6 +2191,8 @@ mod tests {
                 .find(|unit| unit.id == on.eur)
                 .expect("eur")
                 .link
+                .as_mut()
+                .expect("the unit has a link")
                 .source = "Rates".into();
             on.page.units(UnitsPageEvent::FetchNow(Some(on.eur)));
             assert_eq!(
@@ -2320,10 +2329,10 @@ mod tests {
             UnitKind::Currency,
             Precision::of_kind(UnitKind::Currency),
             UnitId::SEED_AUD,
-            PriceLink {
+            Some(PriceLink {
                 source: "frankfurter".into(),
                 symbol: "EUR".into(),
-            },
+            }),
         );
         eur.record_price("1.65".parse().expect("a decimal"), at.date_utc(), at);
         eur

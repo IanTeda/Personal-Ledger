@@ -69,19 +69,19 @@ pub enum MenuAction {
 
 impl MenuAction {
     /// A Unit's actions in menu order, the destructive one last, `linked` while this device has
-    /// the source its link names. Every Unit offers its prices first. A Unit on Manual entry
+    /// the source its link names. Every Unit offers its prices first. A Unit with no source
     /// offers Set price, since nothing else prices it; a deactivated Unit offers Reactivate, since
     /// it is hidden from the pickers until then. With `fetching`, an active Unit whose source this
     /// device has offers Fetch price now, ahead of Delete.
     pub(super) fn for_unit(unit: &UnitRow, linked: bool, fetching: bool) -> Vec<Self> {
-        let manual = unit.link.is_manual();
+        let by_hand = unit.link.is_none();
         let mut actions = vec![Self::Prices, Self::EditUnit];
-        if manual {
+        if by_hand {
             actions.push(Self::SetPrice);
         }
         if !unit.is_active {
             actions.push(Self::ReactivateUnit);
-        } else if fetching && !manual && linked {
+        } else if fetching && !by_hand && linked {
             actions.push(Self::FetchNow);
         }
         actions.push(Self::DeleteUnit);
@@ -155,7 +155,7 @@ pub enum UnitsPageEvent {
     Activate(UnitsRow),
     /// The **+** beside the Units table, whatever is selected.
     NewUnit,
-    /// The detail pane's Add price source on a Unit on Manual entry, handed to the Client through
+    /// The detail pane's Add price source on a Unit with no source, handed to the Client through
     /// [`UnitsRouter::add_source`].
     NewPriceSource,
     /// The detail pane's Add price source… on a Unit whose link names a source this device lacks,
@@ -169,13 +169,13 @@ pub enum UnitsPageEvent {
     Edit(Option<UnitId>),
     Delete(Option<UnitId>),
     Reactivate(Option<UnitId>),
-    /// `t`: a test of the selected Unit's link (none on Manual entry), through
+    /// `t`: a test of the selected Unit's link (none with no source), through
     /// [`UnitsRouter::test_link`].
     Test,
     /// `B`: the Set base unit Dialog, with the Unit the palette named chosen, else the base Unit.
     SetBase(Option<UnitId>),
     /// `p`: Set price on the selected Unit (the one the palette named, selected), when it is on
-    /// Manual entry; on a Unit not on this device, Add price source… for its link's name.
+    /// no source; on a Unit not on this device, Add price source… for its link's name.
     SetPrice(Option<UnitId>),
     /// `f`: fetch the selected Unit's price now (or the palette's named one, selected), when its
     /// source fetches and it is active, through [`UnitsRouter::fetch_unit`].
@@ -260,10 +260,10 @@ pub struct UnitLine {
     /// The Unit Kind's label.
     pub kind: String,
     /// The name of the Price Source the Unit's link names, marked *not on this device* when this
-    /// device lacks it.
+    /// device lacks it; `—` for a Unit with no source.
     pub price_source: String,
     /// Whether this device lacks the source its link names: never fetched, backfilled or Out of
-    /// date, as Manual entry isn't.
+    /// date, as a Unit with no source isn't.
     pub not_on_device: bool,
     /// The newest Weekly Price's close in the quote Unit at its Precision, `148,212.40 aud`, or —
     /// with none.
@@ -582,14 +582,15 @@ impl UnitsPagePresenter {
         let by_code = units_by_code(&units);
         let selection = resolve(Self::rows_of(&by_code), self.selected);
         let now = self.clock.now();
-        let source_of = |unit: &UnitRow| sources.iter().find(|source| unit.link.names(source));
+        let source_of = |unit: &UnitRow| {
+            let link = unit.link.as_ref()?;
+            sources.iter().find(|source| link.names(source))
+        };
         let unit_failed =
             |unit: &UnitRow| source_of(unit).is_some() && pricing.unit_fetch(unit).failed();
-        let not_on_device = |unit: &UnitRow| source_of(unit).is_none();
-        let out_of_date = |unit: &UnitRow| {
-            !unit.link.is_manual()
-                && unit.is_out_of_date(source_of(unit).map(|source| source.updates), now)
-        };
+        let not_on_device = |unit: &UnitRow| unit.link.is_some() && source_of(unit).is_none();
+        let out_of_date =
+            |unit: &UnitRow| unit.is_out_of_date(source_of(unit).map(|source| source.updates), now);
         let selected_unit =
             selection.and_then(|row| by_code.iter().copied().find(|unit| unit.id == row.unit()));
         let history = selected_unit.map(|unit| {
@@ -603,11 +604,8 @@ impl UnitsPagePresenter {
                     out_of_date: out_of_date(unit),
                     fetch_failed: unit_failed(unit),
                     backfill: source_of(unit).and_then(|source| {
-                        no_history_text(source, unit.id == base).or_else(|| {
-                            (!source.is_manual())
-                                .then(|| backfill_text(&pricing.unit_backfill(unit), now))
-                                .flatten()
-                        })
+                        no_history_text(source, unit.id == base)
+                            .or_else(|| backfill_text(&pricing.unit_backfill(unit), now))
                     }),
                 },
                 unit,
@@ -636,11 +634,12 @@ impl UnitsPagePresenter {
                     code: unit.code.clone(),
                     name: unit.name.clone(),
                     kind: unit.kind.label(),
-                    price_source: source.map_or_else(
-                        || msg::units_source_not_on_device(&unit.link.source),
-                        |source| source.name.clone(),
-                    ),
-                    not_on_device: source.is_none(),
+                    price_source: match (&unit.link, source) {
+                        (None, _) => msg::units_none(),
+                        (Some(_), Some(source)) => source.name.clone(),
+                        (Some(link), None) => msg::units_source_not_on_device(&link.source),
+                    },
+                    not_on_device: not_on_device(unit),
                     last_price: last
                         .map_or_else(msg::units_none, |price| amount(&price.close, quote)),
                     last_age: if fetch.asked {
@@ -648,8 +647,7 @@ impl UnitsPagePresenter {
                     } else {
                         last.map(|price| ago(now.since(price.written_at)))
                     },
-                    out_of_date: !unit.link.is_manual()
-                        && unit.is_out_of_date(source.map(|source| source.updates), now),
+                    out_of_date: unit.is_out_of_date(source.map(|source| source.updates), now),
                     is_base: unit.id == base,
                     kind_meta: joined(
                         std::iter::once(unit.kind.label())
@@ -806,7 +804,10 @@ impl UnitsPagePresenter {
     /// The actions `row` offers, `None` when the row is gone.
     fn actions(&self, row: UnitsRow) -> Option<Vec<MenuAction>> {
         let unit = self.ports.borrow().units().unit(row.unit())?;
-        let linked = self.pricing.linked(&unit.link).is_some();
+        let linked = unit
+            .link
+            .as_ref()
+            .is_some_and(|link| self.pricing.linked(link).is_some());
         Some(MenuAction::for_unit(&unit, linked, self.pricing.fetches()))
     }
 
@@ -843,18 +844,18 @@ impl UnitsPagePresenter {
         }
     }
 
-    /// `t`: a test of the selected Unit's link, none on Manual entry or with no fetching.
+    /// `t`: a test of the selected Unit's link, none with no source or with no fetching.
     fn test(&mut self, router: &mut dyn UnitsRouter) {
         let Some(id) = self.selection().map(UnitsRow::unit) else {
             return;
         };
-        let manual = self
+        let by_hand = self
             .ports
             .borrow()
             .units()
             .unit(id)
-            .is_none_or(|unit| unit.link.is_manual());
-        if self.pricing.fetches() && !manual {
+            .is_none_or(|unit| unit.link.is_none());
+        if self.pricing.fetches() && !by_hand {
             router.test_link(id);
         }
     }
@@ -887,17 +888,20 @@ impl UnitsPagePresenter {
         ports
             .units()
             .unit(id)
-            .is_some_and(|unit| self.pricing.linked(&unit.link).is_none())
+            .and_then(|unit| unit.link)
+            .is_some_and(|link| self.pricing.linked(&link).is_none())
     }
 
-    /// Whether Unit `id` is on Manual entry or on a source this device has: the one Open source
-    /// shows. A source this device lacks has Add price source… instead.
+    /// Whether Unit `id` is on a source this device has: the one Open source shows. A source this
+    /// device lacks has Add price source… instead, and a Unit with no source has no source to
+    /// show.
     fn on_device_source(&self, id: UnitId) -> bool {
         let ports = self.ports.borrow();
         ports
             .units()
             .unit(id)
-            .is_some_and(|unit| unit.link.is_manual() || self.pricing.linked(&unit.link).is_some())
+            .and_then(|unit| unit.link)
+            .is_some_and(|link| self.pricing.linked(&link).is_some())
     }
 
     /// Add price source… for Unit `id`, while its link names a source this device lacks.
@@ -950,10 +954,9 @@ impl UnitsPagePresenter {
 
 /// What PRICE HISTORY says of a Unit on `source` that never backfills because its source has no
 /// history request (ADR-0043's amendment "a Custom source's history request"); `None` for the
-/// base Unit, Manual entry, which never fetches, and a source with one.
+/// base Unit and a source with one.
 fn no_history_text(source: &PricingSource, is_base: bool) -> Option<String> {
-    (!source.is_manual() && !is_base && !source.has_history)
-        .then(|| msg::units_history_no_request(&source.name))
+    (!is_base && !source.has_history).then(|| msg::units_history_no_request(&source.name))
 }
 
 /// What PRICE HISTORY says of a Unit's `backfill` at `now`: *Fetching history…* while its history
@@ -979,6 +982,7 @@ mod tests {
 
     use super::super::test_support::{self, clock, sourced};
     use super::*;
+    use crate::PriceLink;
     use crate::fake::{FakeUnitPricing, InMemoryPorts, RecordingRouter, RouterCall};
     use crate::presenter::{PaneButton, PaneGroup, PriceGroup, SourceGroup, Trend};
     use crate::protocols::UnitRepository as _;
@@ -1095,9 +1099,9 @@ mod tests {
         assert_eq!(
             units,
             [
-                ("AUD", "Currency", "Manual entry"),
+                ("AUD", "Currency", "—"),
                 ("BTC", "Crypto", "CoinGecko"),
-                ("VAS", "Equity", "Manual entry"),
+                ("VAS", "Equity", "—"),
             ]
         );
         assert_eq!(view.units[0].base_flag.as_deref(), Some("base"));
@@ -1383,7 +1387,7 @@ mod tests {
     }
 
     #[test]
-    fn a_unit_on_manual_entry_offers_set_price_by_key_menu_and_pane_and_a_fetched_one_does_not() {
+    fn a_unit_with_no_source_offers_set_price_by_key_menu_and_pane_and_a_fetched_one_does_not() {
         let mut page = docked();
         let open = vec![RouterCall::OpenDialog(UnitsDialog::SetPrice(
             UnitId::SEED_VAS,
@@ -1444,7 +1448,7 @@ mod tests {
     }
 
     #[test]
-    fn a_set_price_toasts_its_week_below_x_large_and_shows_in_the_manual_units_pane() {
+    fn a_set_price_toasts_its_week_below_x_large_and_shows_in_the_hand_priced_units_pane() {
         let mut page = Page::new();
         let mut vas = page.ports.borrow().units.units[2].clone();
         vas.record_price(
@@ -1484,7 +1488,7 @@ mod tests {
         assert_eq!(
             facts(&source),
             [
-                ("Source", "Manual entry"),
+                ("Source", "None (priced by hand)"),
                 ("Last price", "101.20 AUD"),
                 ("Last updated", "just now"),
             ]
@@ -1709,7 +1713,7 @@ mod tests {
     }
 
     #[test]
-    fn a_unit_on_manual_entry_shows_its_last_price_and_offers_to_add_a_price_source() {
+    fn a_unit_with_no_source_shows_its_last_price_and_offers_to_add_a_price_source() {
         let page = docked();
         let groups = pane(&page);
 
@@ -1731,7 +1735,7 @@ mod tests {
         assert_eq!(
             facts(&source),
             [
-                ("Source", "Manual entry"),
+                ("Source", "None (priced by hand)"),
                 ("Last price", "—"),
                 ("Last updated", "—"),
             ]
@@ -1954,7 +1958,7 @@ mod tests {
     }
 
     #[test]
-    fn the_plus_button_opens_add_unit_and_the_manual_units_add_price_source_hands_off() {
+    fn the_plus_button_opens_add_unit_and_the_hand_priced_units_add_price_source_hands_off() {
         let mut page = Page::new();
         assert_eq!(
             page.send(UnitsPageEvent::NewUnit),
@@ -2010,7 +2014,10 @@ mod tests {
             .iter_mut()
             .find(|unit| unit.id == UnitId::SEED_BTC)
             .expect("the sample has btc");
-        btc.link.source = source.into();
+        btc.link = Some(PriceLink {
+            source: source.into(),
+            symbol: "bitcoin".into(),
+        });
         for price in &mut btc.prices {
             price.written_at = test_support::now() - Duration::from_hours(24 * 30);
         }
@@ -2048,10 +2055,28 @@ mod tests {
                 .unit(UnitId::SEED_BTC)
                 .unwrap()
                 .link
-                .source,
-            "Broker",
+                .map(|link| link.source)
+                .as_deref(),
+            Some("Broker"),
             "reading it never rewrites the link"
         );
+    }
+
+    #[test]
+    fn a_unit_with_no_source_reads_none_and_is_never_out_of_date_however_old_its_price() {
+        let page = Page::new();
+        btc_on(&page, "coingecko");
+        assert!(
+            btc_line(&page).out_of_date,
+            "the contrast: on its source it is"
+        );
+
+        page.ports.borrow_mut().units.units[1].link = None;
+        let line = btc_line(&page);
+
+        assert_eq!(line.price_source, "—");
+        assert!(!line.out_of_date);
+        assert!(!line.not_on_device);
     }
 
     #[test]
@@ -2109,7 +2134,7 @@ mod tests {
 
     mod fetch_now {
         use super::*;
-        use crate::{LastFetched, Precision, PriceLink, UnitFetch, UnitKind};
+        use crate::{LastFetched, Precision, UnitFetch, UnitKind};
 
         struct Fetching {
             page: Page,
@@ -2125,10 +2150,10 @@ mod tests {
                 UnitKind::Currency,
                 Precision::of_kind(UnitKind::Currency),
                 UnitId::SEED_AUD,
-                PriceLink {
+                Some(PriceLink {
                     source: "frankfurter".into(),
                     symbol: "EUR".into(),
-                },
+                }),
             );
             let eur = unit.id;
             ports.borrow_mut().units.units.push(unit);
@@ -2200,7 +2225,7 @@ mod tests {
         }
 
         #[test]
-        fn t_on_a_unit_off_manual_entry_hands_its_link_to_the_router() {
+        fn t_on_a_unit_with_a_source_hands_its_link_to_the_router() {
             let mut on = fetching();
             on.page.send(UnitsPageEvent::Select(UnitsRow::Unit(on.eur)));
             assert_eq!(
@@ -2210,7 +2235,7 @@ mod tests {
 
             on.page
                 .send(UnitsPageEvent::Select(UnitsRow::Unit(UnitId::SEED_AUD)));
-            assert_eq!(on.page.send(UnitsPageEvent::Test), [], "Manual entry");
+            assert_eq!(on.page.send(UnitsPageEvent::Test), [], "no source");
         }
 
         #[test]
@@ -2234,8 +2259,8 @@ mod tests {
                 .send(UnitsPageEvent::Select(UnitsRow::Unit(UnitId::SEED_VAS)));
             assert_eq!(
                 on.page.send(UnitsPageEvent::OpenSource(None)),
-                [RouterCall::OpenSource(UnitId::SEED_VAS)],
-                "Manual entry's source is the Manual entry row"
+                [],
+                "a Unit with no source has no source to open"
             );
             btc_on(&on.page, "Broker");
             assert_eq!(
@@ -2247,7 +2272,7 @@ mod tests {
         }
 
         #[test]
-        fn f_is_not_offered_and_hands_nothing_on_manual_entry_or_a_deactivated_unit() {
+        fn f_is_not_offered_and_hands_nothing_with_no_source_or_on_a_deactivated_unit() {
             let mut on = fetching();
             on.page
                 .send(UnitsPageEvent::Select(UnitsRow::Unit(UnitId::SEED_VAS)));
@@ -2269,7 +2294,7 @@ mod tests {
         }
 
         #[test]
-        fn fetch_price_now_is_in_a_units_menu_but_not_on_manual_entry_or_a_deactivated_unit() {
+        fn fetch_price_now_is_in_a_units_menu_but_not_with_no_source_or_on_a_deactivated_unit() {
             let mut on = fetching();
             let eur = on.eur;
             let entries = |on: &mut Fetching, row| {
@@ -2323,7 +2348,7 @@ mod tests {
             );
         }
         #[test]
-        fn a_price_past_twice_its_sources_interval_is_out_of_date_but_never_on_manual_entry() {
+        fn a_price_past_twice_its_sources_interval_is_out_of_date_but_never_with_no_source() {
             let on = fetching();
             let age = |page: &Page, id: UnitId| {
                 page.view()
@@ -2344,7 +2369,7 @@ mod tests {
             }
 
             assert!(age(&on.page, UnitId::SEED_BTC));
-            assert!(!age(&on.page, UnitId::SEED_VAS), "Manual entry");
+            assert!(!age(&on.page, UnitId::SEED_VAS), "no source");
             assert!(!age(&on.page, on.eur), "no price yet");
             let mut page = on.page;
             page.send(UnitsPageEvent::Select(UnitsRow::Unit(UnitId::SEED_BTC)));
@@ -2552,7 +2577,10 @@ mod tests {
                 .iter_mut()
                 .find(|unit| unit.id == UnitId::SEED_VAS)
                 .expect("VAS is on the sample");
-            vas.link.source = source.name.clone();
+            vas.link = Some(PriceLink {
+                source: source.name.clone(),
+                symbol: "VAS".into(),
+            });
             source
         };
 
@@ -2588,7 +2616,7 @@ mod tests {
 
         page.send(UnitsPageEvent::Select(UnitsRow::Unit(UnitId::SEED_VAS)));
         let vas = history(&page);
-        assert_eq!(vas.subtitle, "VAS · Manual entry");
+        assert_eq!(vas.subtitle, "VAS", "a Unit with no source names none");
         assert_eq!(
             vas.empty.as_deref(),
             Some("VAS has no prices yet. A fetch or backfill will fill this.")
@@ -2597,7 +2625,7 @@ mod tests {
     }
 
     #[test]
-    fn a_manual_entry_units_history_shows_only_its_priced_weeks_with_no_open_high_or_low() {
+    fn a_hand_priced_units_history_shows_only_its_priced_weeks_with_no_open_high_or_low() {
         let mut page = Page::new();
         let mut vas = page
             .ports

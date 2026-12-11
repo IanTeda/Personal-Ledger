@@ -3,7 +3,7 @@
 //! then Ledger, the Ledger name (prefilled from the file name), Owner and Financial year start
 //! (ADR-0061). The Presenter holds one form and the stage only decides which fields show, so Back
 //! keeps everything typed, both ways. Nothing is written until Create on the Ledger stage, which
-//! runs the Interactor once; a cancel writes nothing. The Price Source is Manual entry, so Add
+//! runs the Interactor once; a cancel writes nothing. The base Unit has no Price Source, so Add
 //! unit's Source, Symbol and Quoted in fields, which only matter to a Unit priced from elsewhere
 //! and quoted in another, are not asked.
 
@@ -15,7 +15,7 @@ use lib_core::{Date, FinancialYearStart, LedgerName, Owner, UnitId};
 use lib_locale::Currency;
 use lib_locale::Label as _;
 use lib_units::interactor::AddUnit;
-use lib_units::{Precision, PrecisionStep, PriceLink, UnitKind};
+use lib_units::{Precision, PrecisionStep, UnitKind};
 use lib_viper::dialog::{DialogInput, DialogRouter};
 use lib_viper::presenter::{DialogPresenter, Presenter};
 use lib_viper::select::{AnySelect, Select, SelectEvent, SelectOutcome};
@@ -422,7 +422,7 @@ impl CreateLedgerPresenter {
                 kind,
                 precision,
                 quote: self.id,
-                link: PriceLink::manual(),
+                link: None,
                 created_on: self.created_on,
             },
             personal: self.personal.clone(),

@@ -695,10 +695,10 @@ mod tests {
             UnitKind::Currency,
             Precision::of_kind(UnitKind::Currency),
             UnitId::SEED_AUD,
-            PriceLink {
+            Some(PriceLink {
                 source: "frankfurter".into(),
                 symbol: "EUR".into(),
-            },
+            }),
         );
         unit.prices = prices
             .iter()

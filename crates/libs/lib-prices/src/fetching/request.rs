@@ -74,12 +74,13 @@ pub(crate) struct Wanted {
 
 impl Wanted {
     /// `unit` as a round wants it, its quote Unit found among `units`: `None` when that Unit is
-    /// gone.
+    /// gone, or when `unit` has no link, which no round fetches.
     pub(crate) fn of(unit: &UnitRow, units: &[UnitRow]) -> Option<Self> {
+        let link = unit.link.clone()?;
         let quote = units.iter().find(|quote| quote.id == unit.quote)?;
         Some(Self {
             unit: unit.id,
-            link: unit.link.clone(),
+            link,
             quote: quote.code.clone(),
         })
     }
@@ -356,10 +357,10 @@ mod tests {
                 UnitKind::Currency,
                 Precision::of_kind(UnitKind::Currency),
                 UnitId::SEED_AUD,
-                PriceLink {
+                Some(PriceLink {
                     source: "frankfurter".into(),
                     symbol: "EUR".into(),
-                },
+                }),
             )
         }
 

@@ -1,4 +1,4 @@
-//! The Set price Dialog: a Manual entry Unit's close for one week, by hand. Week is a date, read
+//! The Set price Dialog: a hand-priced Unit's close for one week, by hand. Week is a date, read
 //! as the Locale's short form or ISO and snapped to its ISO week's Monday, which the Dialog shows
 //! under it; it starts on today, so the current week is the default. Close is in the quote Unit and
 //! is padded to its Precision when set. Focus starts on Close, since Week is already filled.
@@ -76,14 +76,14 @@ pub struct SetPricePresenter {
 }
 
 impl SetPricePresenter {
-    /// The Dialog for Unit `id`, or `None` when it is gone or not on Manual entry, which takes no
+    /// The Dialog for Unit `id`, or `None` when it is gone or has a Price Source, which takes no
     /// price by hand.
     /// `keys` are the Dialog keymap's chords, which its hints show.
     pub fn new(ports: SharedPorts, clock: Clock, id: UnitId, keys: DialogKeys) -> Option<Self> {
         let (code, quote) = {
             let ports = ports.borrow();
             let unit = ports.units().unit(id)?;
-            if !unit.link.is_manual() {
+            if unit.link.is_some() {
                 return None;
             }
             let quote = ports
@@ -300,6 +300,7 @@ mod tests {
 
     use super::super::test_support::{clock, hints, now, pairs, sample};
     use super::*;
+    use crate::PriceLink;
     use crate::fake::{RecordingRouter, RouterCall};
     use crate::protocols::UnitRepository as _;
 
@@ -322,7 +323,7 @@ mod tests {
 
     fn vas(shared: SharedPorts) -> SetPricePresenter {
         SetPricePresenter::new(shared, clock(), UnitId::SEED_VAS, DialogKeys::default())
-            .expect("VAS is on Manual entry")
+            .expect("VAS is priced by hand")
     }
 
     #[test]
@@ -369,7 +370,7 @@ mod tests {
         let clock = Clock::east_of_utc(move || late, 10);
 
         let view = SetPricePresenter::new(shared, clock, UnitId::SEED_VAS, DialogKeys::default())
-            .expect("VAS is on Manual entry")
+            .expect("VAS is priced by hand")
             .view_model();
 
         assert_eq!(late.date_utc(), Date::ymd(2026, 10, 21));
@@ -515,7 +516,10 @@ mod tests {
     fn a_unit_moved_to_a_fetching_source_under_the_dialog_is_refused_as_text() {
         let (ports, shared) = sample();
         let mut dialog = vas(shared);
-        ports.borrow_mut().units.units[2].link.source = "yahoo-finance".into();
+        ports.borrow_mut().units.units[2].link = Some(PriceLink {
+            source: "yahoo-finance".into(),
+            symbol: "VAS.AX".into(),
+        });
 
         send(
             &mut dialog,

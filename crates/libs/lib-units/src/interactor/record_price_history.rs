@@ -22,7 +22,7 @@ impl RecordPriceHistory {
     pub fn run(self, units: &mut dyn UnitRepository) -> usize {
         let unit_id = self.unit;
         let mut unit = match units.unit(unit_id) {
-            Some(unit) if unit.is_active && unit.link == self.link => unit,
+            Some(unit) if unit.is_active && unit.link.as_ref() == Some(&self.link) => unit,
             _ => {
                 tracing::info!(
                     %unit_id,
@@ -85,11 +85,16 @@ mod tests {
             UnitKind::Currency,
             Precision::of_kind(UnitKind::Currency),
             UnitId::SEED_AUD,
-            PriceLink {
+            Some(PriceLink {
                 source: "frankfurter".into(),
                 symbol: "EUR".into(),
-            },
+            }),
         )
+    }
+
+    /// The link `unit` is on, which every Unit these tests write has.
+    fn link(unit: &UnitRow) -> PriceLink {
+        unit.link.clone().expect("the unit has a link")
     }
 
     #[test]
@@ -102,7 +107,7 @@ mod tests {
 
         let written = RecordPriceHistory {
             unit: unit.id,
-            link: unit.link.clone(),
+            link: link(&unit),
             weeks: vec![week(day(12), "1.61"), week(day(5), "1.60")],
         }
         .run(&mut units);
@@ -118,8 +123,10 @@ mod tests {
     #[test]
     fn a_unit_deactivated_or_relinked_since_is_skipped() {
         let mut unit = eur();
-        let asked = unit.link.clone();
-        unit.link.symbol = "EURO".into();
+        let asked = link(&unit);
+        if let Some(link) = &mut unit.link {
+            link.symbol = "EURO".into();
+        }
         let mut units = InMemoryUnits {
             units: vec![unit.clone()],
         };
@@ -134,8 +141,8 @@ mod tests {
 
         assert_eq!(record(&mut units, asked), 0, "relinked");
         units.units[0].is_active = false;
-        assert_eq!(record(&mut units, unit.link.clone()), 0, "deactivated");
+        assert_eq!(record(&mut units, link(&unit)), 0, "deactivated");
         units.units.clear();
-        assert_eq!(record(&mut units, unit.link.clone()), 0, "deleted");
+        assert_eq!(record(&mut units, link(&unit)), 0, "deleted");
     }
 }

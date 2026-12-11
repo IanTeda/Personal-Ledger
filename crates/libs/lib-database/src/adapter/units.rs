@@ -235,6 +235,11 @@ async fn save(conn: &mut SqliteConnection, change: &UnitsChange) -> Result<()> {
 /// changes after.
 async fn upsert_unit(conn: &mut SqliteConnection, unit: &UnitRow) -> Result<()> {
     let precision = unit.precision.get();
+    let (source, symbol) = unit
+        .link
+        .as_ref()
+        .map(|link| (link.source.as_str(), link.symbol.as_str()))
+        .unzip();
     let created_on = unit
         .created_on
         .map(|day| Timestamp::at(day, TimeOfDay::MIDNIGHT));
@@ -257,8 +262,8 @@ async fn upsert_unit(conn: &mut SqliteConnection, unit: &UnitRow) -> Result<()> 
         unit.name,
         unit.kind,
         precision,
-        unit.link.source,
-        unit.link.symbol,
+        source,
+        symbol,
         unit.quote,
         unit.is_active,
         created_on,
@@ -348,10 +353,11 @@ pub(crate) async fn read(conn: &mut SqliteConnection) -> Result<Rows> {
             kind: row.unit_kind,
             precision,
             quote: row.quote_unit_id,
-            link: PriceLink {
-                source: row.price_source,
-                symbol: row.price_symbol,
-            },
+            // The table's CHECK sets both or neither: none is a Unit priced by hand.
+            link: row
+                .price_source
+                .zip(row.price_symbol)
+                .map(|(source, symbol)| PriceLink { source, symbol }),
             prices: prices.remove(&row.id).unwrap_or_default(),
             is_active: row.is_active,
             created_on: Some(row.created_on.date_utc()),
@@ -433,7 +439,7 @@ mod tests {
     }
 
     /// `lib-transactions`' read check: each Unit is stored like the sample's first, with no price
-    /// history and priced by Manual entry, and the first is the base Unit, which each is quoted in.
+    /// history and priced by hand, and the first is the base Unit, which each is quoted in.
     #[sqlx::test(migrations = "migrations/client")]
     async fn transactions_read_the_units_rows(_: SqlitePoolOptions, options: SqliteConnectOptions) {
         fn store(writer: &Writer, rows: Vec<UnitRef>) {
@@ -453,7 +459,7 @@ mod tests {
                     is_active: row.is_active,
                     precision: Precision::new(row.precision).expect("the contract's places fit"),
                     quote: base,
-                    link: PriceLink::manual(),
+                    link: None,
                     prices: Vec::new(),
                     ..template.clone()
                 })
@@ -560,6 +566,51 @@ mod tests {
         ));
     }
 
+    /// A Unit with no Price Source, priced by hand, stores both link columns null and reloads with
+    /// no link, keeping its Weekly Prices.
+    #[sqlx::test(migrations = "migrations/client")]
+    async fn a_unit_with_no_link_reloads_with_none(
+        _: SqlitePoolOptions,
+        options: SqliteConnectOptions,
+    ) {
+        let mut factory = AdapterFactory::new(options);
+        let mut adapter = factory.create(InMemoryPorts::sample(fixed_now()));
+        let mut btc = adapter
+            .units()
+            .unit(UnitId::SEED_BTC)
+            .expect("the sample has btc");
+        assert!(btc.link.is_some() && !btc.prices.is_empty());
+        btc.link = None;
+        let usage = lib_units::fake::InMemoryUnitUsage::default();
+        adapter.split_mut(&usage).units.upsert_unit(btc.clone());
+
+        let adapter = factory.reload(adapter);
+
+        assert_eq!(adapter.units().unit(UnitId::SEED_BTC), Some(btc));
+    }
+
+    /// The link columns are both null or both set: a source with no symbol is refused.
+    #[sqlx::test(migrations = "migrations/client")]
+    async fn a_source_with_no_symbol_is_refused_by_the_check(pool: SqlitePool) {
+        let id = UnitId::new();
+        let insert = |source: Option<&'static str>, symbol: Option<&'static str>| {
+            sqlx::query(
+                "INSERT INTO units (id, code, name, unit_kind, price_source, price_symbol,
+                                    quote_unit_id)
+                 VALUES (?, 'XAU', 'Gold', 'commodity', ?, ?, ?)",
+            )
+            .bind(id)
+            .bind(source)
+            .bind(symbol)
+            .bind(id)
+            .execute(&pool)
+        };
+
+        assert!(insert(Some("yahoo-finance"), None).await.is_err());
+        assert!(insert(None, Some("GC=F")).await.is_err());
+        assert!(insert(None, None).await.is_ok(), "no link at all is stored");
+    }
+
     #[sqlx::test(migrations = "migrations/client")]
     async fn weekly_prices_reload_and_a_quote_change_clears_them(
         _: SqlitePoolOptions,
@@ -664,11 +715,11 @@ mod tests {
                 kind: UnitKind::Currency,
                 precision: Precision::of_kind(UnitKind::Currency),
                 quote: UnitId::SEED_AUD,
-                link: PriceLink::manual(),
+                link: None,
                 created_on: lib_core::Date::ymd(2026, 9, 19),
             }
             .run(ports.units, &lib_units::fake::FakeUnitPricing::default())
-            .expect("Manual entry exists");
+            .expect("a Unit with no source is added");
             pending.commit();
         };
 

@@ -338,10 +338,10 @@ fn clicking_a_source_whose_round_failed_shows_its_reason_and_last_fetch(app: &mu
             lib_core::UnitKind::Currency,
             lib_units::Precision::of_kind(lib_core::UnitKind::Currency),
             lib_core::UnitId::SEED_AUD,
-            lib_units::PriceLink {
+            Some(lib_units::PriceLink {
                 source: "frankfurter".into(),
                 symbol: "EUR".into(),
-            },
+            }),
         ));
     });
     ui.resize_to(WindowSize::XLarge);

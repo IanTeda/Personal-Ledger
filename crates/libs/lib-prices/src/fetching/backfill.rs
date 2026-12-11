@@ -200,7 +200,7 @@ impl Backfill {
     pub(super) fn empty_weeks(&self, unit: &UnitRow) -> HashSet<Date> {
         self.empty_weeks
             .get(&unit.id)
-            .filter(|(link, _)| *link == unit.link)
+            .filter(|(link, _)| unit.link.as_ref() == Some(link))
             .map(|(_, weeks)| weeks.clone())
             .unwrap_or_default()
     }
@@ -228,8 +228,10 @@ impl Backfill {
     ) -> Option<(FetchFailure, Timestamp)> {
         let failure = self.history_failures.get(&unit.id)?;
         (unit.is_active
-            && source.is_named_by(&unit.link.source)
-            && failure.link == unit.link
+            && unit
+                .link
+                .as_ref()
+                .is_some_and(|link| source.is_named_by(&link.source) && failure.link == *link)
             && failure.settings.matches(source))
         .then_some((failure.reason, failure.retry_at))
     }

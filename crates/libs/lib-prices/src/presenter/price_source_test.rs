@@ -225,14 +225,14 @@ impl PriceSourceTest {
         unit: &UnitRow,
     ) -> Option<Notice> {
         let catalogue = fetching.borrow().catalogue();
-        let source = catalogue.linked(&unit.link)?;
+        let source = catalogue.linked(unit.link.as_ref()?)?;
         let quote = ports.units().unit(unit.quote)?;
         Self::symbol_in_background(
             fetching,
             clock,
             &catalogue,
             &source,
-            &unit.link.symbol,
+            crate::entity::link_symbol(unit),
             (Some(quote.id), &quote.code),
         )
     }
@@ -746,10 +746,10 @@ mod tests {
                 UnitKind::Currency,
                 Precision::of_kind(UnitKind::Currency),
                 UnitId::SEED_AUD,
-                PriceLink {
+                Some(PriceLink {
                     source: "frankfurter".into(),
                     symbol: "EUR".into(),
-                },
+                }),
             );
             on.ports().borrow_mut().units.units.push(unit.clone());
             (on, unit)
@@ -848,7 +848,7 @@ mod tests {
                 },
                 updates: Updates::Hourly,
             }));
-            unit.link.source = "Rates".into();
+            unit.link.as_mut().expect("the unit has a link").source = "Rates".into();
 
             assert_eq!(
                 t(&on, &unit),

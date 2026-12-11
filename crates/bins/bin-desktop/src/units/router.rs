@@ -49,7 +49,7 @@ impl UnitsRouter for PageRouter<'_, '_, UnitsPagePresenter> {
 
     /// Steps Settings to Price Sources with the Unit's source selected, as a Settings page step:
     /// `Root` shows the page and its Presenter selects the source ([`Reveal::PriceSource`]), so
-    /// Back returns to Units with its row as left. Manual entry's is its own row.
+    /// Back returns to Units with its row as left. A Unit with no source has none to show.
     fn open_source(&mut self, unit: UnitId) {
         let Some(link) = self
             .setup
@@ -57,11 +57,10 @@ impl UnitsRouter for PageRouter<'_, '_, UnitsPagePresenter> {
             .borrow()
             .units()
             .unit(unit)
-            .map(|unit| unit.link)
+            .and_then(|unit| unit.link)
         else {
             return;
         };
-        // Manual entry is in the catalogue under its fixed key, so `linked` finds it too.
         let source = self
             .setup
             .sources

@@ -10,8 +10,8 @@ use std::time::Duration;
 use lib_core::{Date, Money, TimeOfDay, Timestamp, UnitId, UnitKind};
 pub use precision::{Precision, PrecisionStep};
 pub use pricing::{
-    BUILT_IN_KEYS, FinePrice, FineState, Grain, LastFetched, MANUAL_ENTRY, MANUAL_ENTRY_KEY,
-    PricingSource, UnitBackfill, UnitFetch, Updates, is_fixed_key, same_name, window,
+    BUILT_IN_KEYS, FinePrice, FineState, Grain, LastFetched, PricingSource, UnitBackfill,
+    UnitFetch, Updates, is_fixed_key, same_name, window,
 };
 
 /// One Unit. Owned `String` fields, since the Add unit dialog stores what a person typed. `kind` is
@@ -32,8 +32,9 @@ pub struct UnitRow {
     /// person picks another. On the Unit rather than its link, since a Unit with no Price Source
     /// keeps one (ADR-0078).
     pub quote: UnitId,
-    /// Where its price comes from.
-    pub link: PriceLink,
+    /// Where its price comes from; `None` when it has no Price Source and is priced by hand
+    /// (`GLOSSARY.md`), never fetched, backfilled or Out of date (ADR-0078).
+    pub link: Option<PriceLink>,
     /// Its price history, oldest week first, at most one per week and kept forever (ADR-0052).
     /// On the row rather than a store of its own, since the Units page reads every Unit's last
     /// price and the Unit prices view one Unit's history, both from the Units it already holds.
@@ -85,7 +86,7 @@ impl UnitRow {
         kind: UnitKind,
         precision: Precision,
         quote: UnitId,
-        link: PriceLink,
+        link: Option<PriceLink>,
     ) -> Self {
         Self {
             id: UnitId::new(),
@@ -103,7 +104,8 @@ impl UnitRow {
 
     /// Rewrites the Unit from the Edit unit dialog, keeping its id and whether it is active. The
     /// Weekly Prices are kept unless the quote Unit changes, since a price in the old quote would
-    /// read as one in the new. A Precision change keeps them: it only reformats.
+    /// read as one in the new. A Precision change keeps them: it only reformats, and so does a
+    /// change of source, to or from none.
     pub fn edit(
         &mut self,
         code: String,
@@ -111,7 +113,7 @@ impl UnitRow {
         kind: UnitKind,
         precision: Precision,
         quote: UnitId,
-        link: PriceLink,
+        link: Option<PriceLink>,
     ) {
         if self.quote != quote {
             self.prices.clear();
@@ -131,7 +133,7 @@ impl UnitRow {
 
     /// Whether this Unit's last price, on a source updating every `updates`, is Out of date at
     /// `now` (`GLOSSARY.md`): written more than twice the interval ago. Never for Manual only, a
-    /// Unit with no price or (with no `updates`) one on Manual entry. Worked out from the Ledger,
+    /// Unit with no price or (with no `updates`) one priced by hand. Worked out from the Ledger,
     /// so every Client agrees.
     pub fn is_out_of_date(&self, updates: Option<Updates>, now: Timestamp) -> bool {
         let Some(interval) = updates.and_then(Updates::interval) else {
@@ -189,7 +191,7 @@ impl UnitRow {
 /// (ADR-0078).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PriceLink {
-    /// The source it names: Manual entry's or a built-in's fixed key, or a Custom source's name.
+    /// The source it names: a built-in's fixed key or a Custom source's name.
     /// Never rewritten because this device lacks that source, which the Unit then reads as Not on
     /// this device (ADR-0043's amendment "a Custom source is named, and a Unit keeps a link to a
     /// source this device lacks").
@@ -199,25 +201,12 @@ pub struct PriceLink {
 }
 
 impl PriceLink {
-    /// A link to Manual entry.
-    pub fn manual() -> Self {
-        Self {
-            source: MANUAL_ENTRY_KEY.to_string(),
-            symbol: String::new(),
-        }
-    }
-
     /// A link to `source`, as the Source select names it.
     pub fn to(source: &PricingSource, symbol: String) -> Self {
         Self {
             source: source.link_key.clone(),
             symbol,
         }
-    }
-
-    /// Whether it names Manual entry.
-    pub fn is_manual(&self) -> bool {
-        self.source == MANUAL_ENTRY_KEY
     }
 
     /// Whether it names `source`.
@@ -227,8 +216,8 @@ impl PriceLink {
 }
 
 /// A Unit's price for one ISO week, in its quote Unit (`GLOSSARY.md`'s Weekly Price). A
-/// week with all four prices draws as a candle, any other as a close only, which is what Manual
-/// entry usually gives.
+/// week with all four prices draws as a candle, any other as a close only, which is what a price
+/// set by hand usually gives.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WeeklyPrice {
     /// The Monday of its ISO week, Monday to Sunday in every Locale, so one Ledger buckets the same
@@ -314,7 +303,7 @@ pub fn seed_weekly_prices(close_cents: i64, written_at: Timestamp, salt: u32) ->
         .collect()
 }
 
-/// The sample seed's three Units: aud and vas on Manual entry, btc on CoinGecko with a year of
+/// The sample seed's three Units: aud and vas priced by hand, btc on CoinGecko with a year of
 /// Weekly Prices, the newest written five minutes before `now`.
 pub fn sample_units(now: Timestamp) -> Vec<UnitRow> {
     vec![
@@ -325,7 +314,7 @@ pub fn sample_units(now: Timestamp) -> Vec<UnitRow> {
             kind: UnitKind::Currency,
             precision: Precision::of_kind(UnitKind::Currency),
             quote: UnitId::SEED_AUD,
-            link: PriceLink::manual(),
+            link: None,
             prices: Vec::new(),
             is_active: true,
             created_on: None,
@@ -337,10 +326,10 @@ pub fn sample_units(now: Timestamp) -> Vec<UnitRow> {
             kind: UnitKind::Crypto,
             precision: Precision::of_kind(UnitKind::Crypto),
             quote: UnitId::SEED_AUD,
-            link: PriceLink {
+            link: Some(PriceLink {
                 source: "coingecko".into(),
                 symbol: "bitcoin".to_string(),
-            },
+            }),
             prices: seed_weekly_prices(14_821_240, seed_written_at(now, Duration::from_mins(5)), 2),
             is_active: true,
             created_on: None,
@@ -352,7 +341,7 @@ pub fn sample_units(now: Timestamp) -> Vec<UnitRow> {
             kind: UnitKind::Equity,
             precision: Precision::of_kind(UnitKind::Equity),
             quote: UnitId::SEED_AUD,
-            link: PriceLink::manual(),
+            link: None,
             prices: Vec::new(),
             is_active: true,
             created_on: None,
@@ -375,7 +364,7 @@ pub fn add_unit(
     kind: UnitKind,
     precision: Precision,
     quote: UnitId,
-    link: PriceLink,
+    link: Option<PriceLink>,
 ) -> UnitRow {
     let row = UnitRow::new(code, name, kind, precision, quote, link);
     units.push(row.clone());
@@ -396,7 +385,7 @@ pub fn edit_unit(
     kind: UnitKind,
     precision: Precision,
     quote: UnitId,
-    link: PriceLink,
+    link: Option<PriceLink>,
 ) -> Option<&UnitRow> {
     let existing = units.iter_mut().find(|row| row.id == id)?;
     existing.edit(code, name, kind, precision, quote, link);
@@ -434,10 +423,10 @@ mod tests {
                 UnitKind::Currency,
                 Precision::of_kind(UnitKind::Currency),
                 UnitId::SEED_AUD,
-                PriceLink {
+                Some(PriceLink {
                     source: "frankfurter".into(),
                     symbol: "EUR".into(),
-                },
+                }),
             );
             unit.record_price("1.65".parse().expect("a decimal"), at.date_utc(), at);
             unit
@@ -458,7 +447,7 @@ mod tests {
         }
 
         #[test]
-        fn manual_only_manual_entry_and_an_unpriced_unit_are_never_out_of_date() {
+        fn manual_only_no_source_and_an_unpriced_unit_are_never_out_of_date() {
             let ancient = written(now() - Duration::from_hours(10 * 7 * 24));
             assert!(!ancient.is_out_of_date(Some(Updates::ManualOnly), now()));
             assert!(!ancient.is_out_of_date(None, now()));
@@ -488,7 +477,7 @@ mod tests {
             UnitKind::Crypto,
             Precision::of_kind(UnitKind::Crypto),
             UnitId::SEED_AUD,
-            PriceLink::manual(),
+            None,
         );
 
         // Thursday 29 October 2026 is in the ISO week starting Monday 26 October.
@@ -515,7 +504,7 @@ mod tests {
             UnitKind::Crypto,
             Precision::of_kind(UnitKind::Crypto),
             UnitId::SEED_AUD,
-            PriceLink::manual(),
+            None,
         );
         let last_week = WeeklyPrice {
             week: Date::ymd(2026, 10, 19),
@@ -558,7 +547,7 @@ mod tests {
             UnitKind::Crypto,
             Precision::of_kind(UnitKind::Crypto),
             UnitId::SEED_AUD,
-            PriceLink::manual(),
+            None,
         );
         assert_eq!(unit.last_price(), None);
         unit.record_price(money("3900.00"), Date::ymd(2026, 10, 20), at(2026, 10, 20));
@@ -657,7 +646,7 @@ mod tests {
     }
 
     #[test]
-    fn the_seed_links_btc_to_coingecko_in_aud_and_the_rest_to_manual_entry() {
+    fn the_seed_links_btc_to_coingecko_in_aud_and_prices_the_rest_by_hand_in_aud() {
         let now = at(2026, 10, 21);
         let units = sample_units(now);
         let btc = &units[1];
@@ -665,10 +654,10 @@ mod tests {
             (btc.quote, &btc.link),
             (
                 UnitId::SEED_AUD,
-                &PriceLink {
+                &Some(PriceLink {
                     source: "coingecko".into(),
                     symbol: "bitcoin".into(),
-                }
+                })
             )
         );
         let last = btc.last_price().expect("BTC is seeded with prices");
@@ -679,7 +668,7 @@ mod tests {
         for unit in [&units[0], &units[2]] {
             assert_eq!(
                 (unit.quote, &unit.link),
-                (UnitId::SEED_AUD, &PriceLink::manual()),
+                (UnitId::SEED_AUD, &None),
                 "{}",
                 unit.code
             );
@@ -710,7 +699,7 @@ mod tests {
             UnitKind::Crypto,
             Precision::of_kind(UnitKind::Crypto),
             UnitId::SEED_AUD,
-            PriceLink::manual(),
+            None,
         );
         add_unit(
             &mut units,
@@ -719,7 +708,7 @@ mod tests {
             UnitKind::Crypto,
             Precision::of_kind(UnitKind::Crypto),
             UnitId::SEED_AUD,
-            PriceLink::manual(),
+            None,
         );
         let codes: Vec<_> = units_by_code(&units)
             .into_iter()
@@ -731,10 +720,10 @@ mod tests {
     #[test]
     fn a_dialog_added_unit_has_its_link_and_no_price() {
         let mut units = seed();
-        let link = PriceLink {
+        let link = Some(PriceLink {
             source: "coingecko".into(),
             symbol: "ethereum".into(),
-        };
+        });
         let added = add_unit(
             &mut units,
             "ETH".into(),
@@ -754,10 +743,7 @@ mod tests {
     fn editing_writes_the_link_and_keeps_the_weekly_prices_in_the_same_quote() {
         let mut units = seed();
         let prices = units[1].prices.clone();
-        let link = PriceLink {
-            source: "manual".into(),
-            symbol: String::new(),
-        };
+        let link = None;
         let edited = edit_unit(
             &mut units,
             UnitId::SEED_BTC,
@@ -826,7 +812,7 @@ mod tests {
                 UnitKind::Currency,
                 Precision::of_kind(UnitKind::Currency),
                 UnitId::SEED_AUD,
-                PriceLink::manual(),
+                None,
             )
             .is_none()
         );
@@ -872,7 +858,7 @@ mod tests {
             UnitKind::Crypto,
             Precision::of_kind(UnitKind::Crypto),
             UnitId::SEED_AUD,
-            PriceLink::manual(),
+            None,
         );
         assert!(added.is_active);
 

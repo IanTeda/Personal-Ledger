@@ -12,11 +12,17 @@ use lib_units::{
 use super::fetch_text::{Asked, failure_detail, failure_name, last_fetched};
 use crate::fetching::{self, SharedFetching};
 use crate::protocols::{SharedPriceSources, SourceCatalogue};
-use crate::{PriceSource, pricing_source};
+use crate::{MANUAL_ENTRY, PriceSource, pricing_source};
 
-/// Every source in `catalogue`, as the Units Presenters read them.
+/// Every source in `catalogue`, as the Units Presenters read them: never Manual entry, which no
+/// Unit links to, as a Unit priced by hand has no link (ADR-0078).
 fn pricing_sources(catalogue: &SourceCatalogue) -> Vec<PricingSource> {
-    catalogue.sources().iter().map(pricing_source).collect()
+    catalogue
+        .sources()
+        .iter()
+        .filter(|source| source.id != MANUAL_ENTRY)
+        .map(pricing_source)
+        .collect()
 }
 
 /// The source `link` names in `catalogue`, built alone rather than with every other source.
@@ -60,7 +66,7 @@ impl LedgerPricing {
         f: impl FnOnce(&PriceSource<'_>) -> Option<T>,
     ) -> Option<T> {
         let catalogue = self.fetching.borrow().catalogue();
-        let source = catalogue.linked(&unit.link)?;
+        let source = catalogue.linked(unit.link.as_ref()?)?;
         f(&source)
     }
 }
@@ -85,7 +91,7 @@ impl UnitPricing for LedgerPricing {
                     last,
                     source.name,
                     Some(Asked {
-                        symbol: &unit.link.symbol,
+                        symbol: crate::entity::link_symbol(unit),
                         quote: &quote,
                     }),
                 ))
@@ -120,7 +126,7 @@ impl UnitPricing for LedgerPricing {
                         reason,
                         &name,
                         Some(Asked {
-                            symbol: &unit.link.symbol,
+                            symbol: crate::entity::link_symbol(unit),
                             quote: &quote,
                         }),
                     ),
@@ -333,10 +339,10 @@ mod finer {
             UnitKind::Currency,
             Precision::of_kind(UnitKind::Currency),
             UnitId::SEED_AUD,
-            PriceLink {
+            Some(PriceLink {
                 source: crate::entity::LinkKeyOf::link_key(source),
                 symbol: code.into(),
-            },
+            }),
         );
         let id = unit.id;
         ports.units.units.push(unit);
@@ -803,7 +809,7 @@ mod finer {
             .units
             .unit(UnitId::SEED_BTC)
             .expect("btc");
-        unit.link.symbol = "wrapped-bitcoin".into();
+        unit.link.as_mut().expect("the unit has a link").symbol = "wrapped-bitcoin".into();
         btc.prices.ports().borrow_mut().units.upsert_unit(unit);
         assert!(
             btc.view().rows.is_empty(),

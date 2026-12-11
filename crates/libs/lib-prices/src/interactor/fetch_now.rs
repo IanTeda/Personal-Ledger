@@ -47,14 +47,16 @@ impl FetchNow {
             return Err(Error::NotFetched);
         }
         let catalogue = fetching.catalogue();
-        let source = catalogue.linked(&unit.link).ok_or(Error::PriceSourceGone)?;
+        // A Unit with no link is priced by hand, which nothing fetches.
+        let link = unit.link.ok_or(Error::NotFetched)?;
+        let source = catalogue.linked(&link).ok_or(Error::PriceSourceGone)?;
         if source.endpoint().is_none() {
             return Err(Error::NotFetched);
         }
         let quote = ports.units().unit(unit.quote).ok_or(Error::QuoteGone)?;
         let wanted = [Wanted {
             unit: unit.id,
-            link: unit.link,
+            link,
             quote: quote.code,
         }];
         // A round of one, asked for, so its outcome is told; a source with a batch request asks
@@ -84,10 +86,10 @@ mod tests {
             UnitKind::Currency,
             Precision::of_kind(UnitKind::Currency),
             UnitId::SEED_AUD,
-            PriceLink {
+            Some(PriceLink {
                 source: "frankfurter".into(),
                 symbol: "EUR".into(),
-            },
+            }),
         );
         let id = unit.id;
         ports.units.units.push(unit);

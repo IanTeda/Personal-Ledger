@@ -42,7 +42,7 @@ use lib_core::{
 use lib_ledger_creation::NewLedger;
 use lib_transactions::{Split, Transaction};
 use lib_units::fake::InMemoryPorts;
-use lib_units::{Precision, PriceLink, UnitRow, seed_weekly_prices};
+use lib_units::{Precision, UnitRow, seed_weekly_prices};
 
 use crate::Result;
 use crate::adapter::accounts::AccountsAdapter;
@@ -582,7 +582,7 @@ pub fn fake_units(count: u32, now: Timestamp) -> Vec<UnitRow> {
                 kind,
                 precision: Precision::of_kind(kind),
                 quote: UnitId::SEED_AUD,
-                link: PriceLink::manual(),
+                link: None,
                 prices: last_price.map_or_else(Vec::new, |(cents, written_at)| {
                     seed_weekly_prices(cents, written_at, number)
                 }),

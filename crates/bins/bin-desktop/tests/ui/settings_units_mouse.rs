@@ -223,20 +223,21 @@ fn the_add_unit_controls_and_confirm_button_add_the_unit(app: &mut TestAppContex
 }
 
 #[gpui::test]
-fn choosing_a_source_by_click_shows_the_symbol_and_quote_fields(app: &mut TestAppContext) {
+fn choosing_a_source_by_click_shows_the_symbol_field(app: &mut TestAppContext) {
     let mut ui = on_units(app);
     ui.click("settings-add-unit");
     assert!(!ui.is_drawn("add-unit-symbol"));
     assert_eq!(
         ui.dialog_value("visible").as_deref(),
-        Some("Code|Type|Name|Precision|Source")
+        Some("Code|Type|Name|Precision|Source|Quote")
     );
 
     ui.click("add-unit-source");
     let sources = ui.dialog_value("sources").unwrap_or_default();
+    assert_eq!(sources.split('|').next(), Some("None (priced by hand)"));
     let custom_or_built_in = sources
         .split('|')
-        .position(|source| source != "Manual entry")
+        .position(|source| source != "None (priced by hand)")
         .expect("a fetching source on offer");
     ui.click(&format!("add-unit-source-option-{custom_or_built_in}"));
     assert_eq!(
@@ -641,7 +642,9 @@ fn btc_on_a_broker_this_device_lacks(fakes: &mut FakeStores) {
         .iter_mut()
         .find(|unit| unit.id == UnitId::SEED_BTC)
         .expect("btc is seeded");
-    btc.link.source = "Broker".into();
+    if let Some(link) = &mut btc.link {
+        link.source = "Broker".into();
+    }
 }
 
 fn btc_line(ui: &mut Harness<'_>) -> lib_units::presenter::UnitLine {
@@ -747,11 +750,30 @@ fn the_panes_open_source_button_steps_settings_to_price_sources_and_back_returns
 }
 
 #[gpui::test]
-fn at_x_large_add_price_source_on_a_manual_entry_unit_saves_with_a_toast_on_units(
+fn a_unit_with_no_sources_pane_offers_add_price_source_and_its_click_opens_the_dialog(
     app: &mut TestAppContext,
 ) {
     let mut ui = on_units_at(app, WindowSize::XLarge);
-    assert_eq!(selected(&mut ui), "AUD", "AUD is on Manual entry");
+    ui.click("unit-row-2");
+    assert_eq!(selected(&mut ui), "VAS", "VAS is priced by hand");
+    assert!(ui.is_drawn("units-pane-add-source"));
+    assert!(
+        !ui.is_drawn("units-pane-open-source"),
+        "it has no source to open"
+    );
+    assert!(!ui.is_drawn("units-pane-add-linked-source"));
+
+    ui.click("units-pane-add-source");
+
+    assert_eq!(ui.dialog(), Some("AddPriceSource"));
+}
+
+#[gpui::test]
+fn at_x_large_add_price_source_on_a_hand_priced_unit_saves_with_a_toast_on_units(
+    app: &mut TestAppContext,
+) {
+    let mut ui = on_units_at(app, WindowSize::XLarge);
+    assert_eq!(selected(&mut ui), "AUD", "AUD has no source");
 
     ui.click("units-pane-add-source");
     assert_eq!(ui.dialog(), Some("AddPriceSource"));
