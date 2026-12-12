@@ -1469,7 +1469,7 @@ back = \"esc\"
                 headers,
                 [
                     "[Price-Source-frankfurter-2]",
-                    "[Price-Source-manual-2]",
+                    "[Price-Source-manual]",
                     "[Price-Source-my-feed]",
                     "[Price-Source-my-feed-2]"
                 ]

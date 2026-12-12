@@ -24,9 +24,6 @@ unit-kind-fixed-income = Fixed income
 unit-kind-commodity = Commodity
 unit-kind-custom = Custom
 
-## The Price Source every Unit can fall back to: it never fetches, so its price is typed in.
-
-
 budget-period-weekly = Weekly
 budget-period-monthly = Monthly
 budget-period-quarterly = Quarterly

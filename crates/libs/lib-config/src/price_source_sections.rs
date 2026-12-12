@@ -37,10 +37,10 @@
 //! `frankfurter`); a Custom source's is its `name`, trimmed and
 //! case-folded. A built-in's section holds `name`, `updates` and an optional `api_key`; a Custom
 //! source's adds an optional `note` and its optional request: none of the request's keys, for a
-//! source priced by hand, or `address`, `request` and `price_path` with any of the rest. The keys and their pairings are read here as refusals. A section is
-//! read strictly, as an Assistant's is: a key it doesn't know,
-//! a key given twice, a stray line or a missing key refuses the file's Price Sources, naming the
-//! line. `headers` is one value, its headers (`Name: value`) separated by a literal `\n`.
+//! source priced by hand, or `address`, `request` and `price_path` with any of the rest. The keys
+//! and their pairings are read here as refusals. A section is read strictly, as an Assistant's is:
+//! a key it doesn't know, a key given twice, a stray line or a missing key refuses the file's
+//! Price Sources, naming the line. `headers` is one value, its headers (`Name: value`) separated by a literal `\n`.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -396,7 +396,7 @@ impl Entry {
             }
             ConfSourceKind::BuiltIn(built_in)
         } else {
-            if self.slug.is_empty() || self.slug == "manual" {
+            if self.slug.is_empty() {
                 return Err(garbled(self.opened));
             }
             let note = self.text("note").map(str::to_owned);
@@ -718,7 +718,7 @@ pub(crate) fn header_for(text: &str, source: &ConfPriceSource, slug: &str) -> St
     numbered_header(text, HEADER_PREFIX, slug, |normal| {
         normal
             .strip_prefix(SECTION_PREFIX)
-            .is_none_or(|rest| ConfBuiltIn::from_slug(rest).is_none() && rest != "manual")
+            .is_none_or(|rest| ConfBuiltIn::from_slug(rest).is_none())
     })
 }
 
@@ -813,10 +813,6 @@ mod tests {
             (format!("{BUILT_IN}headers = x\n"), 4),
             (format!("{BUILT_IN}key_name = x\n"), 4),
             (format!("{BUILT_IN}note = x\n"), 4),
-            (
-                "[Price-Source-manual]\nname = M\nupdates = daily\n".into(),
-                1,
-            ),
             ("[Price-Source-]\nname = M\nupdates = daily\n".into(), 1),
             // Two sections for one source.
             (
@@ -844,6 +840,16 @@ mod tests {
     }
 
     const HOUSE: &str = "[Price-Source-house]\nname = \"House\"\nupdates = manual_only\n";
+
+    #[test]
+    fn a_section_keyed_manual_is_an_ordinary_custom_source_and_its_header_is_unnumbered() {
+        let text = "[Price-Source-manual]\nname = \"Manual\"\nupdates = manual_only\n";
+        let read = parse(text).unwrap();
+        assert_eq!(read.len(), 1);
+        assert!(matches!(read[0].kind, ConfSourceKind::Custom { .. }));
+        let slug = text.split(['-', ']']).nth(2).unwrap();
+        assert_eq!(header_for("", &read[0], slug), "Price-Source-manual");
+    }
 
     #[test]
     fn a_custom_section_with_no_request_keys_reads_as_a_request_less_source_with_its_note() {
