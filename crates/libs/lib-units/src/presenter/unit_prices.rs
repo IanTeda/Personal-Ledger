@@ -26,7 +26,9 @@ use lib_viper::view::Hint;
 use super::units_pane::{Fact, amount};
 use crate::keymap::{EARLIER, GRAIN, LATER, SET_PRICE};
 use crate::protocols::{SharedPorts, UnitPricing, UnitsDialog, UnitsRouter};
-use crate::{FinePrice, FineState, Grain, UnitRow, WeeklyPrice, msg, window as fine_window};
+use crate::{
+    FinePrice, FineState, Grain, PricingState, UnitRow, WeeklyPrice, msg, window as fine_window,
+};
 
 /// The weeks a window holds: a year of them, ending with the window's last week.
 const WINDOW_WEEKS: i32 = 52;
@@ -257,10 +259,7 @@ impl Presenter for UnitPricesPresenter {
                 }
             }
             UnitPricesEvent::SetPrice => {
-                if self
-                    .unit_row()
-                    .is_some_and(|unit| self.pricing.state(&unit).priced_by_hand())
-                {
+                if self.state().is_some_and(|state| state.priced_by_hand()) {
                     router.open_dialog(UnitsDialog::SetPrice(self.unit));
                 }
             }
@@ -400,7 +399,7 @@ impl UnitPricesPresenter {
         facts
     }
 
-    fn hints(&self, manual: bool, grains: bool) -> Vec<Hint> {
+    fn hints(&self, by_hand: bool, grains: bool) -> Vec<Hint> {
         let chord = |command| self.keymap.hint_chord(command);
         let mut hints = vec![
             Hint::new(
@@ -413,7 +412,7 @@ impl UnitPricesPresenter {
         if grains {
             hints.push(Hint::new(chord(GRAIN), msg::units_prices_hint_grain()));
         }
-        if manual {
+        if by_hand {
             hints.push(Hint::new(chord(SET_PRICE), msg::units_hint_set_price()));
         }
         hints
@@ -421,6 +420,11 @@ impl UnitPricesPresenter {
 
     fn unit_row(&self) -> Option<UnitRow> {
         self.ports.borrow().units().unit(self.unit)
+    }
+
+    /// How the Unit is priced, `None` once it is gone.
+    fn state(&self) -> Option<PricingState> {
+        self.unit_row().map(|unit| self.pricing.state(&unit))
     }
 
     fn now(&self) -> Timestamp {
@@ -433,11 +437,10 @@ impl UnitPricesPresenter {
 
     /// The grains the Unit's source offers, Week alone with no fetching.
     fn grains(&self) -> Vec<Grain> {
-        let Some(unit) = self.unit_row().filter(|_| self.pricing.fetches()) else {
+        let Some(state) = self.state().filter(|_| self.pricing.fetches()) else {
             return vec![Grain::Week];
         };
-        self.pricing
-            .state(&unit)
+        state
             .source()
             .map_or_else(|| vec![Grain::Week], |source| source.grains.clone())
     }
@@ -470,11 +473,10 @@ impl UnitPricesPresenter {
     /// Why `[` can't step a finer window earlier: the window a step back would start before the
     /// source's reach. `None` when it can.
     fn beyond_reach(&self) -> Option<String> {
-        let unit = self.unit_row()?;
         if !self.pricing.fetches() {
             return None;
         }
-        let state = self.pricing.state(&unit);
+        let state = self.state()?;
         let source = state.source()?;
         let reach = source.reach(self.grain)?;
         let (first, _) = fine_window(self.grain, self.today(), self.fine_back.saturating_add(1));

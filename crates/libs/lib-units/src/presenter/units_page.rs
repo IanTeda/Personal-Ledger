@@ -870,12 +870,7 @@ impl UnitsPagePresenter {
         let Some(id) = self.selection().map(UnitsRow::unit) else {
             return;
         };
-        let by_hand = self
-            .ports
-            .borrow()
-            .units()
-            .unit(id)
-            .is_none_or(|unit| self.pricing.state(&unit).priced_by_hand());
+        let by_hand = self.state_of(id).is_none_or(|state| state.priced_by_hand());
         if self.pricing.fetches() && !by_hand {
             router.test_link(id);
         }
@@ -903,24 +898,23 @@ impl UnitsPagePresenter {
         }
     }
 
+    /// How Unit `id` is priced, `None` when it is gone.
+    fn state_of(&self, id: UnitId) -> Option<PricingState> {
+        let unit = self.ports.borrow().units().unit(id)?;
+        Some(self.pricing.state(&unit))
+    }
+
     /// Whether Unit `id`'s link names a source this device lacks.
     fn not_on_device(&self, id: UnitId) -> bool {
-        let ports = self.ports.borrow();
-        ports
-            .units()
-            .unit(id)
-            .is_some_and(|unit| self.pricing.state(&unit).not_on_device())
+        self.state_of(id).is_some_and(|state| state.not_on_device())
     }
 
     /// Whether Unit `id` is on a source this device has: the one Open source shows. A source this
     /// device lacks has Add price source… instead, and a Unit with no source has no source to
     /// show.
     fn on_device_source(&self, id: UnitId) -> bool {
-        let ports = self.ports.borrow();
-        ports
-            .units()
-            .unit(id)
-            .is_some_and(|unit| self.pricing.state(&unit).source().is_some())
+        self.state_of(id)
+            .is_some_and(|state| state.source().is_some())
     }
 
     /// Add price source… for Unit `id`, while its link names a source this device lacks.

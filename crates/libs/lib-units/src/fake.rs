@@ -257,8 +257,8 @@ impl Notify for RecordingRouter {
 /// One finer prices ask: the Unit, the grain and the window's first and last days.
 pub type FineAsk = (UnitId, Grain, (Date, Date));
 
-/// What the Units Presenters show of pricing, as a test sets it: the device's sources (Manual
-/// entry and the three built-ins unless a test changes them), whether this Client fetches (not
+/// What the Units Presenters show of pricing, as a test sets it: the device's sources (the three
+/// built-ins unless a test changes them), whether this Client fetches (not
 /// unless [`Self::fetching`]), each Unit's fetch and backfill and the finer prices shown. It
 /// records each finer prices ask. `lib-prices` keeps its built-ins in step with [`sample_sources`].
 #[derive(Debug, Default)]

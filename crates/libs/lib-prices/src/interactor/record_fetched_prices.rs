@@ -27,7 +27,7 @@ impl RecordFetchedPrices {
         for price in self.prices {
             let unit_id = price.unit;
             let mut unit = match units.unit(unit_id) {
-                Some(unit) if unit.is_active && unit.link.as_ref() == Some(&price.link) => unit,
+                Some(unit) if unit.is_active && unit.links_to(&price.link) => unit,
                 _ => {
                     tracing::info!(
                         %unit_id,

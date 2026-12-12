@@ -163,7 +163,7 @@ impl LastFetches {
     pub(super) fn relinked(&self, unit: &UnitRow) -> bool {
         self.units
             .get(&unit.id)
-            .is_some_and(|record| unit.link.as_ref() != Some(&record.link))
+            .is_some_and(|record| !unit.links_to(&record.link))
     }
 
     /// Backs `source` off until `until` on `settings` without touching its Last fetch.

@@ -200,7 +200,7 @@ impl Backfill {
     pub(super) fn empty_weeks(&self, unit: &UnitRow) -> HashSet<Date> {
         self.empty_weeks
             .get(&unit.id)
-            .filter(|(link, _)| unit.link.as_ref() == Some(link))
+            .filter(|(link, _)| unit.links_to(link))
             .map(|(_, weeks)| weeks.clone())
             .unwrap_or_default()
     }

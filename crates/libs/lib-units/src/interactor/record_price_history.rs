@@ -22,7 +22,7 @@ impl RecordPriceHistory {
     pub fn run(self, units: &mut dyn UnitRepository) -> usize {
         let unit_id = self.unit;
         let mut unit = match units.unit(unit_id) {
-            Some(unit) if unit.is_active && unit.link.as_ref() == Some(&self.link) => unit,
+            Some(unit) if unit.is_active && unit.links_to(&self.link) => unit,
             _ => {
                 tracing::info!(
                     %unit_id,

@@ -174,7 +174,7 @@ impl PriceFetching {
                 let current = ports
                     .units()
                     .unit(unit_id)
-                    .is_some_and(|unit| unit.is_active && unit.link.as_ref() == Some(&call.link));
+                    .is_some_and(|unit| unit.is_active && unit.links_to(&call.link));
                 if !current {
                     tracing::info!(
                         %unit_id,

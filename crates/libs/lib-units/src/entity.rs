@@ -126,6 +126,12 @@ impl UnitRow {
         self.link = link;
     }
 
+    /// Whether it is on `link` now: a Unit with no source is on none, so a price, fetch or call
+    /// asked on a link it has since left lands nowhere.
+    pub fn links_to(&self, link: &PriceLink) -> bool {
+        self.link.as_ref() == Some(link)
+    }
+
     /// The newest Weekly Price, whose close is the Unit's last price, or `None` before its first.
     pub fn last_price(&self) -> Option<&WeeklyPrice> {
         self.prices.iter().max_by_key(|price| price.week)

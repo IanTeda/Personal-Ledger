@@ -384,12 +384,13 @@ impl PriceFetching {
             return;
         };
         // A Unit with no link is priced by hand: nothing asks for its finer prices.
-        let Some(link) = row.link.clone() else {
+        let Some(link) = row.link.as_ref() else {
             return;
         };
-        if self.fine_fresh(key, &link, now) {
+        if self.fine_fresh(key, link, now) {
             return;
         }
+        let link = link.clone();
         let catalogue = self.catalogue();
         let Some(source) = catalogue.linked(&link) else {
             return;
