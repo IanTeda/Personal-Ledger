@@ -1241,6 +1241,19 @@ mod tests {
         let house = page
             .sources
             .add_custom("House".into(), None, crate::Updates::Daily);
+        let fetched = page.sources.add_custom(
+            "Coins".into(),
+            crate::Endpoint {
+                address: "https://prices.example.com".into(),
+                request: "/quote/{symbol}?in={quote}".into(),
+                price_path: "/price".into(),
+                auth: crate::PriceSourceAuth::None,
+                headers: Vec::new().into(),
+                batch: None,
+                history: None,
+            },
+            crate::Updates::Daily,
+        );
         let catalogue = page.sources.catalogue();
         let built_in = catalogue.source(FRANKFURTER).expect("a built-in");
         assert_eq!(
@@ -1254,6 +1267,16 @@ mod tests {
         assert_eq!(
             source_actions(&built_in, false),
             [MenuAction::TestSource, MenuAction::EditSource]
+        );
+        let coins = catalogue.source(fetched.id).expect("Coins");
+        assert_eq!(
+            source_actions(&coins, true),
+            [
+                MenuAction::FetchNow,
+                MenuAction::TestSource,
+                MenuAction::EditSource,
+                MenuAction::DeleteSource
+            ]
         );
         let house = catalogue.source(house.id).expect("House");
         assert!(!house.has_request());
