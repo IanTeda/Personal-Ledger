@@ -515,6 +515,67 @@ fn deleting_a_unit_other_units_quote_shows_the_refusal_and_keeps_it(app: &mut Te
     assert_eq!(ui.unit_codes(), ["AUD", "BTC", "VAS"]);
 }
 
+/// A device holding Ledgerbook, a Custom source with no request, and a Ledger with HAND on it,
+/// quoted in aud and never priced: HAND is priced by hand.
+fn on_units_with_hand_on_ledgerbook(app: &mut TestAppContext) -> Harness<'_> {
+    let (transport, responses) = lib_prices::fake::FakeTransport::channel();
+    let ledgerbook = lib_prices::PriceSourceRecord::Custom(lib_prices::CustomSource {
+        id: lib_prices::custom_source_id("Ledgerbook"),
+        name: "Ledgerbook".into(),
+        endpoint: None,
+        note: None,
+        updates: lib_units::Updates::Daily,
+    });
+    let ui = Harness::fetching_with(app, (transport, responses), vec![ledgerbook], |fakes| {
+        fakes.units.units.units.push(lib_units::UnitRow::new(
+            "HAND".into(),
+            "Hand priced".into(),
+            lib_core::UnitKind::Currency,
+            lib_units::Precision::of_kind(lib_core::UnitKind::Currency),
+            UnitId::SEED_AUD,
+            Some(lib_units::PriceLink {
+                source: "Ledgerbook".into(),
+                symbol: String::new(),
+            }),
+        ));
+    });
+    to_units_at(ui, WindowSize::Large)
+}
+
+#[gpui::test]
+fn the_set_price_menu_entry_sets_a_price_on_a_unit_on_a_request_less_source(
+    app: &mut TestAppContext,
+) {
+    let mut ui = on_units_with_hand_on_ledgerbook(app);
+    assert_eq!(ui.unit_codes(), ["AUD", "BTC", "HAND", "VAS"]);
+
+    ui.right_click("unit-row-2");
+    let entries = menu(&mut ui).expect("HAND has a menu");
+    assert!(entries.contains(&"set-price"), "{entries:?}");
+    assert!(
+        !entries.contains(&"fetch-now"),
+        "Ledgerbook has no request: {entries:?}"
+    );
+    ui.click("settings-units-menu-set-price");
+    assert_eq!(ui.dialog(), Some("SetPrice"));
+    assert_eq!(
+        ui.dialog_value("title").as_deref(),
+        Some("Set price — HAND")
+    );
+    ui.click("set-price-close");
+    ui.press("3");
+    ui.click("set-price-confirm");
+
+    assert_eq!(ui.dialog(), None);
+    let hand = ui
+        .settings::<SettingsUnitsSnapshot>()
+        .units
+        .into_iter()
+        .find(|unit| unit.code == "HAND")
+        .expect("HAND is listed");
+    assert_eq!(hand.last_price, "3.00 AUD");
+}
+
 #[gpui::test]
 fn the_set_price_menu_entry_and_pane_button_open_set_price_and_confirm_sets_it(
     app: &mut TestAppContext,

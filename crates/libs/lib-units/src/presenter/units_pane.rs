@@ -305,7 +305,7 @@ fn unit_group(input: &PaneInput<'_>, unit: &UnitRow) -> UnitGroup {
                 unit,
                 unit.link
                     .as_ref()
-                    .is_some_and(|link| input.sources.iter().any(|source| link.names(source))),
+                    .and_then(|link| input.sources.iter().find(|source| link.names(source))),
                 input.pricing.fetches(),
             ),
             |action| UnitsPageEvent::Action(action, UnitsRow::Unit(unit.id)),

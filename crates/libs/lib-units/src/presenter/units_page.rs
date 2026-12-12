@@ -28,7 +28,9 @@ use crate::keymap::{
     DESKTOP_UNITS_PAGE_BINDINGS, FETCH_NOW, NEXT_TABLE, OPEN, SET_PRICE, TEST_SOURCE,
     UNITS_PAGE_BINDINGS, unit_prices_keymap,
 };
-use crate::protocols::{SharedPorts, UnitPricing, UnitsDialog, UnitsRouter};
+use crate::protocols::{
+    SharedPorts, UnitPricing, UnitsDialog, UnitsRouter, priced_by_hand, priced_by_hand_on,
+};
 use crate::{PricingSource, UnitBackfill, UnitRow, msg, units_by_code};
 
 /// A row of the Units table.
@@ -68,20 +70,25 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    /// A Unit's actions in menu order, the destructive one last, `linked` while this device has
-    /// the source its link names. Every Unit offers its prices first. A Unit with no source
-    /// offers Set price, since nothing else prices it; a deactivated Unit offers Reactivate, since
-    /// it is hidden from the pickers until then. With `fetching`, an active Unit whose source this
-    /// device has offers Fetch price now, ahead of Delete.
-    pub(super) fn for_unit(unit: &UnitRow, linked: bool, fetching: bool) -> Vec<Self> {
-        let by_hand = unit.link.is_none();
+    /// A Unit's actions in menu order, the destructive one last, `source` the source on this
+    /// device its link names. Every Unit offers its prices first. A Unit priced by hand (no
+    /// source, or a source with no request) offers Set price, since nothing else prices it; a
+    /// deactivated Unit offers Reactivate, since it is hidden from the pickers until then. With
+    /// `fetching`, an active Unit on a source this device has with a request offers Fetch price
+    /// now, ahead of Delete.
+    pub(super) fn for_unit(
+        unit: &UnitRow,
+        source: Option<&PricingSource>,
+        fetching: bool,
+    ) -> Vec<Self> {
+        let by_hand = priced_by_hand(unit, source);
         let mut actions = vec![Self::Prices, Self::EditUnit];
         if by_hand {
             actions.push(Self::SetPrice);
         }
         if !unit.is_active {
             actions.push(Self::ReactivateUnit);
-        } else if fetching && !by_hand && linked {
+        } else if fetching && !by_hand && source.is_some() {
             actions.push(Self::FetchNow);
         }
         actions.push(Self::DeleteUnit);
@@ -611,10 +618,12 @@ impl UnitsPagePresenter {
                     out_of_date: out_of_date(unit),
                     fetch_failed: unit_failed(unit),
                     not_priced: not_priced(unit),
-                    backfill: source_of(unit).and_then(|source| {
-                        no_history_text(source, unit.id == base)
-                            .or_else(|| backfill_text(&pricing.unit_backfill(unit), now))
-                    }),
+                    backfill: source_of(unit)
+                        .filter(|source| source.has_request)
+                        .and_then(|source| {
+                            no_history_text(source, unit.id == base)
+                                .or_else(|| backfill_text(&pricing.unit_backfill(unit), now))
+                        }),
                 },
                 unit,
             )
@@ -671,8 +680,7 @@ impl UnitsPagePresenter {
             })
             .collect();
         let fetching_on = pricing.fetches();
-        let actions_of =
-            |unit: &UnitRow| MenuAction::for_unit(unit, !not_on_device(unit), fetching_on);
+        let actions_of = |unit: &UnitRow| MenuAction::for_unit(unit, source_of(unit), fetching_on);
         let entries = |unit: &UnitRow| {
             actions_of(unit)
                 .iter()
@@ -813,11 +821,15 @@ impl UnitsPagePresenter {
     /// The actions `row` offers, `None` when the row is gone.
     fn actions(&self, row: UnitsRow) -> Option<Vec<MenuAction>> {
         let unit = self.ports.borrow().units().unit(row.unit())?;
-        let linked = unit
+        let source = unit
             .link
             .as_ref()
-            .is_some_and(|link| self.pricing.linked(link).is_some());
-        Some(MenuAction::for_unit(&unit, linked, self.pricing.fetches()))
+            .and_then(|link| self.pricing.linked(link));
+        Some(MenuAction::for_unit(
+            &unit,
+            source.as_ref(),
+            self.pricing.fetches(),
+        ))
     }
 
     /// Runs `action` on the Unit the palette named, selected, or on the selected Unit.
@@ -853,7 +865,8 @@ impl UnitsPagePresenter {
         }
     }
 
-    /// `t`: a test of the selected Unit's link, none with no source or with no fetching.
+    /// `t`: a test of the selected Unit's link, none on a Unit priced by hand (no source, or a
+    /// source with no request) or with no fetching.
     fn test(&mut self, router: &mut dyn UnitsRouter) {
         let Some(id) = self.selection().map(UnitsRow::unit) else {
             return;
@@ -863,7 +876,7 @@ impl UnitsPagePresenter {
             .borrow()
             .units()
             .unit(id)
-            .is_none_or(|unit| unit.link.is_none());
+            .is_none_or(|unit| priced_by_hand_on(&unit, &*self.pricing));
         if self.pricing.fetches() && !by_hand {
             router.test_link(id);
         }
@@ -963,7 +976,8 @@ impl UnitsPagePresenter {
 
 /// What PRICE HISTORY says of a Unit on `source` that never backfills because its source has no
 /// history request (ADR-0043's amendment "a Custom source's history request"); `None` for the
-/// base Unit and a source with one.
+/// base Unit and a source with one. The caller asks it only of a source with a request: a Unit on
+/// one with none is priced by hand, every week alike.
 fn no_history_text(source: &PricingSource, is_base: bool) -> Option<String> {
     (!is_base && !source.has_history).then(|| msg::units_history_no_request(&source.name))
 }
@@ -2233,6 +2247,62 @@ mod tests {
             );
         }
 
+        /// A Custom source with no request, which only ever prices by hand.
+        fn request_less(name: &str) -> PricingSource {
+            PricingSource {
+                has_request: false,
+                address: None,
+                has_history: false,
+                ..crate::fake::custom_source(name, "")
+            }
+        }
+
+        #[test]
+        fn a_unit_on_a_request_less_source_offers_set_price_not_fetch_and_t_opens_nothing() {
+            let mut on = fetching();
+            on.page.pricing.add_source(request_less("By hand"));
+            for unit in &mut on.page.ports.borrow_mut().units.units {
+                if unit.id == on.eur {
+                    unit.link = Some(PriceLink {
+                        source: "By hand".into(),
+                        symbol: String::new(),
+                    });
+                }
+            }
+            on.page.send(UnitsPageEvent::Select(UnitsRow::Unit(on.eur)));
+
+            on.page
+                .send(UnitsPageEvent::OpenMenu(UnitsRow::Unit(on.eur)));
+            let labels: Vec<_> = on
+                .page
+                .view()
+                .menu
+                .expect("EUR has actions")
+                .entries
+                .into_iter()
+                .map(|entry| entry.label)
+                .collect();
+            assert_eq!(
+                labels,
+                ["Prices", "Edit unit…", "Set price…", "Delete unit…"]
+            );
+            assert!(!offers_fetch(&on.page));
+            assert!(
+                on.page
+                    .view()
+                    .hints
+                    .iter()
+                    .any(|hint| hint.action == "set price")
+            );
+
+            assert_eq!(on.page.send(UnitsPageEvent::FetchNow(None)), []);
+            assert_eq!(on.page.send(UnitsPageEvent::Test), [], "nothing to test");
+            assert_eq!(
+                on.page.send(UnitsPageEvent::SetPrice(None)),
+                [RouterCall::OpenDialog(UnitsDialog::SetPrice(on.eur))]
+            );
+        }
+
         #[test]
         fn t_on_a_unit_with_a_source_hands_its_link_to_the_router() {
             let mut on = fetching();
@@ -2668,6 +2738,29 @@ mod tests {
         });
         page.send(UnitsPageEvent::Select(UnitsRow::Unit(UnitId::SEED_VAS)));
         assert_eq!(history(&page).backfill, None, "once it has one");
+    }
+
+    #[test]
+    fn a_unit_on_a_request_less_source_says_nothing_of_a_history_request() {
+        let mut page = Page::new();
+        page.pricing.add_source(PricingSource {
+            has_request: false,
+            address: None,
+            has_history: false,
+            ..crate::fake::custom_source("By hand", "")
+        });
+        for unit in &mut page.ports.borrow_mut().units.units {
+            if unit.id == UnitId::SEED_VAS {
+                unit.link = Some(PriceLink {
+                    source: "By hand".into(),
+                    symbol: String::new(),
+                });
+            }
+        }
+
+        page.send(UnitsPageEvent::Select(UnitsRow::Unit(UnitId::SEED_VAS)));
+
+        assert_eq!(history(&page).backfill, None);
     }
 
     #[test]

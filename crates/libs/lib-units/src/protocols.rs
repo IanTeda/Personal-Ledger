@@ -221,6 +221,19 @@ pub trait UnitPricing {
     fn fetches(&self) -> bool;
 }
 
+/// Whether `unit` is priced by hand, with `source` the source on this device its link names: it has
+/// no link, or its link names a source with no request, which never fetches. A link to a source
+/// this device lacks is not: it reads Not on this device until that source is added.
+pub(crate) fn priced_by_hand(unit: &UnitRow, source: Option<&PricingSource>) -> bool {
+    unit.link.is_none() || source.is_some_and(|source| !source.has_request)
+}
+
+/// [`priced_by_hand`], reading the source `unit`'s link names through `pricing`.
+pub(crate) fn priced_by_hand_on(unit: &UnitRow, pricing: &dyn UnitPricing) -> bool {
+    let source = unit.link.as_ref().and_then(|link| pricing.linked(link));
+    priced_by_hand(unit, source.as_ref())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

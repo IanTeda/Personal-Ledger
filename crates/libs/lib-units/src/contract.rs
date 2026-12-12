@@ -488,7 +488,12 @@ pub fn weekly_prices_reload_and_a_quote_change_clears_them<F: PortsFactory>(fact
             day: day(on),
             close: close.parse().expect("a decimal"),
         }
-        .run(ports.split_mut(&usage).units, day(on), at(on))
+        .run(
+            ports.split_mut(&usage).units,
+            &no_sources(),
+            day(on),
+            at(on),
+        )
         .expect("ETH is priced by hand");
     }
     let before = snapshot(&mut ports);
@@ -563,7 +568,7 @@ pub fn recording_price_history_fills_only_the_empty_weeks<F: PortsFactory>(facto
         day: day(12),
         close: "9.99".parse().expect("a decimal"),
     }
-    .run(ports.split_mut(&usage).units, day(21), at)
+    .run(ports.split_mut(&usage).units, &no_sources(), day(21), at)
     .expect("EUR is priced by hand");
     let relink = |ports: &mut F::Ports, link: Option<PriceLink>| {
         let split = ports.split_mut(&usage);

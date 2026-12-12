@@ -2047,6 +2047,47 @@ fn a_unit_on_a_request_less_source_is_out_of_date_and_reads_not_priced(app: &mut
 }
 
 #[gpui::test]
+fn p_on_a_unit_on_a_request_less_source_sets_its_price_and_f_and_t_offer_nothing(
+    app: &mut TestAppContext,
+) {
+    let (transport, responses) = lib_prices::fake::FakeTransport::channel();
+    let mut ui = Harness::fetching_with(
+        app,
+        (transport, responses),
+        ledgerbook_on_the_device(),
+        hand_priced_49_hours_ago,
+    );
+    ui.resize_to(WindowSize::Large);
+    to_units(&mut ui);
+    select_unit(&mut ui, "HAND");
+    let hints = ui.settings::<SettingsUnitsSnapshot>().hints;
+    assert!(
+        !hints.iter().any(|hint| hint.action == "fetch price"),
+        "Ledgerbook has no request: {hints:?}"
+    );
+
+    ui.press("f");
+    ui.press("t");
+    assert_eq!(ui.dialog(), None, "neither f nor t opens anything");
+    assert!(ui.visible_toasts().is_empty(), "nor toasts");
+
+    ui.press("p");
+    assert_eq!(ui.dialog(), Some("SetPrice"));
+    assert_eq!(
+        ui.dialog_value("title").as_deref(),
+        Some("Set price — HAND")
+    );
+    ui.type_word("2");
+    ui.press("enter");
+
+    assert_eq!(ui.dialog(), None);
+    let (_, hand) = unit_line(&mut ui, "HAND");
+    assert_eq!(hand.last_price, "2.00 AUD");
+    assert!(!hand.out_of_date, "priced just now");
+    assert_eq!(hand.fetch_failed_tag, None);
+}
+
+#[gpui::test]
 fn a_failed_backfill_says_so_in_place_and_raises_no_toast(app: &mut TestAppContext) {
     let (transport, responses) = lib_prices::fake::FakeTransport::channel();
     let mut ui = Harness::fetching(app, (transport.clone(), responses), eur_held_since_2019);

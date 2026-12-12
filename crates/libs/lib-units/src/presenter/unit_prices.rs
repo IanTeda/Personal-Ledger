@@ -25,7 +25,7 @@ use lib_viper::view::Hint;
 
 use super::units_pane::{Fact, amount};
 use crate::keymap::{EARLIER, GRAIN, LATER, SET_PRICE};
-use crate::protocols::{SharedPorts, UnitPricing, UnitsDialog, UnitsRouter};
+use crate::protocols::{SharedPorts, UnitPricing, UnitsDialog, UnitsRouter, priced_by_hand_on};
 use crate::{FinePrice, FineState, Grain, UnitRow, WeeklyPrice, msg, window as fine_window};
 
 /// The weeks a window holds: a year of them, ending with the window's last week.
@@ -257,7 +257,10 @@ impl Presenter for UnitPricesPresenter {
                 }
             }
             UnitPricesEvent::SetPrice => {
-                if self.unit_row().is_some_and(|unit| by_hand(&unit)) {
+                if self
+                    .unit_row()
+                    .is_some_and(|unit| priced_by_hand_on(&unit, &*self.pricing))
+                {
                     router.open_dialog(UnitsDialog::SetPrice(self.unit));
                 }
             }
@@ -369,7 +372,10 @@ impl Presenter for UnitPricesPresenter {
             columns: PriceColumns::of(self.grain),
             rows,
             empty,
-            hints: self.hints(unit.is_some_and(by_hand), offered.len() > 1),
+            hints: self.hints(
+                unit.is_some_and(|unit| priced_by_hand_on(unit, &*self.pricing)),
+                offered.len() > 1,
+            ),
             back: msg::units_prices_hint_back(),
         }
     }
@@ -928,6 +934,43 @@ mod tests {
             ))]
         );
         assert!(vas.view().hints.iter().any(|hint| hint.chord == "p"));
+    }
+
+    #[test]
+    fn set_price_opens_its_dialog_for_a_unit_on_a_request_less_source() {
+        let (ports, shared) = sample();
+        let pricing = FakeUnitPricing::default();
+        pricing.add_source(crate::PricingSource {
+            has_request: false,
+            address: None,
+            has_history: false,
+            ..crate::fake::custom_source("By hand", "")
+        });
+        let mut btc = ports.borrow().units.unit(UnitId::SEED_BTC).expect("sample");
+        btc.link = Some(crate::PriceLink {
+            source: "By hand".into(),
+            symbol: String::new(),
+        });
+        ports.borrow_mut().units.upsert_unit(btc);
+        let mut view = View {
+            ports,
+            presenter: UnitPricesPresenter::new(
+                shared,
+                Rc::new(pricing),
+                clock(),
+                unit_prices_keymap(&KeyBindingConfig::default()),
+                UnitId::SEED_BTC,
+            ),
+            router: RecordingRouter::default(),
+        };
+
+        assert!(view.view().hints.iter().any(|hint| hint.chord == "p"));
+        assert_eq!(
+            view.send(UnitPricesEvent::SetPrice),
+            [RouterCall::OpenDialog(UnitsDialog::SetPrice(
+                UnitId::SEED_BTC
+            ))]
+        );
     }
 
     fn grains(view: &UnitPricesViewModel) -> Vec<Grain> {

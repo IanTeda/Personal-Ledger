@@ -3,6 +3,8 @@
 //! under it; it starts on today, so the current week is the default. Close is in the quote Unit and
 //! is padded to its Precision when set. Focus starts on Close, since Week is already filled.
 
+use std::rc::Rc;
+
 use lib_core::{Clock, Date, Money, UnitId};
 use lib_locale::format::{
     AmountStyle, DateInputError, DateInputOptions, date_error_message, format_amount, format_date,
@@ -15,7 +17,7 @@ use lib_viper::view::{DialogFrame, Hint, TextFieldView};
 
 use super::{UnitsOutcome, cycle};
 use crate::interactor::SetPrice;
-use crate::protocols::SharedPorts;
+use crate::protocols::{SharedPorts, UnitPricing, priced_by_hand_on};
 use crate::{Error, Precision, WeeklyPrice, msg};
 
 /// The form's fields, in `Tab` order.
@@ -62,6 +64,7 @@ pub struct SetPriceViewModel {
 
 pub struct SetPricePresenter {
     ports: SharedPorts,
+    pricing: Rc<dyn UnitPricing>,
     keys: DialogKeys,
     clock: Clock,
     id: UnitId,
@@ -76,14 +79,21 @@ pub struct SetPricePresenter {
 }
 
 impl SetPricePresenter {
-    /// The Dialog for Unit `id`, or `None` when it is gone or has a Price Source, which takes no
-    /// price by hand.
-    /// `keys` are the Dialog keymap's chords, which its hints show.
-    pub fn new(ports: SharedPorts, clock: Clock, id: UnitId, keys: DialogKeys) -> Option<Self> {
+    /// The Dialog for Unit `id`, or `None` when it is gone or isn't priced by hand: a Unit on a
+    /// source with a request, or on one this device lacks, takes no price by hand. `pricing` tells
+    /// whether its source has a request. `keys` are the Dialog keymap's chords, which its hints
+    /// show.
+    pub fn new(
+        ports: SharedPorts,
+        pricing: Rc<dyn UnitPricing>,
+        clock: Clock,
+        id: UnitId,
+        keys: DialogKeys,
+    ) -> Option<Self> {
         let (code, quote) = {
             let ports = ports.borrow();
             let unit = ports.units().unit(id)?;
-            if unit.link.is_some() {
+            if !priced_by_hand_on(&unit, &*pricing) {
                 return None;
             }
             let quote = ports
@@ -95,6 +105,7 @@ impl SetPricePresenter {
         let today = clock.today();
         Some(Self {
             ports,
+            pricing,
             keys,
             clock,
             id,
@@ -265,7 +276,12 @@ impl SetPricePresenter {
                 day,
                 close,
             }
-            .run(ports.split_mut().units, self.clock.today(), now)
+            .run(
+                ports.split_mut().units,
+                &*self.pricing,
+                self.clock.today(),
+                now,
+            )
         };
         let week = WeeklyPrice::week_of(day);
         match set {
@@ -300,9 +316,9 @@ mod tests {
 
     use super::super::test_support::{clock, hints, now, pairs, sample};
     use super::*;
-    use crate::PriceLink;
-    use crate::fake::{RecordingRouter, RouterCall};
+    use crate::fake::{FakeUnitPricing, RecordingRouter, RouterCall};
     use crate::protocols::UnitRepository as _;
+    use crate::{PriceLink, PricingSource};
 
     fn send(dialog: &mut SetPricePresenter, events: Vec<SetPriceEvent>) -> Vec<RouterCall> {
         let mut router = RecordingRouter::default();
@@ -321,9 +337,20 @@ mod tests {
             .collect()
     }
 
+    /// The device's built-in sources, as the Dialog reads them.
+    fn pricing() -> Rc<dyn UnitPricing> {
+        Rc::new(FakeUnitPricing::default())
+    }
+
     fn vas(shared: SharedPorts) -> SetPricePresenter {
-        SetPricePresenter::new(shared, clock(), UnitId::SEED_VAS, DialogKeys::default())
-            .expect("VAS is priced by hand")
+        SetPricePresenter::new(
+            shared,
+            pricing(),
+            clock(),
+            UnitId::SEED_VAS,
+            DialogKeys::default(),
+        )
+        .expect("VAS is priced by hand")
     }
 
     #[test]
@@ -369,9 +396,15 @@ mod tests {
         // Brisbane reads 21 Oct 23:30 UTC as 22 Oct.
         let clock = Clock::east_of_utc(move || late, 10);
 
-        let view = SetPricePresenter::new(shared, clock, UnitId::SEED_VAS, DialogKeys::default())
-            .expect("VAS is priced by hand")
-            .view_model();
+        let view = SetPricePresenter::new(
+            shared,
+            pricing(),
+            clock,
+            UnitId::SEED_VAS,
+            DialogKeys::default(),
+        )
+        .expect("VAS is priced by hand")
+        .view_model();
 
         assert_eq!(late.date_utc(), Date::ymd(2026, 10, 21));
         assert_eq!(
@@ -387,6 +420,7 @@ mod tests {
         assert!(
             SetPricePresenter::new(
                 shared.clone(),
+                pricing(),
                 clock(),
                 UnitId::SEED_BTC,
                 DialogKeys::default()
@@ -394,8 +428,59 @@ mod tests {
             .is_none()
         );
         assert!(
-            SetPricePresenter::new(shared, clock(), UnitId::new(), DialogKeys::default()).is_none()
+            SetPricePresenter::new(
+                shared,
+                pricing(),
+                clock(),
+                UnitId::new(),
+                DialogKeys::default()
+            )
+            .is_none()
         );
+    }
+
+    #[test]
+    fn a_unit_on_a_request_less_source_opens_and_takes_a_price() {
+        let (ports, shared) = sample();
+        let fake = FakeUnitPricing::default();
+        fake.add_source(PricingSource {
+            has_request: false,
+            address: None,
+            has_history: false,
+            ..crate::fake::custom_source("By hand", "")
+        });
+        let mut btc = ports
+            .borrow()
+            .units
+            .unit(UnitId::SEED_BTC)
+            .expect("on the sample");
+        btc.link = Some(PriceLink {
+            source: "By hand".into(),
+            symbol: String::new(),
+        });
+        ports.borrow_mut().units.upsert_unit(btc);
+        let mut dialog = SetPricePresenter::new(
+            shared,
+            Rc::new(fake),
+            clock(),
+            UnitId::SEED_BTC,
+            DialogKeys::default(),
+        )
+        .expect("a request-less source is priced by hand");
+
+        let calls = send(
+            &mut dialog,
+            [
+                typed_into(SetPriceField::Close, "65000"),
+                vec![SetPriceEvent::Confirm],
+            ]
+            .concat(),
+        );
+
+        assert!(matches!(
+            calls.as_slice(),
+            [RouterCall::CloseDialog(Some(UnitsOutcome::PriceSet { .. }))]
+        ));
     }
 
     #[test]

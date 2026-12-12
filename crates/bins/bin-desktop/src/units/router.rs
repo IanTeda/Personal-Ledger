@@ -124,7 +124,8 @@ fn open_unit_dialog(
             });
         }
         UnitsDialog::SetPrice(id) => {
-            let Some(set) = SetPricePresenter::new(ports, setup.clock.clone(), id, keys) else {
+            let Some(set) = SetPricePresenter::new(ports, pricing, setup.clock.clone(), id, keys)
+            else {
                 return false;
             };
             router.open(set);

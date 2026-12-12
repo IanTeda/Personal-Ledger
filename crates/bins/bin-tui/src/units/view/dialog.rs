@@ -115,9 +115,13 @@ impl Dialog {
                     None => dialog,
                 })
             }
-            UnitsDialog::SetPrice(id) => {
-                Self::SetPrice(SetPricePresenter::new(ports, clock.clone(), id, keys)?)
-            }
+            UnitsDialog::SetPrice(id) => Self::SetPrice(SetPricePresenter::new(
+                ports,
+                pricing,
+                clock.clone(),
+                id,
+                keys,
+            )?),
         })
     }
 
