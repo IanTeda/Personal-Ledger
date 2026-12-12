@@ -2504,6 +2504,35 @@ mod tests {
             assert_eq!(line.fetch_failed_tag, None);
         }
 
+        #[test]
+        fn a_request_less_source_with_no_price_yet_has_neither_tag() {
+            let page = Page::new();
+            page.pricing
+                .add_source(crate::fake::request_less_source("By hand"));
+            {
+                let mut ports = page.ports.borrow_mut();
+                let btc = ports
+                    .units
+                    .units
+                    .iter_mut()
+                    .find(|unit| unit.id == UnitId::SEED_BTC)
+                    .expect("BTC is on the sample");
+                btc.link = Some(PriceLink {
+                    source: "By hand".into(),
+                    symbol: String::new(),
+                });
+                btc.prices.clear();
+            }
+            let line = page
+                .view()
+                .units
+                .into_iter()
+                .find(|unit| unit.id == UnitId::SEED_BTC)
+                .expect("listed");
+            assert_eq!(line.not_priced_tag, None);
+            assert_eq!(line.fetch_failed_tag, None);
+        }
+
         fn last_fetch(page: &Page) -> Option<String> {
             facts(&source_group(&pane(page)))
                 .into_iter()

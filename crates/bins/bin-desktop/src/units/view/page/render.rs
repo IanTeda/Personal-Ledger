@@ -112,6 +112,21 @@ fn units_table(
         )
 }
 
+/// A bordered tag beside a Unit's name, with a test selector when it has one.
+fn chip(tag: String, selector: Option<String>, colour: gpui::Rgba) -> impl IntoElement {
+    div()
+        .when_some(selector, |this, selector| {
+            this.debug_selector(move || selector.clone())
+        })
+        .flex_none()
+        .px(px(6.0))
+        .py(px(1.0))
+        .border_1()
+        .text_size(px(10.0))
+        .text_color(colour)
+        .child(tag)
+}
+
 fn unit_row(
     unit: &UnitLine,
     index: usize,
@@ -171,38 +186,17 @@ fn unit_row(
             .items_center()
             .gap(px(8.0))
             .child(unit.name.clone())
-            .children(unit.inactive_tag.clone().map(|tag| {
-                div()
-                    .flex_none()
-                    .px(px(6.0))
-                    .py(px(1.0))
-                    .border_1()
-                    .text_size(px(10.0))
-                    .text_color(muted)
-                    .child(tag)
-            }))
-            .children(unit.fetch_failed_tag.clone().map(|tag| {
-                div()
-                    .debug_selector(move || format!("unit-fetch-failed-{index}"))
-                    .flex_none()
-                    .px(px(6.0))
-                    .py(px(1.0))
-                    .border_1()
-                    .text_size(px(10.0))
-                    .text_color(warning)
-                    .child(tag)
-            }))
-            .children(unit.not_priced_tag.clone().map(|tag| {
-                div()
-                    .debug_selector(move || format!("unit-not-priced-{index}"))
-                    .flex_none()
-                    .px(px(6.0))
-                    .py(px(1.0))
-                    .border_1()
-                    .text_size(px(10.0))
-                    .text_color(warning)
-                    .child(tag)
-            })),
+            .children(unit.inactive_tag.clone().map(|tag| chip(tag, None, muted)))
+            .children(
+                unit.fetch_failed_tag
+                    .clone()
+                    .map(|tag| chip(tag, Some(format!("unit-fetch-failed-{index}")), warning)),
+            )
+            .children(
+                unit.not_priced_tag
+                    .clone()
+                    .map(|tag| chip(tag, Some(format!("unit-not-priced-{index}")), warning)),
+            ),
     )
     .child(
         div()

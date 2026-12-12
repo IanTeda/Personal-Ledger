@@ -178,3 +178,40 @@ pub(super) fn price_history(input: &HistoryInput<'_>, unit: &UnitRow) -> PriceHi
         rows,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use lib_core::{Date, Timestamp, UnitId};
+
+    use super::*;
+    use crate::entity::sample_units;
+
+    #[test]
+    fn a_price_due_unit_out_of_date_reads_price_due_in_its_heading() {
+        let units =
+            sample_units(Timestamp::from_unix_seconds(1_700_000_000).expect("a valid time"));
+        let unit = units
+            .iter()
+            .find(|unit| unit.id == UnitId::SEED_BTC)
+            .expect("BTC is on the sample");
+        let history = price_history(
+            &HistoryInput {
+                units: &units,
+                sources: &[],
+                base: UnitId::SEED_AUD,
+                open_chord: "enter",
+                today: Date::ymd(2026, 12, 12),
+                not_priced: true,
+                out_of_date: true,
+                fetch_failed: false,
+                backfill: None,
+            },
+            unit,
+        );
+
+        assert_eq!(
+            history.warning.as_deref(),
+            Some("⚠ Out of date · Price due")
+        );
+    }
+}
