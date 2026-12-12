@@ -663,11 +663,6 @@ pub(super) fn quoted(quote: Option<&UnitRow>) -> AmountStyle {
     })
 }
 
-/// Whether `unit` is priced by hand: it has no Price Source.
-pub(super) fn by_hand(unit: &UnitRow) -> bool {
-    unit.link.is_none()
-}
-
 /// The Weekly Price of the week before `price`'s, if `unit` has one.
 fn previous<'a>(unit: &'a UnitRow, price: &WeeklyPrice) -> Option<&'a WeeklyPrice> {
     let week = price.week.add_days(-7);
@@ -902,6 +897,31 @@ mod tests {
         );
         assert_eq!(model.rows[0].open, "—");
         assert_eq!(model.rows[0].close, "42.00");
+    }
+
+    #[test]
+    fn a_unit_on_a_request_less_source_still_shows_a_fetched_weeks_open_high_and_low() {
+        let (ports, shared) = sample();
+        let pricing = Rc::new(FakeUnitPricing::default());
+        pricing.add_source(crate::fake::request_less_source("By hand"));
+        let mut btc = ports.borrow().units.unit(UnitId::SEED_BTC).expect("BTC");
+        btc.link = Some(crate::PriceLink {
+            source: "By hand".into(),
+            symbol: String::new(),
+        });
+        ports.borrow_mut().units.upsert_unit(btc);
+        let presenter = UnitPricesPresenter::new(
+            shared,
+            pricing,
+            clock(),
+            unit_prices_keymap(&KeyBindingConfig::default()),
+            UnitId::SEED_BTC,
+        );
+
+        let newest = &presenter.view_model().rows[0];
+        assert!(newest.open.ends_with(|ch: char| ch.is_ascii_digit()));
+        assert!(newest.high.ends_with(|ch: char| ch.is_ascii_digit()));
+        assert!(newest.low.ends_with(|ch: char| ch.is_ascii_digit()));
     }
 
     #[test]

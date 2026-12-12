@@ -614,6 +614,7 @@ impl UnitsPagePresenter {
                     out_of_date: out_of_date(unit, state),
                     fetch_failed: state.source().is_some() && pricing.unit_fetch(unit).failed(),
                     not_priced: not_priced(unit, state).is_some(),
+                    hand_priced: state.priced_by_hand(),
                     backfill: match state {
                         PricingState::Fetched(source) => Some(source),
                         _ => None,

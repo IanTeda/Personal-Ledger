@@ -8,7 +8,7 @@ use lib_core::{Date, Money, UnitId};
 use lib_locale::format::{format_amount, format_date};
 use lib_viper::view::count;
 
-use super::unit_prices::{PriceColumns, by_hand, change, number, percent, quoted};
+use super::unit_prices::{PriceColumns, change, number, percent, quoted};
 use crate::{PricingSource, UnitRow, WeeklyPrice, msg};
 
 /// How many of the newest weeks the history lists; the prices view holds the rest.
@@ -84,6 +84,9 @@ pub(super) struct HistoryInput<'a> {
     /// Whether the Unit is Out of date on a request-less source, which no fetch fails on: its price
     /// is due.
     pub not_priced: bool,
+    /// Whether the Unit is priced by hand: no source, or a request-less one on this device, so its
+    /// history shows no open, high or low.
+    pub hand_priced: bool,
     /// Whether the Unit's last price is Out of date.
     pub out_of_date: bool,
     /// Whether this Client's last fetch of the Unit failed.
@@ -95,7 +98,7 @@ pub(super) struct HistoryInput<'a> {
 pub(super) fn price_history(input: &HistoryInput<'_>, unit: &UnitRow) -> PriceHistory {
     let quote = input.units.iter().find(|quote| quote.id == unit.quote);
     let is_base = unit.id == input.base;
-    let hand_priced = by_hand(unit);
+    let hand_priced = input.hand_priced;
     let current = WeeklyPrice::week_of(input.today);
     let style = quoted(quote);
     let places = |money: &Money| format_amount(money, style).text;
@@ -198,6 +201,7 @@ mod tests {
                 open_chord: "enter",
                 today: Date::ymd(2026, 12, 12),
                 not_priced: true,
+                hand_priced: false,
                 out_of_date: true,
                 fetch_failed: false,
                 backfill: None,
@@ -209,5 +213,55 @@ mod tests {
             history.warning.as_deref(),
             Some("⚠ Out of date · Price due")
         );
+    }
+
+    fn history_of_btc(hand_priced: bool) -> PriceHistory {
+        let units =
+            sample_units(Timestamp::from_unix_seconds(1_700_000_000).expect("a valid time"));
+        let mut btc = units
+            .iter()
+            .find(|unit| unit.id == UnitId::SEED_BTC)
+            .expect("BTC is on the sample")
+            .clone();
+        let money = |text: &str| Money(text.parse().expect("a decimal"));
+        let at = Timestamp::from_unix_seconds(1_700_000_000).expect("a valid time");
+        btc.prices = vec![WeeklyPrice {
+            week: Date::ymd(2026, 12, 7),
+            close: money("105"),
+            open: Some(money("100")),
+            high: Some(money("110")),
+            low: Some(money("95")),
+            written_at: at,
+        }];
+        price_history(
+            &HistoryInput {
+                units: &units,
+                source: None,
+                base: UnitId::SEED_AUD,
+                open_chord: "enter",
+                today: Date::ymd(2026, 12, 12),
+                not_priced: false,
+                hand_priced,
+                out_of_date: false,
+                fetch_failed: false,
+                backfill: None,
+            },
+            &btc,
+        )
+    }
+
+    #[test]
+    fn a_unit_priced_by_hand_shows_its_close_but_no_open_high_or_low() {
+        let row = &history_of_btc(true).rows[0];
+        assert_eq!((&*row.open, &*row.high, &*row.low), ("—", "—", "—"));
+        assert!(row.close.contains("105"), "{}", row.close);
+    }
+
+    #[test]
+    fn a_unit_on_a_source_with_a_request_shows_its_stored_open_high_and_low() {
+        let row = &history_of_btc(false).rows[0];
+        assert!(row.open.contains("100"), "{}", row.open);
+        assert!(row.high.contains("110"), "{}", row.high);
+        assert!(row.low.contains("95"), "{}", row.low);
     }
 }
