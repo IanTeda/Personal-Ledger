@@ -368,8 +368,7 @@ pub fn sample_sources() -> Vec<PricingSource> {
         grains: vec![Grain::Week],
         reach: Vec::new(),
         attribution: None,
-        address: None,
-        has_request: true,
+        address: Some("https://prices.example".to_string()),
         has_history: false,
     };
     let coingecko = PricingSource {
@@ -426,7 +425,6 @@ pub fn custom_source(name: &str, address: &str) -> PricingSource {
         reach: Vec::new(),
         attribution: None,
         address: Some(address.to_string()),
-        has_request: true,
         has_history: true,
     }
 }

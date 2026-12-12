@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use lib_core::{PriceSourceId, UnitId};
 use lib_toast::Notify;
-use lib_units::PriceLink;
+use lib_units::{PriceLink, UnitRow};
 use secrecy::{ExposeSecret, SecretString};
 
 use crate::{PriceSource, PriceSourceRecord, Result, linked_source, price_source, price_sources};
@@ -255,6 +255,11 @@ impl SourceCatalogue {
     /// device.
     pub fn linked(&self, link: &PriceLink) -> Option<PriceSource<'_>> {
         linked_source(&self.records, &link.source)
+    }
+
+    /// The source `unit`'s link names; `None` with no link, or when this device lacks the source.
+    pub fn linked_unit(&self, unit: &UnitRow) -> Option<PriceSource<'_>> {
+        self.linked(unit.link.as_ref()?)
     }
 
     /// The stored records, for a rule that reads them beside the sources.

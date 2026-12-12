@@ -720,7 +720,7 @@ impl LedgerPricesFixture {
     pub(crate) fn unit_failure(&self, code: &str) -> Option<FetchFailure> {
         let unit = self.unit(code);
         let catalogue = self.sources.catalogue();
-        let source = catalogue.linked(unit.link.as_ref()?)?;
+        let source = catalogue.linked_unit(&unit)?;
         self.fetching()
             .borrow()
             .unit_fetch(&unit, &source)

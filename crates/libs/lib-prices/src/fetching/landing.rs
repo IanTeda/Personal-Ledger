@@ -359,7 +359,7 @@ mod tests {
     ) -> Option<(FetchFailure, Timestamp)> {
         let unit = ledger.unit(code);
         let catalogue = ledger.sources().catalogue();
-        let source = catalogue.linked(unit.link.as_ref()?)?;
+        let source = catalogue.linked_unit(&unit)?;
         ledger.fetching().borrow().history_failure(&unit, &source)
     }
 

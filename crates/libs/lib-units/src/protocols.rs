@@ -202,6 +202,11 @@ pub trait UnitPricing {
         self.sources().into_iter().find(|source| link.names(source))
     }
 
+    /// The source `unit`'s link names; `None` with no link, or when this device lacks the source.
+    fn linked_unit(&self, unit: &UnitRow) -> Option<PricingSource> {
+        self.linked(unit.link.as_ref()?)
+    }
+
     /// `unit`'s fetch on this Client.
     fn unit_fetch(&self, unit: &UnitRow) -> UnitFetch;
 
@@ -225,12 +230,12 @@ pub trait UnitPricing {
 /// no link, or its link names a source with no request, which never fetches. A link to a source
 /// this device lacks is not: it reads Not on this device until that source is added.
 pub(crate) fn priced_by_hand(unit: &UnitRow, source: Option<&PricingSource>) -> bool {
-    unit.link.is_none() || source.is_some_and(|source| !source.has_request)
+    unit.link.is_none() || source.is_some_and(|source| !source.has_request())
 }
 
 /// [`priced_by_hand`], reading the source `unit`'s link names through `pricing`.
 pub(crate) fn priced_by_hand_on(unit: &UnitRow, pricing: &dyn UnitPricing) -> bool {
-    let source = unit.link.as_ref().and_then(|link| pricing.linked(link));
+    let source = pricing.linked_unit(unit);
     priced_by_hand(unit, source.as_ref())
 }
 

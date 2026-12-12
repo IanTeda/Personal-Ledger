@@ -3281,13 +3281,10 @@ mod tests {
                 self.sources().records().is_empty()
                     && self.sources().exposed().is_empty()
                     && ports.units.units.iter().all(|unit| {
-                        unit.link
-                            .as_ref()
-                            .and_then(|link| catalogue.linked(link))
-                            .is_none_or(|source| {
-                                fetching.unit_fetch(unit, &source).is_none()
-                                    && fetching.source_fetch(&source).is_none()
-                            })
+                        catalogue.linked_unit(unit).is_none_or(|source| {
+                            fetching.unit_fetch(unit, &source).is_none()
+                                && fetching.source_fetch(&source).is_none()
+                        })
                     })
                     && ports.units.units == InMemoryPorts::sample(now()).units.units
             }

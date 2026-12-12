@@ -598,8 +598,8 @@ impl UnitsPagePresenter {
         let unit_failed =
             |unit: &UnitRow| source_of(unit).is_some() && pricing.unit_fetch(unit).failed();
         // A request-less source never fails a fetch; its Out of date Unit hasn't been priced.
-        let not_priced = |unit: &UnitRow| {
-            let source = source_of(unit).filter(|source| !source.has_request)?;
+        let not_priced = |unit: &UnitRow, source: Option<&PricingSource>| {
+            let source = source.filter(|source| !source.has_request())?;
             unit.last_price()?;
             unit.is_out_of_date(Some(source.updates), now)
                 .then(msg::units_flag_price_due)
@@ -619,9 +619,9 @@ impl UnitsPagePresenter {
                     today: self.clock.today(),
                     out_of_date: out_of_date(unit),
                     fetch_failed: unit_failed(unit),
-                    not_priced: not_priced(unit).is_some(),
+                    not_priced: not_priced(unit, source_of(unit)).is_some(),
                     backfill: source_of(unit)
-                        .filter(|source| source.has_request)
+                        .filter(|source| source.has_request())
                         .and_then(|source| {
                             no_history_text(source, unit.id == base)
                                 .or_else(|| backfill_text(&pricing.unit_backfill(unit), now))
@@ -641,7 +641,7 @@ impl UnitsPagePresenter {
                 let inactive_tag = (!unit.is_active).then(msg::units_inactive);
                 let fetch_failed_tag =
                     (source.is_some() && fetch.failed()).then(msg::units_flag_fetch_failed);
-                let not_priced_tag = not_priced(unit);
+                let not_priced_tag = not_priced(unit, source);
                 let flags = [
                     base_flag.clone(),
                     inactive_tag.clone(),
@@ -825,10 +825,7 @@ impl UnitsPagePresenter {
     /// The actions `row` offers, `None` when the row is gone.
     fn actions(&self, row: UnitsRow) -> Option<Vec<MenuAction>> {
         let unit = self.ports.borrow().units().unit(row.unit())?;
-        let source = unit
-            .link
-            .as_ref()
-            .and_then(|link| self.pricing.linked(link));
+        let source = self.pricing.linked_unit(&unit);
         Some(MenuAction::for_unit(
             &unit,
             source.as_ref(),
@@ -914,8 +911,7 @@ impl UnitsPagePresenter {
         ports
             .units()
             .unit(id)
-            .and_then(|unit| unit.link)
-            .is_some_and(|link| self.pricing.linked(&link).is_none())
+            .is_some_and(|unit| unit.link.is_some() && self.pricing.linked_unit(&unit).is_none())
     }
 
     /// Whether Unit `id` is on a source this device has: the one Open source shows. A source this
@@ -926,8 +922,7 @@ impl UnitsPagePresenter {
         ports
             .units()
             .unit(id)
-            .and_then(|unit| unit.link)
-            .is_some_and(|link| self.pricing.linked(&link).is_some())
+            .is_some_and(|unit| self.pricing.linked_unit(&unit).is_some())
     }
 
     /// Add price source… for Unit `id`, while its link names a source this device lacks.
@@ -2254,7 +2249,6 @@ mod tests {
         /// A Custom source with no request, which only ever prices by hand.
         fn request_less(name: &str) -> PricingSource {
             PricingSource {
-                has_request: false,
                 address: None,
                 has_history: false,
                 ..crate::fake::custom_source(name, "")
@@ -2469,7 +2463,6 @@ mod tests {
         #[test]
         fn a_request_less_source_reminds_with_not_priced_past_twice_its_interval() {
             let hand = |updates| PricingSource {
-                has_request: false,
                 address: None,
                 has_history: false,
                 updates,
@@ -2743,7 +2736,6 @@ mod tests {
     fn a_unit_on_a_request_less_source_says_nothing_of_a_history_request() {
         let mut page = Page::new();
         page.pricing.add_source(PricingSource {
-            has_request: false,
             address: None,
             has_history: false,
             ..crate::fake::custom_source("By hand", "")

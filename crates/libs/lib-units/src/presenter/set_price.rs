@@ -444,7 +444,6 @@ mod tests {
         let (ports, shared) = sample();
         let fake = FakeUnitPricing::default();
         fake.add_source(PricingSource {
-            has_request: false,
             address: None,
             has_history: false,
             ..crate::fake::custom_source("By hand", "")

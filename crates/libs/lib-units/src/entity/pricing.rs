@@ -118,13 +118,16 @@ pub struct PricingSource {
     pub attribution: Option<String>,
     /// Where it is asked, the pane's URL fact; `None` for a source with no request.
     pub address: Option<String>,
-    /// Whether it has a request at all; a Custom source with none is only ever priced by hand.
-    pub has_request: bool,
     /// Whether it has a history request, without which a Unit on it never backfills.
     pub has_history: bool,
 }
 
 impl PricingSource {
+    /// Whether it has a request at all; a Custom source with none is only ever priced by hand.
+    pub fn has_request(&self) -> bool {
+        self.address.is_some()
+    }
+
     /// Whether a link naming `key` names this source: a fixed key exactly, a Custom source's name
     /// trimmed and ignoring case, as its uniqueness is judged.
     pub fn is_named_by(&self, key: &str) -> bool {
@@ -258,7 +261,6 @@ mod tests {
             reach: Vec::new(),
             attribution: None,
             address: None,
-            has_request: true,
             has_history: false,
         };
         assert!(source("coingecko").is_named_by("coingecko"));

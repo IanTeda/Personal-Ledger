@@ -225,7 +225,7 @@ impl PriceSourceTest {
         unit: &UnitRow,
     ) -> Option<Notice> {
         let catalogue = fetching.borrow().catalogue();
-        let source = catalogue.linked(unit.link.as_ref()?)?;
+        let source = catalogue.linked_unit(unit)?;
         let quote = ports.units().unit(unit.quote)?;
         Self::symbol_in_background(
             fetching,

@@ -111,7 +111,7 @@ impl PriceFetching {
         let mut rounds: Vec<(PriceSourceId, Vec<Wanted>)> = Vec::new();
         for unit in units_by_code(&units) {
             // A Unit with no link is priced by hand: never fetched.
-            let Some(source) = unit.link.as_ref().and_then(|link| catalogue.linked(link)) else {
+            let Some(source) = catalogue.linked_unit(unit) else {
                 continue;
             };
             if !self.due(unit, &source, base, today, now) {
@@ -636,11 +636,7 @@ mod tests {
         );
         assert!(!ledger.fetching().borrow().history_fetching(nzd.id));
         let catalogue = ledger.sources().catalogue();
-        let updates = nzd
-            .link
-            .as_ref()
-            .and_then(|link| catalogue.linked(link))
-            .map(|source| source.updates);
+        let updates = catalogue.linked_unit(&nzd).map(|source| source.updates);
         assert!(!nzd.is_out_of_date(updates, now()));
     }
 

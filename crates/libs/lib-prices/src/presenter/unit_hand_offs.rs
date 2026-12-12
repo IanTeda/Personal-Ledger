@@ -24,8 +24,7 @@ pub(super) fn not_on_device(
     ports
         .units()
         .unit(id)
-        .and_then(|unit| unit.link)
-        .is_some_and(|link| catalogue.linked(&link).is_none())
+        .is_some_and(|unit| unit.link.is_some() && catalogue.linked_unit(&unit).is_none())
 }
 
 /// Whether `f` fetches `unit`: it is active and its source fetches.
@@ -69,8 +68,7 @@ pub(super) fn fetch_unit<N: Notify + ?Sized>(
     if let Some(source) = ports
         .units()
         .unit(id)
-        .and_then(|unit| unit.link)
-        .and_then(|link| catalogue.linked(&link))
+        .and_then(|unit| catalogue.linked_unit(&unit))
     {
         notify.notify(Notice::Toast(
             ToastKind::Warning,

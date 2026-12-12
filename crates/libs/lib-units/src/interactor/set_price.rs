@@ -192,7 +192,6 @@ mod tests {
         let mut ports = InMemoryPorts::sample(test_support::now());
         let pricing = FakeUnitPricing::default();
         pricing.add_source(PricingSource {
-            has_request: false,
             address: None,
             has_history: false,
             ..crate::fake::custom_source("By hand", "")

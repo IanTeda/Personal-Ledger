@@ -436,9 +436,8 @@ impl UnitPricesPresenter {
         let Some(unit) = self.unit_row().filter(|_| self.pricing.fetches()) else {
             return vec![Grain::Week];
         };
-        unit.link
-            .as_ref()
-            .and_then(|link| self.pricing.linked(link))
+        self.pricing
+            .linked_unit(&unit)
             .map_or_else(|| vec![Grain::Week], |source| source.grains)
     }
 
@@ -474,7 +473,7 @@ impl UnitPricesPresenter {
         if !self.pricing.fetches() {
             return None;
         }
-        let source = self.pricing.linked(unit.link.as_ref()?)?;
+        let source = self.pricing.linked_unit(&unit)?;
         let reach = source.reach(self.grain)?;
         let (first, _) = fine_window(self.grain, self.today(), self.fine_back.saturating_add(1));
         (first
@@ -521,10 +520,9 @@ impl UnitPricesPresenter {
             });
             return (shown, empty);
         }
-        let name = unit
-            .link
-            .as_ref()
-            .and_then(|link| self.pricing.linked(link))
+        let name = self
+            .pricing
+            .linked_unit(unit)
             .map_or_else(String::new, |source| source.name);
         let window_empty = || match self.grain {
             Grain::Hour => msg::units_prices_window_empty_hour(),
@@ -941,7 +939,6 @@ mod tests {
         let (ports, shared) = sample();
         let pricing = FakeUnitPricing::default();
         pricing.add_source(crate::PricingSource {
-            has_request: false,
             address: None,
             has_history: false,
             ..crate::fake::custom_source("By hand", "")

@@ -176,31 +176,22 @@ pub struct SourceMenu {
 
 /// A source's actions in menu order, the destructive one last: a
 /// built-in Test and Edit, a Custom source Delete too. With `fetching`, Fetch price now comes first.
-pub fn source_actions(kind: SourceKind, fetching: bool) -> Vec<MenuAction> {
+/// A source with no request (`requested` false), a Custom one priced by hand, never fetches, so it offers neither
+/// Test nor Fetch price now.
+pub fn source_actions(kind: SourceKind, requested: bool, fetching: bool) -> Vec<MenuAction> {
     let mut actions = Vec::new();
+    let fetches = requested && fetching;
     match kind {
         SourceKind::BuiltIn => {
-            actions.extend(fetching.then_some(MenuAction::FetchNow));
-            actions.extend([MenuAction::TestSource, MenuAction::EditSource]);
+            actions.extend(fetches.then_some(MenuAction::FetchNow));
+            actions.extend(requested.then_some(MenuAction::TestSource));
+            actions.push(MenuAction::EditSource);
         }
         SourceKind::Custom => {
-            actions.extend(fetching.then_some(MenuAction::FetchNow));
-            actions.extend([
-                MenuAction::TestSource,
-                MenuAction::EditSource,
-                MenuAction::DeleteSource,
-            ]);
+            actions.extend(fetches.then_some(MenuAction::FetchNow));
+            actions.extend(requested.then_some(MenuAction::TestSource));
+            actions.extend([MenuAction::EditSource, MenuAction::DeleteSource]);
         }
-    }
-    actions
-}
-
-/// What `source`'s row offers, as [`source_actions`] lists them for its kind: a request-less Custom
-/// source, priced by hand, never fetches, so it offers neither Test nor Fetch price now.
-pub(super) fn actions_of_source(source: &PriceSource<'_>, fetching: bool) -> Vec<MenuAction> {
-    let mut actions = source_actions(SourceKind::of(source), fetching);
-    if source.endpoint().is_none() {
-        actions.retain(|action| !matches!(action, MenuAction::TestSource | MenuAction::FetchNow));
     }
     actions
 }
@@ -433,7 +424,13 @@ impl PriceSourcesTablePresenter {
             .map(|source| source_line(&facts, source, selection == Some(source.id)))
             .collect();
         let selected = selection.and_then(|id| sources.iter().find(|source| source.id == id));
-        let actions_of = |source: &PriceSource<'_>| actions_of_source(source, fetching_on);
+        let actions_of = |source: &PriceSource<'_>| {
+            source_actions(
+                SourceKind::of(source),
+                source.endpoint().is_some(),
+                fetching_on,
+            )
+        };
         let entries = |source: &PriceSource<'_>| {
             actions_of(source)
                 .iter()
@@ -503,7 +500,11 @@ impl PriceSourcesTablePresenter {
     fn actions(&self, id: PriceSourceId) -> Option<Vec<MenuAction>> {
         let catalogue = self.sources.catalogue();
         let source = catalogue.source(id)?;
-        Some(actions_of_source(&source, self.fetching.is_some()))
+        Some(source_actions(
+            SourceKind::of(&source),
+            source.endpoint().is_some(),
+            self.fetching.is_some(),
+        ))
     }
 
     fn run_on_selection(&mut self, action: MenuAction, router: &mut dyn PriceSourcesRouter) {
@@ -1250,6 +1251,25 @@ mod tests {
         };
         assert!(values.rows.is_empty());
         assert_eq!(values.empty.as_deref(), Some("No units use this source."));
+    }
+
+    #[test]
+    fn source_actions_for_a_request_less_source_list_neither_test_nor_fetch_now() {
+        for kind in [SourceKind::BuiltIn, SourceKind::Custom] {
+            let actions = source_actions(kind, false, true);
+            assert!(!actions.contains(&MenuAction::TestSource), "{kind:?}");
+            assert!(!actions.contains(&MenuAction::FetchNow), "{kind:?}");
+            assert!(actions.contains(&MenuAction::EditSource), "{kind:?}");
+        }
+        assert_eq!(
+            source_actions(SourceKind::Custom, true, true),
+            [
+                MenuAction::FetchNow,
+                MenuAction::TestSource,
+                MenuAction::EditSource,
+                MenuAction::DeleteSource
+            ]
+        );
     }
 
     #[test]

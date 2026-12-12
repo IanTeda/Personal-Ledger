@@ -597,7 +597,6 @@ pub fn pricing_source(source: &PriceSource<'_>) -> PricingSource {
         address: source
             .endpoint()
             .map(|endpoint| endpoint.address.to_string()),
-        has_request: source.endpoint().is_some(),
         has_history: source
             .endpoint()
             .is_some_and(|endpoint| endpoint.history.is_some()),
@@ -752,27 +751,6 @@ pub fn override_built_in(
         None => records.push(record.clone()),
     }
     record
-}
-
-/// Rewrites Custom source `id`, keeping its endpoint when `endpoint` is `None`. Returns the record
-/// written, or `None` when no Custom source has `id`.
-pub fn edit_custom_source(
-    records: &mut [PriceSourceRecord],
-    id: PriceSourceId,
-    name: String,
-    updates: Updates,
-    endpoint: Option<Endpoint>,
-) -> Option<PriceSourceRecord> {
-    let source = records.iter_mut().find_map(|record| match record {
-        PriceSourceRecord::Custom(source) if source.id == id => Some(source),
-        _ => None,
-    })?;
-    source.name = name;
-    source.updates = updates;
-    if let Some(endpoint) = endpoint {
-        source.endpoint = Some(endpoint);
-    }
-    Some(PriceSourceRecord::Custom(source.clone()))
 }
 
 /// Removes Custom source `id` and returns it, or `None` when no Custom source has `id`.
@@ -980,26 +958,6 @@ mod tests {
             Some(now - std::time::Duration::from_mins(5))
         );
         assert_eq!(last_fetched(&units, &source(FRANKFURTER)), None);
-    }
-
-    #[test]
-    fn editing_a_custom_source_keeps_its_endpoint_unless_given_one() {
-        let mut records = Vec::new();
-        let added = add_custom_source(&mut records, "Mine".into(), endpoint(), Updates::Daily);
-        let edited =
-            edit_custom_source(&mut records, added.id, "Ours".into(), Updates::Hourly, None)
-                .unwrap();
-        let PriceSourceRecord::Custom(edited) = edited else {
-            panic!("a Custom source stays Custom");
-        };
-        assert_eq!(
-            (edited.name.as_str(), edited.updates),
-            ("Ours", Updates::Hourly)
-        );
-        assert_eq!(edited.endpoint, Some(endpoint()));
-        assert!(
-            edit_custom_source(&mut records, COINGECKO, "x".into(), Updates::Daily, None).is_none()
-        );
     }
 
     #[test]

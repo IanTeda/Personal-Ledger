@@ -60,7 +60,7 @@ impl LedgerPricing {
         f: impl FnOnce(&PriceSource<'_>) -> Option<T>,
     ) -> Option<T> {
         let catalogue = self.fetching.borrow().catalogue();
-        let source = catalogue.linked(unit.link.as_ref()?)?;
+        let source = catalogue.linked_unit(unit)?;
         f(&source)
     }
 }
