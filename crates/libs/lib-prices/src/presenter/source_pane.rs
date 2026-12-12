@@ -11,7 +11,7 @@ use lib_units::presenter::{
 };
 
 use super::fetch_text::last_fetched;
-use super::price_sources_table::{SourceKind, source_actions};
+use super::price_sources_table::{SourceKind, source_offers};
 use crate::fetching::PriceFetching;
 use crate::protocols::{KeyState, SourceCatalogue};
 use crate::{PriceSource, PriceSourceAuth, SourceOrigin, msg};
@@ -64,8 +64,7 @@ fn source_group<E>(
     button: fn(MenuAction, PriceSourceId) -> E,
 ) -> SourceGroup<E> {
     let heading = lib_units::msg::units_price_sources_heading();
-    let kind = SourceKind::of(source);
-    let actions = source_actions(kind, source.endpoint().is_some(), input.fetching.is_some());
+    let actions = source_offers(source, input.fetching.is_some());
     // A request-less Custom source has no request to show, only its title and what it offers.
     let Some(endpoint) = source.endpoint() else {
         return SourceGroup {
@@ -118,7 +117,7 @@ fn source_group<E>(
             endpoint.price_path.to_string(),
         ),
     ];
-    let custom = kind == SourceKind::Custom;
+    let custom = SourceKind::of(source) == SourceKind::Custom;
     if custom {
         // The key parameter's name, never the key, which shows only as the API key fact below.
         let (auth, key_param) = match &endpoint.auth {

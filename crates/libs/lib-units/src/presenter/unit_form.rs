@@ -875,11 +875,7 @@ mod tests {
     #[test]
     fn choosing_a_request_less_source_hides_the_symbol() {
         let (_, ports, sources) = sourced();
-        let hand = crate::PricingSource {
-            address: None,
-            has_history: false,
-            ..crate::fake::custom_source("By hand", "")
-        };
+        let hand = crate::fake::request_less_source("By hand");
         sources.add_source(hand.clone());
         let mut form =
             UnitFormPresenter::add(ports, sources.clone(), form_clock(), DialogKeys::default());

@@ -23,7 +23,7 @@ impl FetchAll {
             .catalogue()
             .sources()
             .iter()
-            .filter(|source| source.endpoint().is_some())
+            .filter(|source| source.has_request())
             .map(|source| source.id)
             .collect();
         ids.into_iter()

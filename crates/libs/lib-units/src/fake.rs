@@ -429,6 +429,15 @@ pub fn custom_source(name: &str, address: &str) -> PricingSource {
     }
 }
 
+/// A Custom source named `name` with no request, priced only by hand, pricing every Kind.
+pub fn request_less_source(name: &str) -> PricingSource {
+    PricingSource {
+        address: None,
+        has_history: false,
+        ..custom_source(name, "")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

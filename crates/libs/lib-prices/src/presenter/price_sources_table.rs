@@ -196,6 +196,11 @@ pub fn source_actions(kind: SourceKind, requested: bool, fetching: bool) -> Vec<
     actions
 }
 
+/// What `source` offers, as [`source_actions`] lists them for its kind and request.
+pub(super) fn source_offers(source: &PriceSource<'_>, fetching: bool) -> Vec<MenuAction> {
+    source_actions(SourceKind::of(source), source.has_request(), fetching)
+}
+
 pub struct PriceSourcesTablePresenter {
     ports: SharedPorts,
     sources: SharedPriceSources,
@@ -424,13 +429,7 @@ impl PriceSourcesTablePresenter {
             .map(|source| source_line(&facts, source, selection == Some(source.id)))
             .collect();
         let selected = selection.and_then(|id| sources.iter().find(|source| source.id == id));
-        let actions_of = |source: &PriceSource<'_>| {
-            source_actions(
-                SourceKind::of(source),
-                source.endpoint().is_some(),
-                fetching_on,
-            )
-        };
+        let actions_of = |source: &PriceSource<'_>| source_offers(source, fetching_on);
         let entries = |source: &PriceSource<'_>| {
             actions_of(source)
                 .iter()
@@ -500,11 +499,7 @@ impl PriceSourcesTablePresenter {
     fn actions(&self, id: PriceSourceId) -> Option<Vec<MenuAction>> {
         let catalogue = self.sources.catalogue();
         let source = catalogue.source(id)?;
-        Some(source_actions(
-            SourceKind::of(&source),
-            source.endpoint().is_some(),
-            self.fetching.is_some(),
-        ))
+        Some(source_offers(&source, self.fetching.is_some()))
     }
 
     fn run_on_selection(&mut self, action: MenuAction, router: &mut dyn PriceSourcesRouter) {
@@ -652,7 +647,7 @@ pub(super) fn source_line(
 ) -> SourceLine {
     let ledger_open = facts.units.is_some();
     let fetched = facts.units.and_then(|units| last_fetched(units, source));
-    let fetches = source.endpoint().is_some();
+    let fetches = source.has_request();
     let asked = facts
         .fetching
         .is_some_and(|fetching| fetching.source_asked_for(source.id));

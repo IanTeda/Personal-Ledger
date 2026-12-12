@@ -938,11 +938,7 @@ mod tests {
     fn set_price_opens_its_dialog_for_a_unit_on_a_request_less_source() {
         let (ports, shared) = sample();
         let pricing = FakeUnitPricing::default();
-        pricing.add_source(crate::PricingSource {
-            address: None,
-            has_history: false,
-            ..crate::fake::custom_source("By hand", "")
-        });
+        pricing.add_source(crate::fake::request_less_source("By hand"));
         let mut btc = ports.borrow().units.unit(UnitId::SEED_BTC).expect("sample");
         btc.link = Some(crate::PriceLink {
             source: "By hand".into(),

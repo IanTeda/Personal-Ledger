@@ -60,9 +60,9 @@ mod tests {
     use lib_core::TimeOfDay;
 
     use super::*;
+    use crate::PriceLink;
     use crate::fake::{FakeUnitPricing, InMemoryPorts};
     use crate::presenter::test_support;
-    use crate::{PriceLink, PricingSource};
 
     fn at(y: i32, m: u8, d: u8) -> Timestamp {
         Timestamp::at(Date::ymd(y, m, d), TimeOfDay::hms(9, 0, 0))
@@ -191,11 +191,7 @@ mod tests {
     {
         let mut ports = InMemoryPorts::sample(test_support::now());
         let pricing = FakeUnitPricing::default();
-        pricing.add_source(PricingSource {
-            address: None,
-            has_history: false,
-            ..crate::fake::custom_source("By hand", "")
-        });
+        pricing.add_source(crate::fake::request_less_source("By hand"));
         let mut vas = ports.units.unit(UnitId::SEED_VAS).unwrap();
         vas.link = Some(PriceLink {
             source: "By hand".into(),

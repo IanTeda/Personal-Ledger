@@ -2246,19 +2246,12 @@ mod tests {
             );
         }
 
-        /// A Custom source with no request, which only ever prices by hand.
-        fn request_less(name: &str) -> PricingSource {
-            PricingSource {
-                address: None,
-                has_history: false,
-                ..crate::fake::custom_source(name, "")
-            }
-        }
-
         #[test]
         fn a_unit_on_a_request_less_source_offers_set_price_not_fetch_and_t_opens_nothing() {
             let mut on = fetching();
-            on.page.pricing.add_source(request_less("By hand"));
+            on.page
+                .pricing
+                .add_source(crate::fake::request_less_source("By hand"));
             for unit in &mut on.page.ports.borrow_mut().units.units {
                 if unit.id == on.eur {
                     unit.link = Some(PriceLink {
@@ -2463,10 +2456,8 @@ mod tests {
         #[test]
         fn a_request_less_source_reminds_with_not_priced_past_twice_its_interval() {
             let hand = |updates| PricingSource {
-                address: None,
-                has_history: false,
                 updates,
-                ..crate::fake::custom_source("By hand", "")
+                ..crate::fake::request_less_source("By hand")
             };
             let reading = |updates: crate::Updates, hours: u64| {
                 let mut page = Page::new();
@@ -2735,11 +2726,8 @@ mod tests {
     #[test]
     fn a_unit_on_a_request_less_source_says_nothing_of_a_history_request() {
         let mut page = Page::new();
-        page.pricing.add_source(PricingSource {
-            address: None,
-            has_history: false,
-            ..crate::fake::custom_source("By hand", "")
-        });
+        page.pricing
+            .add_source(crate::fake::request_less_source("By hand"));
         for unit in &mut page.ports.borrow_mut().units.units {
             if unit.id == UnitId::SEED_VAS {
                 unit.link = Some(PriceLink {

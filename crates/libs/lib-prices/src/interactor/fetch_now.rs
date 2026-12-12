@@ -50,7 +50,7 @@ impl FetchNow {
         // A Unit with no link is priced by hand, which nothing fetches.
         let link = unit.link.ok_or(Error::NotFetched)?;
         let source = catalogue.linked(&link).ok_or(Error::PriceSourceGone)?;
-        if source.endpoint().is_none() {
+        if !source.has_request() {
             return Err(Error::NotFetched);
         }
         let quote = ports.units().unit(unit.quote).ok_or(Error::QuoteGone)?;

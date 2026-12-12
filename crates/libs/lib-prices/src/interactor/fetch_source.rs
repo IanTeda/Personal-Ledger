@@ -49,7 +49,7 @@ impl FetchSource {
     ) -> Result<usize> {
         let catalogue = fetching.catalogue();
         let source = catalogue.source(self.id).ok_or(Error::PriceSourceGone)?;
-        if source.endpoint().is_none() {
+        if !source.has_request() {
             return Err(Error::NotFetched);
         }
         if fetching.source_in_flight(self.id) {

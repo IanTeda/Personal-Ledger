@@ -143,7 +143,7 @@ impl PriceFetching {
     ) -> bool {
         unit.is_active
             && unit.id != base
-            && source.endpoint().is_some()
+            && source.has_request()
             && !self.source_in_flight(source.id)
             && !self.fine_in_flight(source.id)
             && !self.last.source_backing_off(source, now)

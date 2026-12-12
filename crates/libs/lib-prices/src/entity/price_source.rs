@@ -566,6 +566,11 @@ impl<'a> PriceSource<'a> {
             SourceOrigin::Custom(source) => source.endpoint.as_ref(),
         }
     }
+
+    /// Whether it has a request at all; a Custom source with none is only ever priced by hand.
+    pub fn has_request(&self) -> bool {
+        self.endpoint().is_some()
+    }
 }
 
 /// `source` as the Units Presenters read it ([`PricingSource`]): its link key, name, Kinds and

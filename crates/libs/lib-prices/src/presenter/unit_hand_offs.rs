@@ -32,7 +32,7 @@ pub(super) fn fetches(unit: &UnitRow, sources: &[PriceSource<'_>]) -> bool {
     unit.is_active
         && sources
             .iter()
-            .any(|source| source.links(unit) && source.endpoint().is_some())
+            .any(|source| source.links(unit) && source.has_request())
 }
 
 /// Asks Unit `id`'s source for its price; the response writes it. A Unit fetching isn't offered

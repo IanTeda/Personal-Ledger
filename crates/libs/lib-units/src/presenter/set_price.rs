@@ -316,9 +316,9 @@ mod tests {
 
     use super::super::test_support::{clock, hints, now, pairs, sample};
     use super::*;
+    use crate::PriceLink;
     use crate::fake::{FakeUnitPricing, RecordingRouter, RouterCall};
     use crate::protocols::UnitRepository as _;
-    use crate::{PriceLink, PricingSource};
 
     fn send(dialog: &mut SetPricePresenter, events: Vec<SetPriceEvent>) -> Vec<RouterCall> {
         let mut router = RecordingRouter::default();
@@ -443,11 +443,7 @@ mod tests {
     fn a_unit_on_a_request_less_source_opens_and_takes_a_price() {
         let (ports, shared) = sample();
         let fake = FakeUnitPricing::default();
-        fake.add_source(PricingSource {
-            address: None,
-            has_history: false,
-            ..crate::fake::custom_source("By hand", "")
-        });
+        fake.add_source(crate::fake::request_less_source("By hand"));
         let mut btc = ports
             .borrow()
             .units
