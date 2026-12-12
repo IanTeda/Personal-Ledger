@@ -35,7 +35,7 @@ use crate::keymap::{
     UNITS_PAGE_BINDINGS, unit_prices_keymap,
 };
 use crate::protocols::{SharedPorts, UnitPricing, UnitsDialog, UnitsRouter};
-use crate::{PricingSource, PricingState, UnitBackfill, UnitRow, msg, units_by_code};
+use crate::{PricingSource, PricingState, UnitBackfill, UnitFetch, UnitRow, msg, units_by_code};
 
 /// A row of the Units table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -634,9 +634,13 @@ impl UnitsPagePresenter {
         let unit_lines = rows
             .iter()
             .map(|PricedUnit { unit, state }| {
-                // Read once per row: the fetch facts are built.
+                // Read once per row: only a fetched Unit has fetch facts to build.
                 let source = state.source();
-                let fetch = pricing.unit_fetch(unit);
+                let fetch = if state.fetched().is_some() {
+                    pricing.unit_fetch(unit)
+                } else {
+                    UnitFetch::default()
+                };
                 let base_flag = (unit.id == base).then(msg::units_flag_base);
                 let inactive_tag = (!unit.is_active).then(msg::units_inactive);
                 let fetch_failed_tag = (state.fetched().is_some() && fetch.failed())
@@ -2822,5 +2826,44 @@ mod tests {
         assert_eq!(Some(&**group), page.view().history.as_ref());
         assert_eq!(group.open_hint, "o all prices");
         assert_eq!(group.pane_hint.as_deref(), Some("o opens all 52 weeks"));
+    }
+
+    #[test]
+    fn rendering_the_page_asks_for_fetch_facts_only_of_units_on_a_source_with_a_request() {
+        let (ports, shared) = test_support::sample();
+        let pricing = Rc::new(FakeUnitPricing::default());
+        let presenter = UnitsPagePresenter::new(
+            shared,
+            pricing.clone(),
+            clock(),
+            &KeyBindingConfig::default(),
+        );
+        let page = Page {
+            ports: ports.clone(),
+            pricing: pricing.clone(),
+            presenter,
+            router: RecordingRouter::default(),
+        };
+        let sources = pricing.sources();
+        let fetched: Vec<UnitId> = ports
+            .borrow()
+            .units
+            .units
+            .iter()
+            .filter(|unit| PricingState::among(unit, &sources).fetched().is_some())
+            .map(|unit| unit.id)
+            .collect();
+        assert!(
+            fetched.contains(&UnitId::SEED_BTC),
+            "the contrast: CoinGecko fetches"
+        );
+
+        page.view();
+
+        let mut asks = pricing.fetch_asks();
+        asks.sort();
+        let mut expected = fetched;
+        expected.sort();
+        assert_eq!(asks, expected);
     }
 }

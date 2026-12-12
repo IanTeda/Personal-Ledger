@@ -269,6 +269,7 @@ pub struct FakeUnitPricing {
     backfill: RefCell<HashMap<UnitId, UnitBackfill>>,
     fine: RefCell<HashMap<(UnitId, Grain, Date), FineState>>,
     fine_asks: RefCell<Vec<FineAsk>>,
+    fetch_asks: RefCell<Vec<UnitId>>,
 }
 
 impl FakeUnitPricing {
@@ -336,6 +337,11 @@ impl FakeUnitPricing {
     pub fn fine_asks(&self) -> Vec<FineAsk> {
         self.fine_asks.borrow().clone()
     }
+
+    /// The Unit of every `unit_fetch` call, in order.
+    pub fn fetch_asks(&self) -> Vec<UnitId> {
+        self.fetch_asks.borrow().clone()
+    }
 }
 
 impl UnitPricing for FakeUnitPricing {
@@ -344,6 +350,7 @@ impl UnitPricing for FakeUnitPricing {
     }
 
     fn unit_fetch(&self, unit: &UnitRow) -> UnitFetch {
+        self.fetch_asks.borrow_mut().push(unit.id);
         self.fetch
             .borrow()
             .get(&unit.id)
