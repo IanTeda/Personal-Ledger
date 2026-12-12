@@ -57,6 +57,25 @@ pub(super) fn pane_of<E>(
     with_activity_of(input.activity, groups)
 }
 
+/// The Updates fact, shown for every source.
+fn updates_fact(source: &PriceSource<'_>) -> Option<Fact> {
+    Some(Fact::plain(
+        lib_units::msg::units_price_source_field_updates(),
+        updates_label(source.updates),
+    ))
+}
+
+/// A Custom source's note as plain text, none for a built-in or a source with no note.
+fn note_fact(source: &PriceSource<'_>) -> Option<Fact> {
+    match source.origin {
+        SourceOrigin::Custom(custom) => custom
+            .note
+            .as_deref()
+            .map(|note| Fact::plain(msg::prices_price_source_field_note(), note.to_string())),
+        SourceOrigin::BuiltIn(_) => None,
+    }
+}
+
 /// A selected Price Source's PRICE SOURCE: what its Edit Dialog shows, read-only.
 fn source_group<E>(
     input: &PaneInput<'_>,
@@ -71,7 +90,10 @@ fn source_group<E>(
             heading,
             title: Some(source.name.to_string()),
             meta: None,
-            facts: Vec::new(),
+            facts: vec![updates_fact(source), note_fact(source)]
+                .into_iter()
+                .flatten()
+                .collect(),
             note: None,
             attribution: None,
             buttons: buttons(&actions, |action| button(action, source.id)),
@@ -142,10 +164,8 @@ fn source_group<E>(
         };
         facts.push(Fact::plain(msg::prices_pane_api_key(), state));
     }
-    facts.push(Fact::plain(
-        lib_units::msg::units_price_source_field_updates(),
-        updates_label(source.updates),
-    ));
+    facts.extend(updates_fact(source));
+    facts.extend(note_fact(source));
     facts.push(Fact::plain(
         lib_units::msg::units_column_last_updated(),
         crate::last_fetched(input.units, source)

@@ -1372,6 +1372,12 @@ fn n_adds_a_request_less_source_on_which_t_and_f_are_unavailable(app: &mut TestA
         ui.conf()
     );
     select(&mut ui, "House");
+    ui.resize_to(WindowSize::XLarge);
+    let facts = source_facts(&mut ui);
+    assert!(
+        facts.contains(&("Note".to_string(), "valuation".to_string())),
+        "{facts:?}"
+    );
     let view = page(&mut ui);
     let house = view
         .rows

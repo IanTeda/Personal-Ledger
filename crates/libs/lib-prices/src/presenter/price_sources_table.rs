@@ -1321,6 +1321,74 @@ mod tests {
         );
     }
 
+    fn labelled(group: &SourceGroup<PriceSourcesTableEvent>) -> Vec<(String, String)> {
+        group
+            .facts
+            .iter()
+            .map(|fact| (fact.label.clone(), fact.value.clone()))
+            .collect()
+    }
+
+    fn custom_with_note(
+        page: &Page,
+        name: &str,
+        endpoint: Option<crate::Endpoint>,
+        note: Option<&str>,
+    ) -> crate::CustomSource {
+        crate::interactor::AddPriceSource {
+            note: note.map(Into::into),
+            name: name.into(),
+            endpoint,
+            updates: crate::Updates::Daily,
+        }
+        .run(&*page.sources)
+        .unwrap()
+    }
+
+    #[test]
+    fn a_request_less_custom_sources_pane_shows_updates_and_its_note() {
+        let mut page = docked();
+        let noted = custom_with_note(&page, "House", None, Some("valuation"));
+        let bare = custom_with_note(&page, "Boat", None, None);
+
+        page.send(PriceSourcesTableEvent::Select(noted.id));
+        let facts = labelled(&source_group(&pane(&page)));
+        assert_eq!(
+            facts,
+            [
+                ("Updates".to_string(), "Daily".to_string()),
+                ("Note".to_string(), "valuation".to_string())
+            ]
+        );
+
+        page.send(PriceSourcesTableEvent::Select(bare.id));
+        let facts = labelled(&source_group(&pane(&page)));
+        assert_eq!(facts, [("Updates".to_string(), "Daily".to_string())]);
+    }
+
+    #[test]
+    fn a_custom_source_with_a_request_shows_its_note_after_updates_and_a_built_in_none() {
+        let mut page = docked();
+        let mut endpoint = crate::built_in(COINGECKO).unwrap().endpoint.clone();
+        endpoint.auth = crate::PriceSourceAuth::None;
+        let custom = custom_with_note(&page, "broker", Some(endpoint), Some("see site"));
+        page.send(PriceSourcesTableEvent::Select(custom.id));
+        let facts = labelled(&source_group(&pane(&page)));
+        let at = |label: &str| facts.iter().position(|(l, _)| l == label);
+        assert_eq!(
+            facts
+                .iter()
+                .find(|(l, _)| l == "Note")
+                .map(|(_, v)| v.as_str()),
+            Some("see site")
+        );
+        assert!(at("Updates") < at("Note"));
+
+        page.send(PriceSourcesTableEvent::Select(COINGECKO));
+        let facts = labelled(&source_group(&pane(&page)));
+        assert!(facts.iter().all(|(l, _)| l != "Note"));
+    }
+
     #[test]
     fn a_custom_sources_pane_shows_its_key_parameter_but_never_the_key() {
         let mut page = docked();
