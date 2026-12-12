@@ -117,19 +117,41 @@ pub struct UnitFormViewModel {
 /// A Price Source as the Source select offers it, or None, the first option.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct SourceOption {
-    /// `None` for None, the option for no source.
-    id: Option<PriceSourceId>,
+    choice: SourceChoice,
     /// What a link names it by ([`crate::PricingSource::link_key`]); `None` for None, which
     /// leaves the Unit with no link.
     key: Option<String>,
-    /// A source the edited Unit's link names that this device lacks: kept, marked, as the
-    /// current choice, so saving never rewrites the link.
-    missing: bool,
-    /// Whether a Unit on it is priced by hand, with no Symbol to ask for: None, and a Custom source
-    /// with no request.
-    by_hand: bool,
     label: String,
     kinds: Vec<UnitKind>,
+}
+
+/// What a Source option is: one of four states, not flags.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SourceChoice {
+    /// The option for no source.
+    None,
+    /// A source the edited Unit's link names that this device lacks: kept, marked, as the
+    /// current choice, so saving never rewrites the link. Holds the one id the Select matches on.
+    NotOnDevice(PriceSourceId),
+    /// A Custom source with no request: priced by hand, with no Symbol to ask for.
+    ByHand(PriceSourceId),
+    /// A source with a request to ask a Symbol of.
+    Fetched(PriceSourceId),
+}
+
+impl SourceChoice {
+    /// The Select's value for this option.
+    fn id(self) -> Option<PriceSourceId> {
+        match self {
+            Self::None => None,
+            Self::NotOnDevice(id) | Self::ByHand(id) | Self::Fetched(id) => Some(id),
+        }
+    }
+
+    /// Whether a Unit on it is priced by hand: None, and a request-less source.
+    fn by_hand(self) -> bool {
+        matches!(self, Self::None | Self::ByHand(_))
+    }
 }
 
 pub struct UnitFormPresenter {
@@ -207,16 +229,14 @@ impl UnitFormPresenter {
                 // choice, an option of its own offered for every Kind (`GLOSSARY.md`'s not on
                 // this device).
                 .unwrap_or_else(|| {
-                    let id = Some(PriceSourceId::new());
+                    let id = PriceSourceId::new();
                     form.sources.push(SourceOption {
-                        id,
+                        choice: SourceChoice::NotOnDevice(id),
                         label: msg::units_source_not_on_device(&link.source),
                         key: Some(link.source.clone()),
-                        missing: true,
-                        by_hand: false,
                         kinds: UnitKind::all().to_vec(),
                     });
-                    id
+                    Some(id)
                 }),
         };
         // Built anew rather than chosen, so a stored source that can't price the Kind shows.
@@ -239,19 +259,19 @@ impl UnitFormPresenter {
             // None is labelled first so a Custom source named the same takes the suffix.
             let mut seen = vec![none.clone()];
             let sources = std::iter::once(SourceOption {
-                id: None,
+                choice: SourceChoice::None,
                 key: None,
-                missing: false,
-                by_hand: true,
                 label: none,
                 kinds: UnitKind::all().to_vec(),
             })
             .chain(pricing.sources().iter().map(|source| {
                 SourceOption {
-                    id: Some(source.id),
+                    choice: if source.has_request() {
+                        SourceChoice::Fetched(source.id)
+                    } else {
+                        SourceChoice::ByHand(source.id)
+                    },
                     key: Some(source.link_key.clone()),
-                    missing: false,
-                    by_hand: !source.has_request(),
                     label: unique_label(&source.name, &mut seen),
                     kinds: UnitKind::all()
                         .iter()
@@ -394,8 +414,11 @@ impl Presenter for UnitFormPresenter {
                 .quote
                 .view(msg::units_field_quote(), self.focused == UnitField::Quote),
             // A source not on this device has nothing to test with.
-            test_price: (fetching && !self.chosen_source().is_some_and(|source| source.missing))
-                .then(msg::units_test_price),
+            test_price: (fetching
+                && !self
+                    .chosen_source()
+                    .is_some_and(|source| matches!(source.choice, SourceChoice::NotOnDevice(_))))
+            .then(msg::units_test_price),
             list: self
                 .focused_select()
                 .map(AnySelect::list)
@@ -656,7 +679,7 @@ impl UnitFormPresenter {
             .iter()
             .filter(|source| source.kinds.contains(&kind))
             .map(|source| Choice {
-                value: source.id,
+                value: source.choice.id(),
                 label: source.label.clone(),
             })
             .collect()
@@ -665,7 +688,7 @@ impl UnitFormPresenter {
     fn source_label(&self) -> &str {
         self.sources
             .iter()
-            .find(|source| Some(&source.id) == self.source.chosen())
+            .find(|source| Some(&source.choice.id()) == self.source.chosen())
             .map_or("", |source| source.label.as_str())
     }
 
@@ -678,13 +701,14 @@ impl UnitFormPresenter {
     fn chosen_source(&self) -> Option<&SourceOption> {
         self.sources
             .iter()
-            .find(|source| Some(&source.id) == self.source.chosen())
+            .find(|source| Some(&source.choice.id()) == self.source.chosen())
     }
 
     /// Whether the chosen source has a request to ask a Symbol of: not None, and not a Custom
     /// source with no request.
     fn fetching(&self) -> bool {
-        self.chosen_source().is_some_and(|source| !source.by_hand)
+        self.chosen_source()
+            .is_some_and(|source| !source.choice.by_hand())
     }
 
     /// Whether `field` is on screen: None and a request-less source hide the Symbol.
