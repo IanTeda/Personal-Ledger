@@ -213,7 +213,7 @@ fn values_group(input: &PaneInput<'_>, source: &PriceSource<'_>) -> ValuesGroup 
         .filter(|unit| source.links(unit))
         .map(|unit| {
             let quote = unit_of(input.units, unit.quote);
-            let symbol = crate::entity::link_symbol(unit);
+            let symbol = unit.link_symbol();
             let symbol =
                 (!symbol.is_empty()).then(|| (msg::prices_pane_symbol(), symbol.to_string()));
             let quoted_in = msg::prices_pane_quoted_in(&code_of(input.units, unit.quote));

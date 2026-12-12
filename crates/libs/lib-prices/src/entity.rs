@@ -5,7 +5,6 @@ mod price_source;
 
 #[cfg(test)]
 pub(crate) use price_source::LinkKeyOf;
-pub(crate) use price_source::link_symbol;
 pub use price_source::{
     BUILT_IN_SOURCES, BatchRequest, BuiltInOverride, BuiltInSource, COINGECKO, CustomSource,
     Endpoint, FRANKFURTER, HistoryEndpoint, HistoryRef, KeyHelp, KeyPlacement, PriceSource,

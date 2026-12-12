@@ -500,10 +500,7 @@ impl<'a> PriceSource<'a> {
     /// Whether a link naming `key` names this source: a fixed key exactly, a Custom source's name
     /// trimmed and ignoring case, as its uniqueness is judged.
     pub fn is_named_by(&self, key: &str) -> bool {
-        match self.origin {
-            SourceOrigin::BuiltIn(_) => self.link_key() == key,
-            SourceOrigin::Custom(source) => same_name(&source.name, key),
-        }
+        lib_units::link_names(self.link_key(), key)
     }
 
     /// Whether `unit`'s link names this source; never for a Unit with no link.
@@ -689,11 +686,6 @@ pub fn sources_for_kind<'a>(
         .into_iter()
         .filter(|source| source.prices(kind))
         .collect()
-}
-
-/// What `unit`'s link calls it, filling a request's `{symbol}`; empty for a Unit with no link.
-pub(crate) fn link_symbol(unit: &UnitRow) -> &str {
-    unit.link.as_ref().map_or("", |link| link.symbol.as_str())
 }
 
 /// When `source` last fetched a price for any of its Units, or `None` when it has not fetched

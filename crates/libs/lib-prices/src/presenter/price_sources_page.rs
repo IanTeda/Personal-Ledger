@@ -620,12 +620,7 @@ impl PriceSourcesPagePresenter {
             if let Some(unit) = first {
                 let refusal = PriceSourceTest::in_background(&tests, &self.clock, &*ports, &unit);
                 drop(ports);
-                self.tested(
-                    refusal,
-                    source.name,
-                    crate::entity::link_symbol(&unit),
-                    router,
-                );
+                self.tested(refusal, source.name, unit.link_symbol(), router);
                 return;
             }
         }

@@ -232,7 +232,7 @@ impl PriceSourceTest {
             clock,
             &catalogue,
             &source,
-            crate::entity::link_symbol(unit),
+            unit.link_symbol(),
             (Some(quote.id), &quote.code),
         )
     }

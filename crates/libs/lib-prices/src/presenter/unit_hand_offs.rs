@@ -5,6 +5,7 @@
 
 use lib_core::{Timestamp, UnitId};
 use lib_toast::{Notice, Notify, ToastKind};
+
 use std::rc::Rc;
 
 use lib_units::{UnitPricing as _, UnitsPorts};
@@ -15,7 +16,7 @@ use super::price_sources_table::tell_started;
 use crate::fetching::{FetchFailure, SharedFetching};
 use crate::interactor::{FetchAll, FetchNow};
 use crate::protocols::{SharedPriceSources, SourceCatalogue};
-use crate::{Error, PriceSource, UnitRow};
+use crate::{Error, UnitRow};
 
 /// Whether Unit `id`'s link names a source this device lacks: the one Add price source… for a
 /// Unit offers.
@@ -31,12 +32,9 @@ pub(super) fn not_on_device(
         .is_some_and(|unit| pricing.state(&unit).not_on_device())
 }
 
-/// Whether `f` fetches `unit`: it is active and its source fetches.
-pub(super) fn fetches(unit: &UnitRow, sources: &[PriceSource<'_>]) -> bool {
-    unit.is_active
-        && sources
-            .iter()
-            .any(|source| source.links(unit) && source.has_request())
+/// Whether `unit` fetches: it is active and its source on this device has a request.
+pub(super) fn fetches(unit: &UnitRow, catalogue: &SourceCatalogue) -> bool {
+    unit.is_active && catalogue.fetching_source(unit).is_some()
 }
 
 /// Asks Unit `id`'s source for its price; the response writes it. A Unit fetching isn't offered
@@ -54,7 +52,7 @@ pub(super) fn fetch_unit<N: Notify + ?Sized>(
     let offered = ports
         .units()
         .unit(id)
-        .is_some_and(|unit| fetches(&unit, &catalogue.sources()));
+        .is_some_and(|unit| fetches(&unit, catalogue));
     if !offered {
         return;
     }

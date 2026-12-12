@@ -262,6 +262,12 @@ impl SourceCatalogue {
         self.linked(unit.link.as_ref()?)
     }
 
+    /// The source `unit`'s link names when it has a request to send; `None` with no link, a source
+    /// this device lacks, or one with no request (priced only by hand).
+    pub fn fetching_source(&self, unit: &UnitRow) -> Option<PriceSource<'_>> {
+        self.linked_unit(unit).filter(|source| source.has_request())
+    }
+
     /// The stored records, for a rule that reads them beside the sources.
     pub fn records(&self) -> &[PriceSourceRecord] {
         &self.records

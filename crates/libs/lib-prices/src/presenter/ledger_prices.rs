@@ -225,7 +225,7 @@ impl LedgerPrices {
                     .map(|quote| quote.code)
                     .unwrap_or_default();
                 let asked = Asked {
-                    symbol: crate::entity::link_symbol(&unit),
+                    symbol: unit.link_symbol(),
                     quote: &quote,
                 };
                 router.notify(warn(unit_failed_toast(&unit.code, *reason, &source, asked)));

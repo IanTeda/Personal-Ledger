@@ -85,7 +85,7 @@ impl UnitPricing for LedgerPricing {
                     last,
                     source.name,
                     Some(Asked {
-                        symbol: crate::entity::link_symbol(unit),
+                        symbol: unit.link_symbol(),
                         quote: &quote,
                     }),
                 ))
@@ -120,7 +120,7 @@ impl UnitPricing for LedgerPricing {
                         reason,
                         &name,
                         Some(Asked {
-                            symbol: crate::entity::link_symbol(unit),
+                            symbol: unit.link_symbol(),
                             quote: &quote,
                         }),
                     ),

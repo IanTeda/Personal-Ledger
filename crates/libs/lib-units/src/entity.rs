@@ -11,7 +11,7 @@ use lib_core::{Date, Money, TimeOfDay, Timestamp, UnitId, UnitKind};
 pub use precision::{Precision, PrecisionStep};
 pub use pricing::{
     BUILT_IN_KEYS, FinePrice, FineState, Grain, LastFetched, PricingSource, PricingState,
-    UnitBackfill, UnitFetch, Updates, is_fixed_key, same_name, window,
+    UnitBackfill, UnitFetch, Updates, is_fixed_key, link_names, same_name, window,
 };
 
 /// One Unit. Owned `String` fields, since the Add unit dialog stores what a person typed. `kind` is
@@ -45,6 +45,13 @@ pub struct UnitRow {
     /// The day the Ledger first stored it, its history's floor when no Account counts in it
     /// (ADR-0043's backfill amendment); `None` until the Ledger has stored it.
     pub created_on: Option<Date>,
+}
+
+impl UnitRow {
+    /// What its link calls it, filling a request's `{symbol}`; empty with no link.
+    pub fn link_symbol(&self) -> &str {
+        self.link.as_ref().map_or("", |link| link.symbol.as_str())
+    }
 }
 
 /// Equal when every field but `created_on` is: that is the Ledger's stamp of when it first stored

@@ -110,8 +110,8 @@ impl PriceFetching {
         let units = ports.units().units();
         let mut rounds: Vec<(PriceSourceId, Vec<Wanted>)> = Vec::new();
         for unit in units_by_code(&units) {
-            // A Unit with no link is priced by hand: never fetched.
-            let Some(source) = catalogue.linked_unit(unit) else {
+            // A Unit with no link, or on a source with no request, is priced by hand: never fetched.
+            let Some(source) = catalogue.fetching_source(unit) else {
                 continue;
             };
             if !self.due(unit, &source, base, today, now) {
@@ -130,7 +130,7 @@ impl PriceFetching {
     }
 
     /// Whether `unit` on `source` is due a scheduled fetch on `today` at `now`: it isn't
-    /// deactivated or the `base` Unit, the source fetches, has no round or finer prices request
+    /// deactivated or the `base` Unit, has no round or finer prices request
     /// in flight and isn't backing off, the Unit isn't backing off, and it was fetched on another
     /// link than it has now or is due by its source's Updates.
     fn due(
@@ -143,7 +143,6 @@ impl PriceFetching {
     ) -> bool {
         unit.is_active
             && unit.id != base
-            && source.has_request()
             && !self.source_in_flight(source.id)
             && !self.fine_in_flight(source.id)
             && !self.last.source_backing_off(source, now)
@@ -363,6 +362,29 @@ mod tests {
             Updates::Daily,
         );
         name
+    }
+
+    #[test]
+    fn fetching_source_is_the_linked_source_only_when_it_has_a_request() {
+        let ledger = ledger(Vec::new());
+        ledger
+            .sources()
+            .add_custom("House".into(), None, Updates::Daily);
+        let catalogue = ledger.sources().catalogue();
+
+        let mut unlinked = currency("NZD");
+        unlinked.link = None;
+        let missing = on("Nowhere", "GBP", "GBP");
+        let by_hand = on("House", "BTC", "BTC");
+        let fetching = currency("EUR");
+
+        assert!(catalogue.fetching_source(&unlinked).is_none());
+        assert!(catalogue.fetching_source(&missing).is_none());
+        assert!(catalogue.fetching_source(&by_hand).is_none());
+        let source = catalogue
+            .fetching_source(&fetching)
+            .expect("it has a request");
+        assert!(source.links(&fetching));
     }
 
     #[test]

@@ -44,6 +44,16 @@ pub fn same_name(a: &str, b: &str) -> bool {
     lib_core::name_key::same_name(a, b)
 }
 
+/// Whether a link naming `key` names the source called `link_key`: a fixed key exactly, a Custom
+/// source's name trimmed and ignoring case, as its uniqueness is judged.
+pub fn link_names(link_key: &str, key: &str) -> bool {
+    if is_fixed_key(link_key) {
+        link_key == key
+    } else {
+        same_name(link_key, key)
+    }
+}
+
 /// Whether `key` is a built-in's fixed key, which a link names exactly.
 pub fn is_fixed_key(key: &str) -> bool {
     BUILT_IN_KEYS.contains(&key)
@@ -133,11 +143,7 @@ impl PricingSource {
     /// Whether a link naming `key` names this source: a fixed key exactly, a Custom source's name
     /// trimmed and ignoring case, as its uniqueness is judged.
     pub fn is_named_by(&self, key: &str) -> bool {
-        if is_fixed_key(&self.link_key) {
-            self.link_key == key
-        } else {
-            same_name(&self.link_key, key)
-        }
+        link_names(&self.link_key, key)
     }
 
     /// Whether it can price a Unit of `kind`.
@@ -280,6 +286,16 @@ pub enum FineState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn link_names_matches_a_fixed_key_exactly_and_a_custom_name_loosely() {
+        let fixed = "yahoo-finance";
+        assert!(is_fixed_key(fixed));
+        assert!(link_names(fixed, fixed));
+        assert!(!link_names(fixed, " Yahoo-Finance "));
+        assert!(link_names("Ölbot", " ölBOT "));
+        assert!(!link_names("Broker", "Brokers"));
+    }
 
     #[test]
     fn same_name_folds_unicode_and_trims_but_not_plurals() {
