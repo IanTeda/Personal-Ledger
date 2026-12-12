@@ -208,6 +208,15 @@ impl PricingState {
             Self::NoSource | Self::NotOnDevice => None,
         }
     }
+
+    /// The source on this device its link names, when that source has a request: the one a
+    /// fetch, Fetch price now or a backfill asks.
+    pub fn fetched(&self) -> Option<&PricingSource> {
+        match self {
+            Self::Fetched(source) => Some(source),
+            Self::NoSource | Self::NotOnDevice | Self::ByHand(_) => None,
+        }
+    }
 }
 
 /// How this Client's last fetch of a Unit went, with times, so the Units Presenters render "… ago"

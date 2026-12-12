@@ -9,7 +9,7 @@ use lib_locale::format::{format_amount, format_date};
 use lib_viper::view::count;
 
 use super::unit_prices::{PriceColumns, change, number, percent, quoted};
-use crate::{PricingSource, UnitRow, WeeklyPrice, msg};
+use crate::{PricingState, UnitRow, WeeklyPrice, msg};
 
 /// How many of the newest weeks the history lists; the prices view holds the rest.
 pub const HISTORY_WEEKS: usize = 12;
@@ -75,8 +75,9 @@ pub struct HistoryRow {
 /// What the history reads, gathered once per view model.
 pub(super) struct HistoryInput<'a> {
     pub units: &'a [UnitRow],
-    /// The source on this device the Unit's link names, its subtitle's.
-    pub source: Option<&'a PricingSource>,
+    /// How the Unit is priced: its subtitle names the source, and a Unit priced by hand shows no
+    /// open, high or low.
+    pub state: &'a PricingState,
     pub base: UnitId,
     /// The chord that opens the prices view, `enter`.
     pub open_chord: &'a str,
@@ -84,9 +85,6 @@ pub(super) struct HistoryInput<'a> {
     /// Whether the Unit is Out of date on a request-less source, which no fetch fails on: its price
     /// is due.
     pub not_priced: bool,
-    /// Whether the Unit is priced by hand: no source, or a request-less one on this device, so its
-    /// history shows no open, high or low.
-    pub hand_priced: bool,
     /// Whether the Unit's last price is Out of date.
     pub out_of_date: bool,
     /// Whether this Client's last fetch of the Unit failed.
@@ -98,7 +96,7 @@ pub(super) struct HistoryInput<'a> {
 pub(super) fn price_history(input: &HistoryInput<'_>, unit: &UnitRow) -> PriceHistory {
     let quote = input.units.iter().find(|quote| quote.id == unit.quote);
     let is_base = unit.id == input.base;
-    let hand_priced = input.hand_priced;
+    let hand_priced = input.state.priced_by_hand();
     let current = WeeklyPrice::week_of(input.today);
     let style = quoted(quote);
     let places = |money: &Money| format_amount(money, style).text;
@@ -134,7 +132,7 @@ pub(super) fn price_history(input: &HistoryInput<'_>, unit: &UnitRow) -> PriceHi
         .collect();
     let weeks = count(unit.prices.len());
     let priced = !rows.is_empty();
-    let subtitle = match input.source {
+    let subtitle = match input.state.source() {
         Some(source) if !is_base => msg::units_history_subtitle(&unit.code, &source.name),
         _ => unit.code.clone(),
     };
@@ -196,12 +194,11 @@ mod tests {
         let history = price_history(
             &HistoryInput {
                 units: &units,
-                source: None,
+                state: &PricingState::NoSource,
                 base: UnitId::SEED_AUD,
                 open_chord: "enter",
                 today: Date::ymd(2026, 12, 12),
                 not_priced: true,
-                hand_priced: false,
                 out_of_date: true,
                 fetch_failed: false,
                 backfill: None,
@@ -215,7 +212,7 @@ mod tests {
         );
     }
 
-    fn history_of_btc(hand_priced: bool) -> PriceHistory {
+    fn history_of_btc(state: &PricingState) -> PriceHistory {
         let units =
             sample_units(Timestamp::from_unix_seconds(1_700_000_000).expect("a valid time"));
         let mut btc = units
@@ -236,12 +233,11 @@ mod tests {
         price_history(
             &HistoryInput {
                 units: &units,
-                source: None,
+                state,
                 base: UnitId::SEED_AUD,
                 open_chord: "enter",
                 today: Date::ymd(2026, 12, 12),
                 not_priced: false,
-                hand_priced,
                 out_of_date: false,
                 fetch_failed: false,
                 backfill: None,
@@ -252,14 +248,21 @@ mod tests {
 
     #[test]
     fn a_unit_priced_by_hand_shows_its_close_but_no_open_high_or_low() {
-        let row = &history_of_btc(true).rows[0];
+        let row = &history_of_btc(&PricingState::ByHand(crate::fake::request_less_source(
+            "By hand",
+        )))
+        .rows[0];
         assert_eq!((&*row.open, &*row.high, &*row.low), ("—", "—", "—"));
         assert!(row.close.contains("105"), "{}", row.close);
     }
 
     #[test]
     fn a_unit_on_a_source_with_a_request_shows_its_stored_open_high_and_low() {
-        let row = &history_of_btc(false).rows[0];
+        let row = &history_of_btc(&PricingState::Fetched(crate::fake::custom_source(
+            "My broker",
+            "https://broker.example",
+        )))
+        .rows[0];
         assert!(row.open.contains("100"), "{}", row.open);
         assert!(row.high.contains("110"), "{}", row.high);
         assert!(row.low.contains("95"), "{}", row.low);

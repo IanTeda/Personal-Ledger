@@ -81,7 +81,7 @@ impl MenuAction {
         }
         if !unit.is_active {
             actions.push(Self::ReactivateUnit);
-        } else if fetching && matches!(state, PricingState::Fetched(_)) {
+        } else if fetching && state.fetched().is_some() {
             actions.push(Self::FetchNow);
         }
         actions.push(Self::DeleteUnit);
@@ -607,19 +607,14 @@ impl UnitsPagePresenter {
             price_history(
                 &HistoryInput {
                     units: &units,
-                    source: state.source(),
+                    state,
                     base,
                     open_chord: self.keymap.hint_chord(OPEN),
                     today: self.clock.today(),
                     out_of_date: out_of_date(unit, state),
                     fetch_failed: state.source().is_some() && pricing.unit_fetch(unit).failed(),
                     not_priced: not_priced(unit, state).is_some(),
-                    hand_priced: state.priced_by_hand(),
-                    backfill: match state {
-                        PricingState::Fetched(source) => Some(source),
-                        _ => None,
-                    }
-                    .and_then(|source| {
+                    backfill: state.fetched().and_then(|source| {
                         no_history_text(source, unit.id == base)
                             .or_else(|| backfill_text(&pricing.unit_backfill(unit), now))
                     }),
