@@ -75,7 +75,8 @@ pub struct HistoryRow {
 /// What the history reads, gathered once per view model.
 pub(super) struct HistoryInput<'a> {
     pub units: &'a [UnitRow],
-    pub sources: &'a [PricingSource],
+    /// The source on this device the Unit's link names, its subtitle's.
+    pub source: Option<&'a PricingSource>,
     pub base: UnitId,
     /// The chord that opens the prices view, `enter`.
     pub open_chord: &'a str,
@@ -130,13 +131,8 @@ pub(super) fn price_history(input: &HistoryInput<'_>, unit: &UnitRow) -> PriceHi
         .collect();
     let weeks = count(unit.prices.len());
     let priced = !rows.is_empty();
-    let source = input
-        .sources
-        .iter()
-        .find(|source| unit.link.as_ref().is_some_and(|link| link.names(source)))
-        .map(|source| source.name.clone());
-    let subtitle = match source {
-        Some(source) if !is_base => msg::units_history_subtitle(&unit.code, &source),
+    let subtitle = match input.source {
+        Some(source) if !is_base => msg::units_history_subtitle(&unit.code, &source.name),
         _ => unit.code.clone(),
     };
     PriceHistory {
@@ -197,7 +193,7 @@ mod tests {
         let history = price_history(
             &HistoryInput {
                 units: &units,
-                sources: &[],
+                source: None,
                 base: UnitId::SEED_AUD,
                 open_chord: "enter",
                 today: Date::ymd(2026, 12, 12),

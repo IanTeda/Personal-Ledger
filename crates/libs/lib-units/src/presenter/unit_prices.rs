@@ -25,7 +25,7 @@ use lib_viper::view::Hint;
 
 use super::units_pane::{Fact, amount};
 use crate::keymap::{EARLIER, GRAIN, LATER, SET_PRICE};
-use crate::protocols::{SharedPorts, UnitPricing, UnitsDialog, UnitsRouter, priced_by_hand_on};
+use crate::protocols::{SharedPorts, UnitPricing, UnitsDialog, UnitsRouter};
 use crate::{FinePrice, FineState, Grain, UnitRow, WeeklyPrice, msg, window as fine_window};
 
 /// The weeks a window holds: a year of them, ending with the window's last week.
@@ -259,7 +259,7 @@ impl Presenter for UnitPricesPresenter {
             UnitPricesEvent::SetPrice => {
                 if self
                     .unit_row()
-                    .is_some_and(|unit| priced_by_hand_on(&unit, &*self.pricing))
+                    .is_some_and(|unit| self.pricing.state(&unit).priced_by_hand())
                 {
                     router.open_dialog(UnitsDialog::SetPrice(self.unit));
                 }
@@ -373,7 +373,7 @@ impl Presenter for UnitPricesPresenter {
             rows,
             empty,
             hints: self.hints(
-                unit.is_some_and(|unit| priced_by_hand_on(unit, &*self.pricing)),
+                unit.is_some_and(|unit| self.pricing.state(unit).priced_by_hand()),
                 offered.len() > 1,
             ),
             back: msg::units_prices_hint_back(),

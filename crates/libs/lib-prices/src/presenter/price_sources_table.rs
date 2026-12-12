@@ -538,7 +538,7 @@ impl PriceSourcesTablePresenter {
     }
 
     fn not_on_device(&self, id: UnitId) -> bool {
-        super::unit_hand_offs::not_on_device(&*self.ports.borrow(), &self.sources.catalogue(), id)
+        super::unit_hand_offs::not_on_device(&*self.ports.borrow(), &self.sources, id)
     }
 
     /// Tests source `id` on the first Unit (by code) it values, or with none opens its Edit

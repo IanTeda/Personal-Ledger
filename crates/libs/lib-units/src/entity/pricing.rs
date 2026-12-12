@@ -8,6 +8,8 @@ use std::time::Duration;
 
 use lib_core::{Date, LocalDateTime, Money, PriceSourceId, Timestamp, UnitKind};
 
+use super::{PriceLink, UnitRow};
+
 /// The fixed keys a link names the built-in sources by, which `lib-prices`' built-in table holds
 /// and a test there keeps in step: a link naming one is never a Custom source's name. A link names
 /// a built-in by its own fixed key and a Custom source by its name (ADR-0043's amendment "a Custom
@@ -149,6 +151,62 @@ impl PricingSource {
             .iter()
             .find(|(reaching, _)| *reaching == grain)
             .map(|(_, days)| *days)
+    }
+}
+
+/// How a Unit is priced on this device, its link resolved once: every check a Units Presenter
+/// makes of a Unit's pricing reads it rather than looking the source up again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PricingState {
+    /// No link: priced by hand.
+    NoSource,
+    /// A link to a source this device lacks: not priced by hand, nor fetched, until it is added.
+    NotOnDevice,
+    /// A link to a source on this device with no request, which never fetches.
+    ByHand(PricingSource),
+    /// A link to a source on this device with a request.
+    Fetched(PricingSource),
+}
+
+impl PricingState {
+    /// `unit`'s state, `linked` finding the source on this device its link names.
+    pub(crate) fn resolve(
+        unit: &UnitRow,
+        linked: impl FnOnce(&PriceLink) -> Option<PricingSource>,
+    ) -> Self {
+        let Some(link) = unit.link.as_ref() else {
+            return Self::NoSource;
+        };
+        match linked(link) {
+            None => Self::NotOnDevice,
+            Some(source) if source.has_request() => Self::Fetched(source),
+            Some(source) => Self::ByHand(source),
+        }
+    }
+
+    /// `unit`'s state among `sources`, the sources on this device a view already read.
+    pub(crate) fn among(unit: &UnitRow, sources: &[PricingSource]) -> Self {
+        Self::resolve(unit, |link| {
+            sources.iter().find(|source| link.names(source)).cloned()
+        })
+    }
+
+    /// Whether nothing but a person prices it: no source, or a source with no request.
+    pub fn priced_by_hand(&self) -> bool {
+        matches!(self, Self::NoSource | Self::ByHand(_))
+    }
+
+    /// Whether its link names a source this device lacks.
+    pub fn not_on_device(&self) -> bool {
+        matches!(self, Self::NotOnDevice)
+    }
+
+    /// The source on this device its link names.
+    pub fn source(&self) -> Option<&PricingSource> {
+        match self {
+            Self::ByHand(source) | Self::Fetched(source) => Some(source),
+            Self::NoSource | Self::NotOnDevice => None,
+        }
     }
 }
 

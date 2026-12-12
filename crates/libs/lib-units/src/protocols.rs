@@ -11,7 +11,9 @@ use std::rc::Rc;
 use lib_core::{AccountType, Date, Money, UnitId};
 use lib_toast::Notify;
 
-use crate::{FineState, Grain, PriceLink, PricingSource, UnitBackfill, UnitFetch, UnitRow};
+use crate::{
+    FineState, Grain, PriceLink, PricingSource, PricingState, UnitBackfill, UnitFetch, UnitRow,
+};
 
 /// The Units on the Ledger.
 pub trait UnitRepository {
@@ -207,6 +209,11 @@ pub trait UnitPricing {
         self.linked(unit.link.as_ref()?)
     }
 
+    /// How `unit` is priced on this device, its link resolved once.
+    fn state(&self, unit: &UnitRow) -> PricingState {
+        PricingState::resolve(unit, |link| self.linked(link))
+    }
+
     /// `unit`'s fetch on this Client.
     fn unit_fetch(&self, unit: &UnitRow) -> UnitFetch;
 
@@ -226,19 +233,6 @@ pub trait UnitPricing {
     fn fetches(&self) -> bool;
 }
 
-/// Whether `unit` is priced by hand, with `source` the source on this device its link names: it has
-/// no link, or its link names a source with no request, which never fetches. A link to a source
-/// this device lacks is not: it reads Not on this device until that source is added.
-pub(crate) fn priced_by_hand(unit: &UnitRow, source: Option<&PricingSource>) -> bool {
-    unit.link.is_none() || source.is_some_and(|source| !source.has_request())
-}
-
-/// [`priced_by_hand`], reading the source `unit`'s link names through `pricing`.
-pub(crate) fn priced_by_hand_on(unit: &UnitRow, pricing: &dyn UnitPricing) -> bool {
-    let source = pricing.linked_unit(unit);
-    priced_by_hand(unit, source.as_ref())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -253,5 +247,46 @@ mod tests {
         assert_eq!(uses.unit_usage(UnitId::SEED_BTC), uses);
         assert_eq!(uses.unit_usage(UnitId::new()), uses);
         assert!(!UnitUse::default().unit_usage(UnitId::SEED_AUD).is_used());
+    }
+
+    #[test]
+    fn a_units_pricing_state_reads_its_link_once_through_the_port() {
+        use crate::fake::{FakeUnitPricing, custom_source, request_less_source};
+        use crate::{Precision, PricingState};
+        use lib_core::UnitKind;
+
+        let pricing = FakeUnitPricing::holding(vec![
+            request_less_source("Ledger book"),
+            custom_source("My broker", "https://broker.example"),
+        ]);
+        let unit = |source: Option<&str>| {
+            UnitRow::new(
+                "XYZ".into(),
+                "Xyz".into(),
+                UnitKind::Equity,
+                Precision::of_kind(UnitKind::Equity),
+                UnitId::SEED_AUD,
+                source.map(|source| PriceLink {
+                    source: source.to_string(),
+                    symbol: "XYZ".to_string(),
+                }),
+            )
+        };
+
+        assert_eq!(pricing.state(&unit(None)), PricingState::NoSource);
+        assert_eq!(
+            pricing.state(&unit(Some("Gone broker"))),
+            PricingState::NotOnDevice
+        );
+        let by_hand = pricing.state(&unit(Some("ledger BOOK")));
+        assert!(matches!(&by_hand, PricingState::ByHand(source) if source.name == "Ledger book"));
+        assert!(by_hand.priced_by_hand());
+        let fetched = pricing.state(&unit(Some("My broker")));
+        assert!(matches!(&fetched, PricingState::Fetched(source) if source.name == "My broker"));
+        assert!(!fetched.priced_by_hand());
+        assert!(PricingState::NoSource.priced_by_hand());
+        assert!(!PricingState::NotOnDevice.priced_by_hand());
+        assert!(PricingState::NotOnDevice.not_on_device());
+        assert_eq!(PricingState::NoSource.source(), None);
     }
 }

@@ -28,10 +28,8 @@ use crate::keymap::{
     DESKTOP_UNITS_PAGE_BINDINGS, FETCH_NOW, NEXT_TABLE, OPEN, SET_PRICE, TEST_SOURCE,
     UNITS_PAGE_BINDINGS, unit_prices_keymap,
 };
-use crate::protocols::{
-    SharedPorts, UnitPricing, UnitsDialog, UnitsRouter, priced_by_hand, priced_by_hand_on,
-};
-use crate::{PricingSource, UnitBackfill, UnitRow, msg, units_by_code};
+use crate::protocols::{SharedPorts, UnitPricing, UnitsDialog, UnitsRouter};
+use crate::{PricingSource, PricingState, UnitBackfill, UnitRow, msg, units_by_code};
 
 /// A row of the Units table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,25 +68,20 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    /// A Unit's actions in menu order, the destructive one last, `source` the source on this
-    /// device its link names. Every Unit offers its prices first. A Unit priced by hand (no
+    /// A Unit's actions in menu order, the destructive one last, `state` how it is priced on this
+    /// device. Every Unit offers its prices first. A Unit priced by hand (no
     /// source, or a source with no request) offers Set price, since nothing else prices it; a
     /// deactivated Unit offers Reactivate, since it is hidden from the pickers until then. With
     /// `fetching`, an active Unit on a source this device has with a request offers Fetch price
     /// now, ahead of Delete.
-    pub(super) fn for_unit(
-        unit: &UnitRow,
-        source: Option<&PricingSource>,
-        fetching: bool,
-    ) -> Vec<Self> {
-        let by_hand = priced_by_hand(unit, source);
+    pub(super) fn for_unit(unit: &UnitRow, state: &PricingState, fetching: bool) -> Vec<Self> {
         let mut actions = vec![Self::Prices, Self::EditUnit];
-        if by_hand {
+        if state.priced_by_hand() {
             actions.push(Self::SetPrice);
         }
         if !unit.is_active {
             actions.push(Self::ReactivateUnit);
-        } else if fetching && !by_hand && source.is_some() {
+        } else if fetching && matches!(state, PricingState::Fetched(_)) {
             actions.push(Self::FetchNow);
         }
         actions.push(Self::DeleteUnit);
@@ -591,57 +584,60 @@ impl UnitsPagePresenter {
         let by_code = units_by_code(&units);
         let selection = resolve(Self::rows_of(&by_code), self.selected);
         let now = self.clock.now();
-        let source_of = |unit: &UnitRow| {
-            let link = unit.link.as_ref()?;
-            sources.iter().find(|source| link.names(source))
-        };
-        let unit_failed =
-            |unit: &UnitRow| source_of(unit).is_some() && pricing.unit_fetch(unit).failed();
+        // One source lookup per row: every check below reads the row's state.
+        let rows: Vec<(&UnitRow, PricingState)> = by_code
+            .iter()
+            .map(|unit| (*unit, PricingState::among(unit, &sources)))
+            .collect();
+        let row_of = |id: UnitId| rows.iter().find(|(unit, _)| unit.id == id);
         // A request-less source never fails a fetch; its Out of date Unit hasn't been priced.
-        let not_priced = |unit: &UnitRow, source: Option<&PricingSource>| {
-            let source = source.filter(|source| !source.has_request())?;
+        let not_priced = |unit: &UnitRow, state: &PricingState| {
+            let PricingState::ByHand(source) = state else {
+                return None;
+            };
             unit.last_price()?;
             unit.is_out_of_date(Some(source.updates), now)
                 .then(msg::units_flag_price_due)
         };
-        let not_on_device = |unit: &UnitRow| unit.link.is_some() && source_of(unit).is_none();
-        let out_of_date =
-            |unit: &UnitRow| unit.is_out_of_date(source_of(unit).map(|source| source.updates), now);
-        let selected_unit =
-            selection.and_then(|row| by_code.iter().copied().find(|unit| unit.id == row.unit()));
-        let history = selected_unit.map(|unit| {
+        let out_of_date = |unit: &UnitRow, state: &PricingState| {
+            unit.is_out_of_date(state.source().map(|source| source.updates), now)
+        };
+        let selected = selection.and_then(|row| row_of(row.unit()));
+        let history = selected.map(|(unit, state)| {
             price_history(
                 &HistoryInput {
                     units: &units,
-                    sources: &sources,
+                    source: state.source(),
                     base,
                     open_chord: self.keymap.hint_chord(OPEN),
                     today: self.clock.today(),
-                    out_of_date: out_of_date(unit),
-                    fetch_failed: unit_failed(unit),
-                    not_priced: not_priced(unit, source_of(unit)).is_some(),
-                    backfill: source_of(unit)
-                        .filter(|source| source.has_request())
-                        .and_then(|source| {
-                            no_history_text(source, unit.id == base)
-                                .or_else(|| backfill_text(&pricing.unit_backfill(unit), now))
-                        }),
+                    out_of_date: out_of_date(unit, state),
+                    fetch_failed: state.source().is_some() && pricing.unit_fetch(unit).failed(),
+                    not_priced: not_priced(unit, state).is_some(),
+                    backfill: match state {
+                        PricingState::Fetched(source) => Some(source),
+                        _ => None,
+                    }
+                    .and_then(|source| {
+                        no_history_text(source, unit.id == base)
+                            .or_else(|| backfill_text(&pricing.unit_backfill(unit), now))
+                    }),
                 },
                 unit,
             )
         });
 
-        let unit_lines = by_code
+        let unit_lines = rows
             .iter()
-            .map(|unit| {
-                // Each read once per row: the source is a search and the fetch facts are built.
-                let source = source_of(unit);
+            .map(|(unit, state)| {
+                // Read once per row: the fetch facts are built.
+                let source = state.source();
                 let fetch = pricing.unit_fetch(unit);
                 let base_flag = (unit.id == base).then(msg::units_flag_base);
                 let inactive_tag = (!unit.is_active).then(msg::units_inactive);
                 let fetch_failed_tag =
                     (source.is_some() && fetch.failed()).then(msg::units_flag_fetch_failed);
-                let not_priced_tag = not_priced(unit, source);
+                let not_priced_tag = not_priced(unit, state);
                 let flags = [
                     base_flag.clone(),
                     inactive_tag.clone(),
@@ -660,7 +656,7 @@ impl UnitsPagePresenter {
                         (Some(_), Some(source)) => source.name.clone(),
                         (Some(link), None) => msg::units_source_not_on_device(&link.source),
                     },
-                    not_on_device: not_on_device(unit),
+                    not_on_device: state.not_on_device(),
                     last_price: last
                         .map_or_else(msg::units_none, |price| amount(&price.close, quote)),
                     last_age: if fetch.asked {
@@ -668,7 +664,7 @@ impl UnitsPagePresenter {
                     } else {
                         last.map(|price| ago(now.since(price.written_at)))
                     },
-                    out_of_date: unit.is_out_of_date(source.map(|source| source.updates), now),
+                    out_of_date: out_of_date(unit, state),
                     is_base: unit.id == base,
                     kind_meta: joined(
                         std::iter::once(unit.kind.label())
@@ -684,9 +680,11 @@ impl UnitsPagePresenter {
             })
             .collect();
         let fetching_on = pricing.fetches();
-        let actions_of = |unit: &UnitRow| MenuAction::for_unit(unit, source_of(unit), fetching_on);
-        let entries = |unit: &UnitRow| {
-            actions_of(unit)
+        let actions_of = |(unit, state): &(&UnitRow, PricingState)| {
+            MenuAction::for_unit(unit, state, fetching_on)
+        };
+        let entries = |row: &(&UnitRow, PricingState)| {
+            actions_of(row)
                 .iter()
                 .map(|action| action.entry())
                 .collect::<Vec<_>>()
@@ -705,15 +703,14 @@ impl UnitsPagePresenter {
             units: unit_lines,
             base_legend: msg::units_legend_base(),
             hints: self.hints(
-                selected_unit.map(actions_of).unwrap_or_default(),
-                selected_unit.is_some_and(not_on_device),
+                selected.map(actions_of).unwrap_or_default(),
+                selected.is_some_and(|(_, state)| state.not_on_device()),
             ),
-            selected_actions: selected_unit.map(entries).unwrap_or_default(),
+            selected_actions: selected.map(entries).unwrap_or_default(),
             menu: self.menu.and_then(|row| {
-                let unit = units.iter().find(|unit| unit.id == row.unit())?;
                 Some(RowMenu {
                     row,
-                    entries: entries(unit),
+                    entries: entries(row_of(row.unit())?),
                 })
             }),
             docked: self.docked,
@@ -727,14 +724,13 @@ impl UnitsPagePresenter {
                     &PaneInput {
                         ports: &*ports,
                         units: &units,
-                        sources: &sources,
                         base,
                         activity: &self.activity,
                         now,
                         history: history.as_ref(),
                         pricing,
                     },
-                    selected_unit,
+                    selected,
                 )
             }),
             open_dialog: self.open_dialog,
@@ -825,10 +821,9 @@ impl UnitsPagePresenter {
     /// The actions `row` offers, `None` when the row is gone.
     fn actions(&self, row: UnitsRow) -> Option<Vec<MenuAction>> {
         let unit = self.ports.borrow().units().unit(row.unit())?;
-        let source = self.pricing.linked_unit(&unit);
         Some(MenuAction::for_unit(
             &unit,
-            source.as_ref(),
+            &self.pricing.state(&unit),
             self.pricing.fetches(),
         ))
     }
@@ -877,7 +872,7 @@ impl UnitsPagePresenter {
             .borrow()
             .units()
             .unit(id)
-            .is_none_or(|unit| priced_by_hand_on(&unit, &*self.pricing));
+            .is_none_or(|unit| self.pricing.state(&unit).priced_by_hand());
         if self.pricing.fetches() && !by_hand {
             router.test_link(id);
         }
@@ -911,7 +906,7 @@ impl UnitsPagePresenter {
         ports
             .units()
             .unit(id)
-            .is_some_and(|unit| unit.link.is_some() && self.pricing.linked_unit(&unit).is_none())
+            .is_some_and(|unit| self.pricing.state(&unit).not_on_device())
     }
 
     /// Whether Unit `id` is on a source this device has: the one Open source shows. A source this

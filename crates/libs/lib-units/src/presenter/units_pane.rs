@@ -15,7 +15,7 @@ use super::unit_prices::price_figures;
 use super::units_page::{ActivityLine, MenuAction, UnitsPageEvent, UnitsRow};
 use super::updates_label;
 use crate::protocols::{UnitPricing, UnitsPorts};
-use crate::{PriceLink, PricingSource, UnitRow, msg};
+use crate::{PriceLink, PricingState, UnitRow, msg};
 
 /// The ✗ before LAST UPDATED for a source that hasn't fetched yet. A glyph, not a Message; both
 /// Clients draw it from here.
@@ -185,8 +185,6 @@ pub struct ActivityGroup {
 pub(super) struct PaneInput<'a> {
     pub ports: &'a dyn UnitsPorts,
     pub units: &'a [UnitRow],
-    /// The sources on this device.
-    pub sources: &'a [PricingSource],
     pub base: UnitId,
     /// The table's own outcomes.
     pub activity: &'a [ActivityLine],
@@ -197,17 +195,20 @@ pub(super) struct PaneInput<'a> {
     pub pricing: &'a dyn UnitPricing,
 }
 
-/// The Units table's pane for its selected `unit`.
-pub(super) fn unit_pane(input: &PaneInput<'_>, unit: Option<&UnitRow>) -> DetailPane {
+/// The Units table's pane for its selected `unit`, with how the page found it priced.
+pub(super) fn unit_pane(
+    input: &PaneInput<'_>,
+    unit: Option<&(&UnitRow, PricingState)>,
+) -> DetailPane {
     let groups = match unit {
-        Some(unit) => std::iter::once(PaneGroup::Unit(unit_group(input, unit)))
+        Some((unit, state)) => std::iter::once(PaneGroup::Unit(unit_group(input, unit, state)))
             .chain(
                 input
                     .history
                     .map(|history| PaneGroup::History(Box::new(history.clone()))),
             )
             .chain([
-                PaneGroup::Source(linked_source(input, unit)),
+                PaneGroup::Source(linked_source(input, unit, state)),
                 PaneGroup::Price(price_group(input, unit)),
                 PaneGroup::Accounts(accounts_group(input, unit)),
             ])
@@ -275,7 +276,7 @@ pub fn buttons<E>(actions: &[MenuAction], event: impl Fn(MenuAction) -> E) -> Ve
         .collect()
 }
 
-fn unit_group(input: &PaneInput<'_>, unit: &UnitRow) -> UnitGroup {
+fn unit_group(input: &PaneInput<'_>, unit: &UnitRow, state: &PricingState) -> UnitGroup {
     let holdings = input.ports.holdings().unit_holdings(unit.id);
     let transactions: u32 = holdings.iter().map(|holding| holding.transactions).sum();
     let flags = if unit.id == input.base {
@@ -301,13 +302,7 @@ fn unit_group(input: &PaneInput<'_>, unit: &UnitRow) -> UnitGroup {
             Fact::plain(msg::units_field_precision(), unit.precision.to_string()),
         ],
         buttons: buttons(
-            &MenuAction::for_unit(
-                unit,
-                unit.link
-                    .as_ref()
-                    .and_then(|link| input.sources.iter().find(|source| link.names(source))),
-                input.pricing.fetches(),
-            ),
+            &MenuAction::for_unit(unit, state, input.pricing.fetches()),
             |action| UnitsPageEvent::Action(action, UnitsRow::Unit(unit.id)),
         ),
     }
@@ -316,7 +311,7 @@ fn unit_group(input: &PaneInput<'_>, unit: &UnitRow) -> UnitGroup {
 /// A selected Unit's PRICE SOURCE: the source its link names with the Unit's own last price and
 /// Open source, which shows that source in the Price Sources table, or while it has no source the
 /// last price set by hand and Add price source.
-fn linked_source(input: &PaneInput<'_>, unit: &UnitRow) -> SourceGroup {
+fn linked_source(input: &PaneInput<'_>, unit: &UnitRow, state: &PricingState) -> SourceGroup {
     let heading = msg::units_price_sources_heading();
     let quote = unit_of(input.units, unit.quote);
     let last_price = Fact::plain(
@@ -348,7 +343,7 @@ fn linked_source(input: &PaneInput<'_>, unit: &UnitRow) -> SourceGroup {
             }],
         };
     };
-    let Some(source) = input.sources.iter().find(|source| link.names(source)) else {
+    let Some(source) = state.source() else {
         return not_on_device(input, unit, link, heading, last_price);
     };
     let mut facts = vec![

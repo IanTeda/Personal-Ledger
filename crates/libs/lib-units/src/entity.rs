@@ -10,8 +10,8 @@ use std::time::Duration;
 use lib_core::{Date, Money, TimeOfDay, Timestamp, UnitId, UnitKind};
 pub use precision::{Precision, PrecisionStep};
 pub use pricing::{
-    BUILT_IN_KEYS, FinePrice, FineState, Grain, LastFetched, PricingSource, UnitBackfill,
-    UnitFetch, Updates, is_fixed_key, same_name, window,
+    BUILT_IN_KEYS, FinePrice, FineState, Grain, LastFetched, PricingSource, PricingState,
+    UnitBackfill, UnitFetch, Updates, is_fixed_key, same_name, window,
 };
 
 /// One Unit. Owned `String` fields, since the Add unit dialog stores what a person typed. `kind` is

@@ -17,7 +17,7 @@ use lib_viper::view::{DialogFrame, Hint, TextFieldView};
 
 use super::{UnitsOutcome, cycle};
 use crate::interactor::SetPrice;
-use crate::protocols::{SharedPorts, UnitPricing, priced_by_hand_on};
+use crate::protocols::{SharedPorts, UnitPricing};
 use crate::{Error, Precision, WeeklyPrice, msg};
 
 /// The form's fields, in `Tab` order.
@@ -93,7 +93,7 @@ impl SetPricePresenter {
         let (code, quote) = {
             let ports = ports.borrow();
             let unit = ports.units().unit(id)?;
-            if !priced_by_hand_on(&unit, &*pricing) {
+            if !pricing.state(&unit).priced_by_hand() {
                 return None;
             }
             let quote = ports

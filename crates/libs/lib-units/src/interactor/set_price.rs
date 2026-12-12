@@ -1,6 +1,6 @@
 use lib_core::{Date, Money, Timestamp, UnitId};
 
-use crate::protocols::{UnitPricing, UnitRepository, priced_by_hand_on};
+use crate::protocols::{UnitPricing, UnitRepository};
 use crate::{Error, Result, UnitRow, WeeklyPrice};
 
 /// Set a Unit's close for one week by hand, the only way a Unit priced by hand is priced: one with no
@@ -43,7 +43,7 @@ impl SetPrice {
         at: Timestamp,
     ) -> Result<UnitRow> {
         let mut unit = units.unit(self.id).ok_or(Error::UnitGone)?;
-        if !priced_by_hand_on(&unit, pricing) {
+        if !pricing.state(&unit).priced_by_hand() {
             return Err(Error::PricedBySource);
         }
         if WeeklyPrice::week_of(self.day) > WeeklyPrice::week_of(today) {

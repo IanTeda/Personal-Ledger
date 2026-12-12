@@ -302,11 +302,7 @@ impl PriceSourcesPagePresenter {
             PriceSourcesPageEvent::DialogClosed(outcome) => self.closed(outcome, router),
             PriceSourcesPageEvent::AddLinkedSource(id) => {
                 let not_on_device = self.ledger.as_ref().is_some_and(|ledger| {
-                    unit_hand_offs::not_on_device(
-                        &*ledger.ports.borrow(),
-                        &self.sources.catalogue(),
-                        id,
-                    )
+                    unit_hand_offs::not_on_device(&*ledger.ports.borrow(), &self.sources, id)
                 });
                 if not_on_device {
                     self.open(

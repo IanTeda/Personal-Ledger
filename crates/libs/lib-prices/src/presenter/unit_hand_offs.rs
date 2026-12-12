@@ -5,26 +5,30 @@
 
 use lib_core::{Timestamp, UnitId};
 use lib_toast::{Notice, Notify, ToastKind};
-use lib_units::UnitsPorts;
+use std::rc::Rc;
 
+use lib_units::{UnitPricing as _, UnitsPorts};
+
+use super::DevicePricing;
 use super::fetch_text::{round_failed_toast, wait_begun_toast};
 use super::price_sources_table::tell_started;
 use crate::fetching::{FetchFailure, SharedFetching};
 use crate::interactor::{FetchAll, FetchNow};
-use crate::protocols::SourceCatalogue;
+use crate::protocols::{SharedPriceSources, SourceCatalogue};
 use crate::{Error, PriceSource, UnitRow};
 
 /// Whether Unit `id`'s link names a source this device lacks: the one Add price source… for a
 /// Unit offers.
 pub(super) fn not_on_device(
     ports: &dyn UnitsPorts,
-    catalogue: &SourceCatalogue,
+    sources: &SharedPriceSources,
     id: UnitId,
 ) -> bool {
+    let pricing = DevicePricing::new(Rc::clone(sources));
     ports
         .units()
         .unit(id)
-        .is_some_and(|unit| unit.link.is_some() && catalogue.linked_unit(&unit).is_none())
+        .is_some_and(|unit| pricing.state(&unit).not_on_device())
 }
 
 /// Whether `f` fetches `unit`: it is active and its source fetches.
