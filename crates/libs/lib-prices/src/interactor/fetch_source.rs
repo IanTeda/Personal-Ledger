@@ -197,11 +197,11 @@ mod tests {
     #[test]
     fn coingeckos_units_go_in_one_batch_asking_every_quote_they_need() {
         let mut eth = unit("ETH", COINGECKO);
-        eth.link.as_mut().expect("the unit has a link").symbol = "Ethereum".into();
+        crate::fake::link_mut(&mut eth).symbol = "Ethereum".into();
         let mut usd = unit("USD", COINGECKO);
         usd.link = None;
         let mut btc_usd = unit("BTCUSD", COINGECKO);
-        btc_usd.link.as_mut().expect("the unit has a link").symbol = "bitcoin".into();
+        crate::fake::link_mut(&mut btc_usd).symbol = "bitcoin".into();
         btc_usd.quote = usd.id;
         let mut ask = on(vec![eth, btc_usd, usd]);
 

@@ -205,6 +205,13 @@ impl InMemoryPriceSourcesFile {
 
 /// A device holding no Price Sources but the built-ins, shared, for a test that
 /// never reads them back.
+/// The unit's link for a test to edit. A test only reaches for it on a unit it built with one, so
+/// a missing link is a broken fixture and fails here.
+#[cfg(test)]
+pub(crate) fn link_mut(unit: &mut crate::UnitRow) -> &mut PriceLink {
+    unit.link.as_mut().expect("the unit has a link")
+}
+
 pub fn no_sources() -> SharedPriceSources {
     Rc::new(InMemoryPriceSourcesFile::default())
 }

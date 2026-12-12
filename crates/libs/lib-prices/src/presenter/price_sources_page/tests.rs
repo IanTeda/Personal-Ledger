@@ -568,7 +568,7 @@ fn btc_on(page: &Page, source: &str) {
         .iter_mut()
         .find(|unit| unit.id == UnitId::SEED_BTC)
         .expect("the sample has btc");
-    btc.link.as_mut().expect("the unit has a link").source = source.into();
+    crate::fake::link_mut(btc).source = source.into();
 }
 
 fn activity(page: &Page) -> Vec<String> {

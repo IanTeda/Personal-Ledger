@@ -847,7 +847,7 @@ mod tests {
                 }),
                 updates: Updates::Hourly,
             }));
-            unit.link.as_mut().expect("the unit has a link").source = "Rates".into();
+            crate::fake::link_mut(&mut unit).source = "Rates".into();
 
             assert_eq!(
                 t(&on, &unit),

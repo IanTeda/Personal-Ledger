@@ -803,7 +803,7 @@ mod finer {
             .units
             .unit(UnitId::SEED_BTC)
             .expect("btc");
-        unit.link.as_mut().expect("the unit has a link").symbol = "wrapped-bitcoin".into();
+        crate::fake::link_mut(&mut unit).symbol = "wrapped-bitcoin".into();
         btc.prices.ports().borrow_mut().units.upsert_unit(unit);
         assert!(
             btc.view().rows.is_empty(),

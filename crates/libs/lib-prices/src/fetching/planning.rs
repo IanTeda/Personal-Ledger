@@ -315,8 +315,8 @@ mod tests {
 
     fn on(source: impl crate::entity::LinkKeyOf, code: &str, symbol: &str) -> UnitRow {
         let mut unit = currency(code);
-        unit.link.as_mut().expect("the unit has a link").source = source.link_key();
-        unit.link.as_mut().expect("the unit has a link").symbol = symbol.into();
+        crate::fake::link_mut(&mut unit).source = source.link_key();
+        crate::fake::link_mut(&mut unit).symbol = symbol.into();
         unit
     }
 
@@ -424,7 +424,7 @@ mod tests {
             "the weeks that came back empty aren't asked again until the link changes"
         );
         ledger.edit_unit("EUR", |eur| {
-            eur.link.as_mut().expect("the unit has a link").symbol = "eur".into()
+            crate::fake::link_mut(eur).symbol = "eur".into()
         });
         backfill(&ledger);
         assert_eq!(ledger.urls().len(), 2, "a relinked Unit asks again");
@@ -793,7 +793,7 @@ mod tests {
         #[test]
         fn a_unit_not_on_this_device_is_never_planned_into_a_round() {
             let mut eur = unit("EUR", UnitKind::Currency, FRANKFURTER, "EUR");
-            eur.link.as_mut().expect("the unit has a link").source = "Gone broker".into();
+            crate::fake::link_mut(&mut eur).source = "Gone broker".into();
             let mut check = on(vec![eur]);
 
             assert_eq!(check.run(), Vec::<PriceSourceId>::new());
@@ -803,7 +803,7 @@ mod tests {
         #[test]
         fn a_unit_on_a_request_less_source_is_never_planned_into_a_round() {
             let mut house = unit("HOUSE", UnitKind::Custom, FRANKFURTER, "");
-            house.link.as_mut().expect("the unit has a link").source = "House".into();
+            crate::fake::link_mut(&mut house).source = "House".into();
             let mut check = on(vec![house]);
             check
                 .sources

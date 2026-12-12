@@ -646,7 +646,7 @@ mod tests {
         fn a_source_needing_a_key_fails_key_missing_unsent_until_a_key_is_stored() {
             let id = PriceSourceId::new();
             let mut eur = currency("EUR");
-            eur.link.as_mut().expect("the unit has a link").source = "Rates".into();
+            crate::fake::link_mut(&mut eur).source = "Rates".into();
             let mut client = client(vec![eur]);
             client
                 .sources()
@@ -701,9 +701,9 @@ mod tests {
         fn a_source_with_no_key_here_reads_as_key_missing_and_coingecko_asks_keyless() {
             let id = PriceSourceId::new();
             let mut eur = currency("EUR");
-            eur.link.as_mut().expect("the unit has a link").source = "Rates".into();
+            crate::fake::link_mut(&mut eur).source = "Rates".into();
             let mut btc = currency("BTC");
-            btc.link.as_mut().expect("the unit has a link").source = "coingecko".into();
+            crate::fake::link_mut(&mut btc).source = "coingecko".into();
             let mut client = client(vec![eur, btc]);
             let keyed = Endpoint {
                 address: "https://rates.example".into(),

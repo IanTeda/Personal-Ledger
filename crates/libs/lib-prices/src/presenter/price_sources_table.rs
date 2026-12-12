@@ -336,8 +336,10 @@ impl PriceSourcesTablePresenter {
             PriceSourcesTableEvent::FetchUnit(id) => self.fetch_unit(id, router),
             PriceSourcesTableEvent::FetchAll => self.fetch_all(router),
             PriceSourcesTableEvent::TestLink(id) => {
+                // A unit with no link needs no guard here: the test reads its source through
+                // `linked_unit`, and a request-less source stops at `endpoint()`.
                 let unit = self.ports.borrow().units().unit(id);
-                if let Some(unit) = unit.filter(|unit| unit.link.is_some()) {
+                if let Some(unit) = unit {
                     self.test_link(&unit, router);
                 }
             }
@@ -1522,7 +1524,7 @@ mod tests {
             .iter_mut()
             .find(|unit| unit.id == UnitId::SEED_BTC)
             .expect("the sample has btc");
-        btc.link.as_mut().expect("the unit has a link").source = source.into();
+        crate::fake::link_mut(btc).source = source.into();
     }
 
     #[test]

@@ -620,7 +620,7 @@ mod tests {
 
         let id = PriceSourceId::new();
         let mut eur = currency("EUR");
-        eur.link.as_mut().expect("the unit has a link").source = "Rates".into();
+        crate::fake::link_mut(&mut eur).source = "Rates".into();
         let ledger = sample_with(vec![eur]);
         ledger
             .sources()
@@ -743,7 +743,7 @@ mod tests {
         let ledger = sample_with(vec![currency("EUR")]);
         ledger.fetch_now("EUR");
         ledger.edit_unit("EUR", |eur| {
-            eur.link.as_mut().expect("the unit has a link").symbol = "EURO".into()
+            crate::fake::link_mut(eur).symbol = "EURO".into()
         });
 
         let (prices, outcome) = round(answer(&ledger, priced));

@@ -267,7 +267,7 @@ mod tests {
             close: money("1.6"),
         };
         let mut relinked = eur.clone();
-        relinked.link.as_mut().expect("the unit has a link").symbol = "USD".into();
+        crate::fake::link_mut(&mut relinked).symbol = "USD".into();
         let mut inactive = eur.clone();
         inactive.is_active = false;
 

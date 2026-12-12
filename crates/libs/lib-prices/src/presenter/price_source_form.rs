@@ -1176,7 +1176,6 @@ impl PriceSourceFormPresenter {
     /// The History section's first field left blank that its request needs: the Close path, and
     /// on a list of points the Date path. `None` with no history request, or none missing.
     fn history_needs(&self) -> Option<PriceSourceField> {
-        let blank = |text: &TextField| text.text().trim().is_empty();
         if blank(&self.history_request) {
             return None;
         }
@@ -1190,7 +1189,6 @@ impl PriceSourceFormPresenter {
     /// Address, Request, Price path, Headers and History request blank and no authentication
     /// chosen. A history path or key parameter counts only with its request or authentication.
     fn request_blank(&self) -> bool {
-        let blank = |text: &TextField| text.text().trim().is_empty();
         self.auth == AuthChoice::None
             && [
                 &self.address,
@@ -1208,8 +1206,7 @@ impl PriceSourceFormPresenter {
     /// key authentication the Key parameter and, on a new source on a Ledger this device can write
     /// keys to, the key itself. A Custom source with its request empty needs only its name.
     fn is_valid(&self) -> bool {
-        let filled = |text: &TextField| !text.text().trim().is_empty();
-        if !filled(&self.name) {
+        if blank(&self.name) {
             return false;
         }
         if !self.is_custom() || self.request_blank() {
@@ -1232,7 +1229,6 @@ impl PriceSourceFormPresenter {
     /// fix: its Address, Request and Price path, the Key parameter with API key authentication,
     /// well formed Headers and any history request's paths.
     fn endpoint_problem(&self) -> Option<TestOff> {
-        let blank = |text: &TextField| text.text().trim().is_empty();
         let mut needed = vec![
             (PriceSourceField::Address, &self.address),
             (PriceSourceField::Request, &self.request),
@@ -1607,6 +1603,12 @@ impl PriceSourceFormPresenter {
 
 /// The label of a field a Custom source's request needs or must fix, as Test's help and a
 /// part-filled request's refusal name it.
+/// Whether a field is empty once its surrounding spaces are trimmed: the one check every
+/// request and name test below reads, so a blank-looking field never counts as filled.
+fn blank(text: &TextField) -> bool {
+    text.text().trim().is_empty()
+}
+
 fn field_label(field: PriceSourceField) -> String {
     match field {
         PriceSourceField::Address => msg::prices_price_source_field_address(),
