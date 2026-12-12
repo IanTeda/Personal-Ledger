@@ -604,7 +604,6 @@ impl UnitsPagePresenter {
             let PricingState::ByHand(source) = state else {
                 return None;
             };
-            unit.last_price()?;
             unit.is_out_of_date(Some(source.updates), now)
                 .then(msg::units_flag_price_due)
         };
@@ -2029,16 +2028,13 @@ mod tests {
     /// on CoinGecko, which updates every 15 minutes.
     fn btc_on(page: &Page, source: &str) {
         let mut ports = page.ports.borrow_mut();
+        ports.link(UnitId::SEED_BTC, source, "bitcoin");
         let btc = ports
             .units
             .units
             .iter_mut()
             .find(|unit| unit.id == UnitId::SEED_BTC)
             .expect("the sample has btc");
-        btc.link = Some(PriceLink {
-            source: source.into(),
-            symbol: "bitcoin".into(),
-        });
         for price in &mut btc.prices {
             price.written_at = test_support::now() - Duration::from_hours(24 * 30);
         }
@@ -2251,14 +2247,7 @@ mod tests {
             on.page
                 .pricing
                 .add_source(crate::fake::request_less_source("By hand"));
-            for unit in &mut on.page.ports.borrow_mut().units.units {
-                if unit.id == on.eur {
-                    unit.link = Some(PriceLink {
-                        source: "By hand".into(),
-                        symbol: String::new(),
-                    });
-                }
-            }
+            on.page.ports.borrow_mut().link(on.eur, "By hand", "");
             on.page.send(UnitsPageEvent::Select(UnitsRow::Unit(on.eur)));
 
             on.page
@@ -2463,16 +2452,13 @@ mod tests {
                 page.pricing.add_source(hand(updates));
                 {
                     let mut ports = page.ports.borrow_mut();
+                    ports.link(UnitId::SEED_BTC, "By hand", "");
                     let btc = ports
                         .units
                         .units
                         .iter_mut()
                         .find(|unit| unit.id == UnitId::SEED_BTC)
                         .expect("BTC is on the sample");
-                    btc.link = Some(PriceLink {
-                        source: "By hand".into(),
-                        symbol: String::new(),
-                    });
                     for price in &mut btc.prices {
                         price.written_at = clock().now() - Duration::from_secs(hours * 3600);
                     }
@@ -2510,16 +2496,13 @@ mod tests {
                 .add_source(crate::fake::request_less_source("By hand"));
             {
                 let mut ports = page.ports.borrow_mut();
+                ports.link(UnitId::SEED_BTC, "By hand", "");
                 let btc = ports
                     .units
                     .units
                     .iter_mut()
                     .find(|unit| unit.id == UnitId::SEED_BTC)
                     .expect("BTC is on the sample");
-                btc.link = Some(PriceLink {
-                    source: "By hand".into(),
-                    symbol: String::new(),
-                });
                 btc.prices.clear();
             }
             let line = page
@@ -2719,17 +2702,9 @@ mod tests {
                 ..crate::fake::custom_source("Prices", "https://prices.example")
             };
             page.pricing.add_source(source.clone());
-            let mut ports = page.ports.borrow_mut();
-            let vas = ports
-                .units
-                .units
-                .iter_mut()
-                .find(|unit| unit.id == UnitId::SEED_VAS)
-                .expect("VAS is on the sample");
-            vas.link = Some(PriceLink {
-                source: source.name.clone(),
-                symbol: "VAS".into(),
-            });
+            page.ports
+                .borrow_mut()
+                .link(UnitId::SEED_VAS, &source.name, "VAS");
             source
         };
 
@@ -2756,14 +2731,9 @@ mod tests {
         let mut page = Page::new();
         page.pricing
             .add_source(crate::fake::request_less_source("By hand"));
-        for unit in &mut page.ports.borrow_mut().units.units {
-            if unit.id == UnitId::SEED_VAS {
-                unit.link = Some(PriceLink {
-                    source: "By hand".into(),
-                    symbol: String::new(),
-                });
-            }
-        }
+        page.ports
+            .borrow_mut()
+            .link(UnitId::SEED_VAS, "By hand", "");
 
         page.send(UnitsPageEvent::Select(UnitsRow::Unit(UnitId::SEED_VAS)));
 

@@ -316,7 +316,6 @@ mod tests {
 
     use super::super::test_support::{clock, hints, now, pairs, sample};
     use super::*;
-    use crate::PriceLink;
     use crate::fake::{FakeUnitPricing, RecordingRouter, RouterCall};
     use crate::protocols::UnitRepository as _;
 
@@ -444,16 +443,7 @@ mod tests {
         let (ports, shared) = sample();
         let fake = FakeUnitPricing::default();
         fake.add_source(crate::fake::request_less_source("By hand"));
-        let mut btc = ports
-            .borrow()
-            .units
-            .unit(UnitId::SEED_BTC)
-            .expect("on the sample");
-        btc.link = Some(PriceLink {
-            source: "By hand".into(),
-            symbol: String::new(),
-        });
-        ports.borrow_mut().units.upsert_unit(btc);
+        ports.borrow_mut().link(UnitId::SEED_BTC, "By hand", "");
         let mut dialog = SetPricePresenter::new(
             shared,
             Rc::new(fake),
@@ -596,10 +586,9 @@ mod tests {
     fn a_unit_moved_to_a_fetching_source_under_the_dialog_is_refused_as_text() {
         let (ports, shared) = sample();
         let mut dialog = vas(shared);
-        ports.borrow_mut().units.units[2].link = Some(PriceLink {
-            source: "yahoo-finance".into(),
-            symbol: "VAS.AX".into(),
-        });
+        ports
+            .borrow_mut()
+            .link(UnitId::SEED_VAS, "yahoo-finance", "VAS.AX");
 
         send(
             &mut dialog,

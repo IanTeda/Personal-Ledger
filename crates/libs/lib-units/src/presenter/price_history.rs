@@ -194,7 +194,7 @@ mod tests {
         let history = price_history(
             &HistoryInput {
                 units: &units,
-                state: &PricingState::NoSource,
+                state: &PricingState::ByHand(crate::fake::request_less_source("By hand")),
                 base: UnitId::SEED_AUD,
                 open_chord: "enter",
                 today: Date::ymd(2026, 12, 12),

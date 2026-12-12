@@ -907,12 +907,7 @@ mod tests {
         let (ports, shared) = sample();
         let pricing = Rc::new(FakeUnitPricing::default());
         pricing.add_source(crate::fake::request_less_source("By hand"));
-        let mut btc = ports.borrow().units.unit(UnitId::SEED_BTC).expect("BTC");
-        btc.link = Some(crate::PriceLink {
-            source: "By hand".into(),
-            symbol: String::new(),
-        });
-        ports.borrow_mut().units.upsert_unit(btc);
+        ports.borrow_mut().link(UnitId::SEED_BTC, "By hand", "");
         let presenter = UnitPricesPresenter::new(
             shared,
             pricing,
@@ -921,10 +916,34 @@ mod tests {
             UnitId::SEED_BTC,
         );
 
+        let (week, open, high, low) = {
+            let ports = ports.borrow();
+            let btc = ports.units.unit(UnitId::SEED_BTC).expect("BTC");
+            let quote = ports.units.unit(btc.quote).expect("BTC's quote");
+            let week = btc
+                .prices
+                .iter()
+                .max_by_key(|price| price.week)
+                .expect("BTC has weeks");
+            let stored = |money: &Option<Money>| {
+                let money = money
+                    .as_ref()
+                    .expect("a seeded week has open, high and low");
+                format_amount(money, quoted(Some(&quote))).text
+            };
+            (
+                week.week,
+                stored(&week.open),
+                stored(&week.high),
+                stored(&week.low),
+            )
+        };
         let newest = &presenter.view_model().rows[0];
-        assert!(newest.open.ends_with(|ch: char| ch.is_ascii_digit()));
-        assert!(newest.high.ends_with(|ch: char| ch.is_ascii_digit()));
-        assert!(newest.low.ends_with(|ch: char| ch.is_ascii_digit()));
+
+        assert_eq!(newest.week, week);
+        assert_eq!(newest.open, open);
+        assert_eq!(newest.high, high);
+        assert_eq!(newest.low, low);
     }
 
     #[test]
@@ -962,12 +981,7 @@ mod tests {
         let (ports, shared) = sample();
         let pricing = FakeUnitPricing::default();
         pricing.add_source(crate::fake::request_less_source("By hand"));
-        let mut btc = ports.borrow().units.unit(UnitId::SEED_BTC).expect("sample");
-        btc.link = Some(crate::PriceLink {
-            source: "By hand".into(),
-            symbol: String::new(),
-        });
-        ports.borrow_mut().units.upsert_unit(btc);
+        ports.borrow_mut().link(UnitId::SEED_BTC, "By hand", "");
         let mut view = View {
             ports,
             presenter: UnitPricesPresenter::new(

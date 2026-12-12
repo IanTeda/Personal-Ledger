@@ -17,8 +17,9 @@ use crate::protocols::{
     PortsMut, SharedPorts, UnitPricing, UnitsDialog, UnitsOutcome, UnitsPorts, UnitsRouter,
 };
 use crate::{
-    BaseUnitRepository, FineState, Grain, Holding, PricingSource, UnitBackfill, UnitFetch,
-    UnitHoldings, UnitOpenings, UnitRepository, UnitRow, UnitUsage, UnitUse, Updates, sample_units,
+    BaseUnitRepository, FineState, Grain, Holding, PriceLink, PricingSource, UnitBackfill,
+    UnitFetch, UnitHoldings, UnitOpenings, UnitRepository, UnitRow, UnitUsage, UnitUse, Updates,
+    sample_units,
 };
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -125,6 +126,25 @@ impl InMemoryPorts {
 }
 
 impl InMemoryPorts {
+    /// Links the stored `unit` to `source` and `symbol`, as a Unit's link is set once it is priced
+    /// from a source. Panics if the Unit isn't stored, which is a test's own mistake.
+    #[expect(
+        clippy::expect_used,
+        reason = "a test links only a Unit it has stored, so a missing one is the test's own mistake"
+    )]
+    pub fn link(&mut self, unit: UnitId, source: &str, symbol: &str) {
+        let row = self
+            .units
+            .units
+            .iter_mut()
+            .find(|row| row.id == unit)
+            .expect("the Unit is stored");
+        row.link = Some(PriceLink {
+            source: source.into(),
+            symbol: symbol.into(),
+        });
+    }
+
     /// These ports as the Presenters share them, with the handle a test keeps to read them back.
     pub fn shared(self) -> (Rc<RefCell<Self>>, SharedPorts) {
         let ports = Rc::new(RefCell::new(self));
