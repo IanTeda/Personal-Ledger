@@ -21,6 +21,12 @@ use lib_viper::view::{Hint, count};
 use super::fetch_text::retry_text;
 use super::price_history::{HistoryInput, PriceHistory, price_history};
 use super::unit_prices::{UnitPricesEvent, UnitPricesPresenter, UnitPricesViewModel};
+/// A Unit with how this device prices it, read once for the page's checks.
+pub(super) struct PricedUnit<'a> {
+    pub(super) unit: &'a UnitRow,
+    pub(super) state: PricingState,
+}
+
 use super::units_pane::{DetailPane, PaneInput, amount, unit_pane};
 use super::{UnitChange, UnitsOutcome, joined};
 use crate::interactor::ReactivateUnit;
@@ -585,11 +591,14 @@ impl UnitsPagePresenter {
         let selection = resolve(Self::rows_of(&by_code), self.selected);
         let now = self.clock.now();
         // One source lookup per row: every check below reads the row's state.
-        let rows: Vec<(&UnitRow, PricingState)> = by_code
+        let rows: Vec<PricedUnit<'_>> = by_code
             .iter()
-            .map(|unit| (*unit, PricingState::among(unit, &sources)))
+            .map(|unit| PricedUnit {
+                unit,
+                state: PricingState::among(unit, &sources),
+            })
             .collect();
-        let row_of = |id: UnitId| rows.iter().find(|(unit, _)| unit.id == id);
+        let row_of = |id: UnitId| rows.iter().find(|row| row.unit.id == id);
         // A request-less source never fails a fetch; its Out of date Unit hasn't been priced.
         let not_priced = |unit: &UnitRow, state: &PricingState| {
             let PricingState::ByHand(source) = state else {
@@ -603,7 +612,7 @@ impl UnitsPagePresenter {
             unit.is_out_of_date(state.source().map(|source| source.updates), now)
         };
         let selected = selection.and_then(|row| row_of(row.unit()));
-        let history = selected.map(|(unit, state)| {
+        let history = selected.map(|PricedUnit { unit, state }| {
             price_history(
                 &HistoryInput {
                     units: &units,
@@ -612,7 +621,7 @@ impl UnitsPagePresenter {
                     open_chord: self.keymap.hint_chord(OPEN),
                     today: self.clock.today(),
                     out_of_date: out_of_date(unit, state),
-                    fetch_failed: state.source().is_some() && pricing.unit_fetch(unit).failed(),
+                    fetch_failed: state.fetched().is_some() && pricing.unit_fetch(unit).failed(),
                     not_priced: not_priced(unit, state).is_some(),
                     backfill: state.fetched().and_then(|source| {
                         no_history_text(source, unit.id == base)
@@ -625,14 +634,14 @@ impl UnitsPagePresenter {
 
         let unit_lines = rows
             .iter()
-            .map(|(unit, state)| {
+            .map(|PricedUnit { unit, state }| {
                 // Read once per row: the fetch facts are built.
                 let source = state.source();
                 let fetch = pricing.unit_fetch(unit);
                 let base_flag = (unit.id == base).then(msg::units_flag_base);
                 let inactive_tag = (!unit.is_active).then(msg::units_inactive);
-                let fetch_failed_tag =
-                    (source.is_some() && fetch.failed()).then(msg::units_flag_fetch_failed);
+                let fetch_failed_tag = (state.fetched().is_some() && fetch.failed())
+                    .then(msg::units_flag_fetch_failed);
                 let not_priced_tag = not_priced(unit, state);
                 let flags = [
                     base_flag.clone(),
@@ -676,10 +685,9 @@ impl UnitsPagePresenter {
             })
             .collect();
         let fetching_on = pricing.fetches();
-        let actions_of = |(unit, state): &(&UnitRow, PricingState)| {
-            MenuAction::for_unit(unit, state, fetching_on)
-        };
-        let entries = |row: &(&UnitRow, PricingState)| {
+        let actions_of =
+            |row: &PricedUnit<'_>| MenuAction::for_unit(row.unit, &row.state, fetching_on);
+        let entries = |row: &PricedUnit<'_>| {
             actions_of(row)
                 .iter()
                 .map(|action| action.entry())
@@ -700,7 +708,7 @@ impl UnitsPagePresenter {
             base_legend: msg::units_legend_base(),
             hints: self.hints(
                 selected.map(actions_of).unwrap_or_default(),
-                selected.is_some_and(|(_, state)| state.not_on_device()),
+                selected.is_some_and(|row| row.state.not_on_device()),
             ),
             selected_actions: selected.map(entries).unwrap_or_default(),
             menu: self.menu.and_then(|row| {
@@ -913,7 +921,7 @@ impl UnitsPagePresenter {
         ports
             .units()
             .unit(id)
-            .is_some_and(|unit| self.pricing.linked_unit(&unit).is_some())
+            .is_some_and(|unit| self.pricing.state(&unit).source().is_some())
     }
 
     /// Add price source… for Unit `id`, while its link names a source this device lacks.

@@ -201,12 +201,7 @@ pub trait UnitPricing {
     /// The source `link` names, or `None` when this device lacks it: the Unit reads Not on this
     /// device.
     fn linked(&self, link: &PriceLink) -> Option<PricingSource> {
-        self.sources().into_iter().find(|source| link.names(source))
-    }
-
-    /// The source `unit`'s link names; `None` with no link, or when this device lacks the source.
-    fn linked_unit(&self, unit: &UnitRow) -> Option<PricingSource> {
-        self.linked(unit.link.as_ref()?)
+        crate::entity::pricing::find_linked(&self.sources(), link)
     }
 
     /// How `unit` is priced on this device, its link resolved once.

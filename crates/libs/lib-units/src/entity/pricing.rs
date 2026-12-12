@@ -168,6 +168,11 @@ pub enum PricingState {
     Fetched(PricingSource),
 }
 
+/// The source among `sources` that `link` names.
+pub(crate) fn find_linked(sources: &[PricingSource], link: &PriceLink) -> Option<PricingSource> {
+    sources.iter().find(|source| link.names(source)).cloned()
+}
+
 impl PricingState {
     /// `unit`'s state, `linked` finding the source on this device its link names.
     pub(crate) fn resolve(
@@ -186,9 +191,7 @@ impl PricingState {
 
     /// `unit`'s state among `sources`, the sources on this device a view already read.
     pub(crate) fn among(unit: &UnitRow, sources: &[PricingSource]) -> Self {
-        Self::resolve(unit, |link| {
-            sources.iter().find(|source| link.names(source)).cloned()
-        })
+        Self::resolve(unit, |link| find_linked(sources, link))
     }
 
     /// Whether nothing but a person prices it: no source, or a source with no request.

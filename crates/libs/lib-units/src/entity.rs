@@ -2,7 +2,7 @@
 //! about themselves only. What they see of the Price Sources that price them is in `pricing`.
 
 mod precision;
-mod pricing;
+pub(crate) mod pricing;
 
 use bigdecimal::BigDecimal;
 use std::time::Duration;

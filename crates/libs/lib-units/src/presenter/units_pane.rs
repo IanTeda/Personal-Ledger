@@ -12,7 +12,7 @@ use lib_viper::view::count;
 use super::fetch_text::last_fetch_text;
 use super::price_history::PriceHistory;
 use super::unit_prices::price_figures;
-use super::units_page::{ActivityLine, MenuAction, UnitsPageEvent, UnitsRow};
+use super::units_page::{ActivityLine, MenuAction, PricedUnit, UnitsPageEvent, UnitsRow};
 use super::updates_label;
 use crate::protocols::{UnitPricing, UnitsPorts};
 use crate::{PriceLink, PricingState, UnitRow, msg};
@@ -196,23 +196,22 @@ pub(super) struct PaneInput<'a> {
 }
 
 /// The Units table's pane for its selected `unit`, with how the page found it priced.
-pub(super) fn unit_pane(
-    input: &PaneInput<'_>,
-    unit: Option<&(&UnitRow, PricingState)>,
-) -> DetailPane {
+pub(super) fn unit_pane(input: &PaneInput<'_>, unit: Option<&PricedUnit<'_>>) -> DetailPane {
     let groups = match unit {
-        Some((unit, state)) => std::iter::once(PaneGroup::Unit(unit_group(input, unit, state)))
-            .chain(
-                input
-                    .history
-                    .map(|history| PaneGroup::History(Box::new(history.clone()))),
-            )
-            .chain([
-                PaneGroup::Source(linked_source(input, unit, state)),
-                PaneGroup::Price(price_group(input, unit)),
-                PaneGroup::Accounts(accounts_group(input, unit)),
-            ])
-            .collect(),
+        Some(PricedUnit { unit, state }) => {
+            std::iter::once(PaneGroup::Unit(unit_group(input, unit, state)))
+                .chain(
+                    input
+                        .history
+                        .map(|history| PaneGroup::History(Box::new(history.clone()))),
+                )
+                .chain([
+                    PaneGroup::Source(linked_source(input, unit, state)),
+                    PaneGroup::Price(price_group(input, unit)),
+                    PaneGroup::Accounts(accounts_group(input, unit)),
+                ])
+                .collect()
+        }
         None => Vec::new(),
     };
     with_activity(input, groups)

@@ -437,8 +437,9 @@ impl UnitPricesPresenter {
             return vec![Grain::Week];
         };
         self.pricing
-            .linked_unit(&unit)
-            .map_or_else(|| vec![Grain::Week], |source| source.grains)
+            .state(&unit)
+            .source()
+            .map_or_else(|| vec![Grain::Week], |source| source.grains.clone())
     }
 
     /// Shows `grain` from its current window, asking for it if it is a finer one.
@@ -473,7 +474,8 @@ impl UnitPricesPresenter {
         if !self.pricing.fetches() {
             return None;
         }
-        let source = self.pricing.linked_unit(&unit)?;
+        let state = self.pricing.state(&unit);
+        let source = state.source()?;
         let reach = source.reach(self.grain)?;
         let (first, _) = fine_window(self.grain, self.today(), self.fine_back.saturating_add(1));
         (first
@@ -522,8 +524,9 @@ impl UnitPricesPresenter {
         }
         let name = self
             .pricing
-            .linked_unit(unit)
-            .map_or_else(String::new, |source| source.name);
+            .state(unit)
+            .source()
+            .map_or_else(String::new, |source| source.name.clone());
         let window_empty = || match self.grain {
             Grain::Hour => msg::units_prices_window_empty_hour(),
             Grain::Week | Grain::Day => msg::units_prices_window_empty_day(),
