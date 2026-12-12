@@ -303,8 +303,8 @@ units-argument-unit-preview = VAS
 
 units-flag-fetch-failed = fetch failed
 # A Unit on a request-less Custom source, whose last price is Out of date: nothing failed, it just
-# hasn't been priced. `$age` reads `3 days ago`, as the price's age does.
-units-flag-not-priced = Not priced since { $age }
+# hasn't been priced. The row's age column says how long.
+units-flag-price-due = price due
 
 ## The Last fetch fact in a Unit's or a Price Source's PRICE SOURCE group. `$ago` is how long ago,
 ## `5 minutes ago`; `$reason` a reason's name and detail, rendered by `lib-prices`; `$retry` when it
@@ -326,6 +326,8 @@ units-retry-hours = { $value ->
 ## PRICE HISTORY's warning beside its heading: `$text` is what applies, `Out of date · fetch failed`.
 
 units-history-warning = ⚠ { $text }
+# The PRICE HISTORY heading's part for a Unit whose price is due, beside `Out of date`.
+units-history-price-due = Price due
 units-history-out-of-date = Out of date
 
 ## Fetch now on a Price Source or every Unit: a Toast as each source's round starts, rows reading

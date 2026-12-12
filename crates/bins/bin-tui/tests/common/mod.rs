@@ -261,8 +261,20 @@ pub fn device_shell(
     sources: &[lib_prices::PriceSourceRecord],
     above: &str,
 ) -> (Shell, std::path::PathBuf) {
+    device_shell_with(dir, sources, above, |_| {})
+}
+
+/// As [`device_shell`], with `arrange` adding to the sample first, its prices left as written.
+pub fn device_shell_with(
+    dir: &tempfile::TempDir,
+    sources: &[lib_prices::PriceSourceRecord],
+    above: &str,
+    arrange: impl FnOnce(&mut FakeStores),
+) -> (Shell, std::path::PathBuf) {
     let (writer, path) = device_writer(dir, sources, above);
-    let (stores, _) = Stores::fake(FakeStores::sample(TODAY));
+    let mut fakes = FakeStores::sample(TODAY);
+    arrange(&mut fakes);
+    let (stores, _) = Stores::fake(fakes);
     let shell = cold_shell(None)
         .with_configuration(&lib_config::Config::default(), writer)
         .with_open_ledger("test.pldb", stores);

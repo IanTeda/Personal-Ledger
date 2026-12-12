@@ -80,9 +80,9 @@ pub(super) struct HistoryInput<'a> {
     /// The chord that opens the prices view, `enter`.
     pub open_chord: &'a str,
     pub today: Date,
-    /// `Not priced since 3 days ago` for an Out of date Unit on a request-less source, which no fetch
-    /// fails on.
-    pub not_priced: Option<String>,
+    /// Whether the Unit is Out of date on a request-less source, which no fetch fails on: its price
+    /// is due.
+    pub not_priced: bool,
     /// Whether the Unit's last price is Out of date.
     pub out_of_date: bool,
     /// Whether this Client's last fetch of the Unit failed.
@@ -150,10 +150,8 @@ pub(super) fn price_history(input: &HistoryInput<'_>, unit: &UnitRow) -> PriceHi
         warning: Some(super::joined(
             [
                 input.out_of_date.then(msg::units_history_out_of_date),
-                input
-                    .fetch_failed
-                    .then(msg::units_flag_fetch_failed)
-                    .or_else(|| input.not_priced.clone()),
+                input.fetch_failed.then(msg::units_flag_fetch_failed),
+                input.not_priced.then(msg::units_history_price_due),
             ]
             .into_iter()
             .flatten(),

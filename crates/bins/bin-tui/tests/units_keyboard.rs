@@ -1548,3 +1548,41 @@ fn deleting_the_broker_source_with_its_name_typed_back_removes_its_section() {
         "the section is removed from this device's file: {after}"
     );
 }
+
+#[test]
+fn a_unit_on_a_request_less_source_out_of_date_draws_price_due() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let sources = [lib_prices::PriceSourceRecord::Custom(
+        lib_prices::CustomSource {
+            id: lib_prices::custom_source_id("Ledgerbook"),
+            name: "Ledgerbook".into(),
+            endpoint: None,
+            note: None,
+            updates: lib_units::Updates::Daily,
+        },
+    )];
+    let (mut shell, _) = common::device_shell_with(&dir, &sources, "", |fakes| {
+        let mut hand = lib_units::UnitRow::new(
+            "HAND".into(),
+            "Hand priced".into(),
+            lib_core::UnitKind::Currency,
+            lib_units::Precision::of_kind(lib_core::UnitKind::Currency),
+            lib_units::UnitId::SEED_AUD,
+            Some(lib_units::PriceLink {
+                source: "Ledgerbook".into(),
+                symbol: String::new(),
+            }),
+        );
+        hand.record_price(
+            "1.5".parse().expect("a decimal"),
+            common::clock().today(),
+            common::clock().now() - std::time::Duration::from_secs(49 * 3600),
+        );
+        fakes.units.units.units.push(hand);
+    });
+    run_command(&mut shell, "settings units");
+    press(&mut shell, "o");
+    press(&mut shell, "j j j");
+    let frame = large(&mut shell);
+    assert!(frame.contains("price due"), "{frame}");
+}

@@ -191,6 +191,17 @@ fn unit_row(
                     .text_size(px(10.0))
                     .text_color(warning)
                     .child(tag)
+            }))
+            .children(unit.not_priced_tag.clone().map(|tag| {
+                div()
+                    .debug_selector(move || format!("unit-not-priced-{index}"))
+                    .flex_none()
+                    .px(px(6.0))
+                    .py(px(1.0))
+                    .border_1()
+                    .text_size(px(10.0))
+                    .text_color(warning)
+                    .child(tag)
             })),
     )
     .child(

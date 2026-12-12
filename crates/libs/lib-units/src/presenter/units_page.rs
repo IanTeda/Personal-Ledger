@@ -286,9 +286,11 @@ pub struct UnitLine {
     pub inactive_tag: Option<String>,
     /// `fetch failed` while this Client's last fetch of the Unit failed, at either level.
     pub fetch_failed_tag: Option<String>,
+    /// `price due` for an Out of date Unit on a request-less source, which no fetch fails on.
+    pub not_priced_tag: Option<String>,
     /// The kind, then the flags that apply: `Currency · base`.
     pub kind_meta: String,
-    /// The base, inactive and fetch failed flags that apply, `base · inactive`; empty for none.
+    /// The base, inactive, fetch failed and price due flags that apply, `base · inactive`; empty for none.
     pub flags: String,
     pub selected: bool,
 }
@@ -598,9 +600,9 @@ impl UnitsPagePresenter {
         // A request-less source never fails a fetch; its Out of date Unit hasn't been priced.
         let not_priced = |unit: &UnitRow| {
             let source = source_of(unit).filter(|source| !source.has_request)?;
-            let last = unit.last_price()?;
+            unit.last_price()?;
             unit.is_out_of_date(Some(source.updates), now)
-                .then(|| msg::units_flag_not_priced(&ago(now.since(last.written_at))))
+                .then(msg::units_flag_price_due)
         };
         let not_on_device = |unit: &UnitRow| unit.link.is_some() && source_of(unit).is_none();
         let out_of_date =
@@ -617,7 +619,7 @@ impl UnitsPagePresenter {
                     today: self.clock.today(),
                     out_of_date: out_of_date(unit),
                     fetch_failed: unit_failed(unit),
-                    not_priced: not_priced(unit),
+                    not_priced: not_priced(unit).is_some(),
                     backfill: source_of(unit)
                         .filter(|source| source.has_request)
                         .and_then(|source| {
@@ -637,13 +639,14 @@ impl UnitsPagePresenter {
                 let fetch = pricing.unit_fetch(unit);
                 let base_flag = (unit.id == base).then(msg::units_flag_base);
                 let inactive_tag = (!unit.is_active).then(msg::units_inactive);
-                let fetch_failed_tag = (source.is_some() && fetch.failed())
-                    .then(msg::units_flag_fetch_failed)
-                    .or_else(|| not_priced(unit));
+                let fetch_failed_tag =
+                    (source.is_some() && fetch.failed()).then(msg::units_flag_fetch_failed);
+                let not_priced_tag = not_priced(unit);
                 let flags = [
                     base_flag.clone(),
                     inactive_tag.clone(),
                     fetch_failed_tag.clone(),
+                    not_priced_tag.clone(),
                 ];
                 let last = unit.last_price();
                 let quote = units.iter().find(|quote| quote.id == unit.quote);
@@ -675,6 +678,7 @@ impl UnitsPagePresenter {
                     base_flag,
                     inactive_tag,
                     fetch_failed_tag,
+                    not_priced_tag,
                     selected: selection == Some(UnitsRow::Unit(unit.id)),
                 }
             })
@@ -2502,14 +2506,9 @@ mod tests {
 
             let (line, warning) = reading(crate::Updates::Daily, 49);
             assert!(line.out_of_date);
-            assert_eq!(
-                line.fetch_failed_tag.as_deref(),
-                Some("Not priced since 2 days ago")
-            );
-            assert_eq!(
-                warning.as_deref(),
-                Some("⚠ Out of date · Not priced since 2 days ago")
-            );
+            assert_eq!(line.not_priced_tag.as_deref(), Some("price due"));
+            assert_eq!(line.fetch_failed_tag, None);
+            assert_eq!(warning.as_deref(), Some("⚠ Out of date · Price due"));
 
             let (line, warning) = reading(crate::Updates::Daily, 47);
             assert!(!line.out_of_date);

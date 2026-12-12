@@ -2021,7 +2021,7 @@ fn hand_priced_49_hours_ago(fakes: &mut FakeStores) {
 }
 
 #[gpui::test]
-fn a_unit_on_a_request_less_source_is_out_of_date_and_reads_not_priced(app: &mut TestAppContext) {
+fn a_unit_on_a_request_less_source_is_out_of_date_and_reads_price_due(app: &mut TestAppContext) {
     let (transport, responses) = lib_prices::fake::FakeTransport::channel();
     let mut ui = Harness::fetching_with(
         app,
@@ -2035,14 +2035,13 @@ fn a_unit_on_a_request_less_source_is_out_of_date_and_reads_not_priced(app: &mut
 
     let (index, hand) = unit_line(&mut ui, "HAND");
     assert!(hand.out_of_date, "49 hours is past twice a Daily interval");
-    assert_eq!(
-        hand.fetch_failed_tag.as_deref(),
-        Some("Not priced since 2 days ago")
-    );
-    assert!(ui.is_drawn(&format!("unit-fetch-failed-{index}")));
+    assert_eq!(hand.not_priced_tag.as_deref(), Some("price due"));
+    assert_eq!(hand.fetch_failed_tag, None);
+    assert!(ui.is_drawn(&format!("unit-not-priced-{index}")));
+    assert!(!ui.is_drawn(&format!("unit-fetch-failed-{index}")));
     assert_eq!(
         history(&mut ui).warning.as_deref(),
-        Some("\u{26a0} Out of date \u{b7} Not priced since 2 days ago")
+        Some("\u{26a0} Out of date \u{b7} Price due")
     );
 }
 
