@@ -22,7 +22,11 @@ fn state_file(dir: &Path) -> PathBuf {
 /// Start-up on a configuration naming no file, so On start's Reopen last Ledger reads the state
 /// file at `state`.
 fn start(state: &Path) -> Started {
-    bin_desktop::start_on(&lib_config::Config::default(), Some(state), common::today())
+    bin_desktop::start_on(
+        &lib_config::Config::default(),
+        &bin_desktop::persistence::StateFile::load(Some(state.to_path_buf())),
+        common::today(),
+    )
 }
 
 /// A restart on the state file at `state`, browsing `dir`.

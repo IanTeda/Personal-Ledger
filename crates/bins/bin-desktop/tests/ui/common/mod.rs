@@ -749,11 +749,17 @@ impl<'a> Harness<'a> {
             lib_core::Clock::east_of_utc(move || *now.lock().expect("the test's clock lock"), 0)
         };
         let (stores, shared) = ledger.unzip();
+        // A restart reads the state file it names as the app would; otherwise `persisted` is
+        // written to one in the Harness's own tempdir first, so the Shell reads it from there.
         let state_file = state_file.unwrap_or_else(|| {
-            conf_dir
+            let path = conf_dir
                 .path()
-                .join(bin_desktop::persistence::STATE_FILE_NAME)
+                .join(bin_desktop::persistence::STATE_FILE_NAME);
+            bin_desktop::persistence::save_to(&path, &persisted)
+                .expect("the Harness's state file is written");
+            path
         });
+        let state_file = bin_desktop::persistence::StateFile::load(Some(state_file));
         let window_handle = Rc::new(Cell::new(None));
         let (shell, cx) = app.add_window_view(|window, cx| {
             let focus_handle = cx.focus_handle();
@@ -761,8 +767,7 @@ impl<'a> Harness<'a> {
             bin_desktop::close_quits(window, cx);
             window_handle.set(window.window_handle().downcast::<Root>());
             router::build(
-                persisted,
-                Some(state_file),
+                state_file,
                 config.general.start_view(),
                 Rc::new(ConfiguredDevice::new(&config, writer)),
                 ShellBindings { keybindings },

@@ -83,7 +83,7 @@ pub use write_failures::WRITE_FAILURE_POLL;
 
 use std::time::Duration;
 
-use crate::persistence::PersistedState;
+use crate::persistence::{AtQuit, StateFile};
 
 /// The Shell's Presenter over the Desktop's Settings pages, its History reversing the Desktop's
 /// recorded changes.
@@ -145,16 +145,15 @@ pub struct ShellLogs {
 /// start-up read (ADR-0053), which Settings › General and Display read once and write to, and whose
 /// Data folder `:open` and `:new` start in. `creation` and `folders` are the no-Ledger adapters the
 /// composition root built: the Create ledger Dialog writes through the one, the file explorer reads
-/// the disk through the other. `state_file` is where the state file lives (the app's is
-/// [`crate::persistence::state_file_path`], a test's in a tempdir), `None` for nowhere to save: the
-/// Shell writes the last Ledger into it as a Ledger opens or closes, and the quit save the rest.
+/// the disk through the other. `state_file` is the state file start-up read (the app's at
+/// [`crate::persistence::state_file_path`], a test's in a tempdir): the Shell starts from what it
+/// holds, writes the last Ledger into it as a Ledger opens or closes, and the quit save the rest.
 #[expect(
     clippy::too_many_arguments,
     reason = "each is a separate thing start-up read; bundling them would only rename the list"
 )]
 pub fn build(
-    persisted: PersistedState,
-    state_file: Option<std::path::PathBuf>,
+    state_file: StateFile,
     start_view: &lib_core::StartView,
     device: Rc<crate::ConfiguredDevice>,
     bindings: ShellBindings,
@@ -168,6 +167,7 @@ pub fn build(
 ) -> Root {
     crate::input::install(cx.weak_entity(), cx);
     let today = clock.today();
+    let persisted = state_file.held().clone();
     let noun = crate::start_view::landing(start_view, persisted.noun, ledger.is_some());
     let nav = NavState::starting_at(noun);
     let settings_page = persisted
@@ -190,8 +190,6 @@ pub fn build(
     );
     shell.configuration = configuration;
     shell.state_file = state_file;
-    // What the state file already holds, so remembering the same file again writes nothing.
-    shell.last_ledger = lib_core::LastLedger::at_start(persisted.last_ledger.clone());
     if let Some(ledger) = ledger {
         shell.open_ledger(ledger, cx);
     }
@@ -227,7 +225,6 @@ pub fn build(
     shell
         .settings
         .update(cx, |view, cx| view.bring_up_assistants(cx));
-    shell.remembered = persisted;
     shell.drain_notices(cx);
     shell.start_toast_clock(cx);
     shell.start_date_clock(cx);
@@ -281,16 +278,9 @@ pub struct Root {
     /// through, which `send` closes into the input's History entry with the Open Ledger's (#1277).
     /// An empty journal of its own when built on another device, as a test's.
     configuration: crate::reversal::ConfigJournal,
-    /// The Ledger file the state file remembers for On start: the Open Ledger's, else the one
-    /// remembered at start (kept when it failed to open), `None` after `:close`. Written into
-    /// the state file each time it changes, so a crash still reopens it (#1928).
-    last_ledger: lib_core::LastLedger,
-    /// Where the state file lives, `None` for nowhere to save.
-    state_file: Option<std::path::PathBuf>,
-    /// The state file as start-up read it: the noun, Settings page and Documents state the quit
-    /// save keeps where the Shell has nothing of its own to say (no Documents page with no Ledger
-    /// open, say). Its `last_ledger` is only start-up's; [`Self::last_ledger`] is the live one.
-    remembered: PersistedState,
+    /// The state file: what start-up read, the last Ledger for On start, written as a Ledger
+    /// opens or closes (#1928) and at quit (#1930).
+    state_file: StateFile,
     /// The Documents mode, Library scope and sort the state file remembers, or the last Ledger
     /// closed left: put on each Ledger's Documents page as it opens, so one opened while the app
     /// runs gets them back too.
@@ -376,9 +366,7 @@ impl Root {
             creation,
             folders,
             configuration_file: snapshot.file.clone(),
-            last_ledger: lib_core::LastLedger::default(),
-            state_file: None,
-            remembered: PersistedState::default(),
+            state_file: StateFile::load(None),
             documents_state: None,
             open: None,
             configuration: crate::reversal::ConfigJournal::default(),
@@ -443,67 +431,37 @@ impl Root {
     /// The Ledger file the state file remembers for On start: the Open Ledger's, else the one
     /// remembered at start, `None` after `:close`.
     pub fn last_ledger(&self) -> Option<&std::path::Path> {
-        self.last_ledger.path()
+        self.state_file.last_ledger()
     }
 
     /// Where the state file lives, `None` for nowhere to save.
     pub fn state_file(&self) -> Option<&std::path::Path> {
-        self.state_file.as_deref()
+        self.state_file.path()
     }
 
-    /// The state the quit save writes, the window at `window`: where the person is, and what the
-    /// state file held at start where the Shell has nothing of its own (with no Ledger open there
-    /// is no Documents page, so the Documents state stays, and so does the noun unless Settings is
-    /// showing, `start_view::noun_at_quit`, for Start view's `last`).
+    /// What the Shell knows at quit, the window at `window`, which the state file folds into what
+    /// it holds by the quit's fallback rules ([`StateFile::save_at_quit`]).
     pub fn persisted_at_quit(
         &self,
         window: crate::persistence::WindowGeometry,
         cx: &App,
-    ) -> PersistedState {
-        let remembered = &self.remembered;
-        let (noun, documents_mode, documents_scope, documents_sort) =
-            match self.documents_persisted(cx) {
-                Some((mode, scope, sort)) => (
-                    self.nav().noun(),
-                    Some(mode.id().to_string()),
-                    Some(scope.id()),
-                    Some(sort.id().to_string()),
-                ),
-                None => (
-                    crate::start_view::noun_at_quit(
-                        self.ledger_open(),
-                        self.nav().noun(),
-                        remembered.noun,
-                    ),
-                    remembered.documents_mode.clone(),
-                    remembered.documents_scope.clone(),
-                    remembered.documents_sort.clone(),
-                ),
-            };
-        PersistedState {
-            noun,
-            settings_page: Some(crate::settings_page_at_quit(
-                self.ledger_open(),
-                self.settings_page(cx),
-                remembered.settings_page.as_deref(),
-            )),
+    ) -> AtQuit {
+        AtQuit {
+            ledger_open: self.ledger_open(),
+            noun: self.nav().noun(),
+            settings_page: self.settings_page(cx),
+            documents: self.documents_persisted(cx),
             explorer_filters: self.explorer_filters(),
-            documents_mode,
-            documents_scope,
-            documents_sort,
-            window: Some(window),
-            last_ledger: self.last_ledger.path().map(std::path::Path::to_path_buf),
+            window,
         }
     }
 
     /// The quit save: waits for the Open Ledger's writes to land, since the writer thread dies with
-    /// the process, then writes [`Self::persisted_at_quit`] to the state file. A failure is logged.
-    pub fn save_at_quit(&self, window: crate::persistence::WindowGeometry, cx: &App) {
+    /// the process, then saves [`Self::persisted_at_quit`] to the state file. A failure is logged.
+    pub fn save_at_quit(&mut self, window: crate::persistence::WindowGeometry, cx: &App) {
         self.flush_ledger();
-        let state = self.persisted_at_quit(window, cx);
-        if let Err(error) = crate::persistence::save(self.state_file(), &state) {
-            tracing::error!(%error, "Failed to save the Desktop's state at quit");
-        }
+        let live = self.persisted_at_quit(window, cx);
+        self.state_file.save_at_quit(live);
     }
 
     /// Waits for the Open Ledger's writes to land in its file, as the app quits or before another

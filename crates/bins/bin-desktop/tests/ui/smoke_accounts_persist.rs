@@ -51,9 +51,13 @@ fn an_added_account_is_there_after_a_restart(app: &mut TestAppContext) {
     let config = new_ledger(&dir.path().join("ledger.pldb"));
 
     let names = {
-        let storage = bin_desktop::start_on(&config, None, common::today())
-            .storage()
-            .expect("a new Ledger starts");
+        let storage = bin_desktop::start_on(
+            &config,
+            &bin_desktop::persistence::StateFile::load(None),
+            common::today(),
+        )
+        .storage()
+        .expect("a new Ledger starts");
         let writer = storage.writer.clone();
         let mut ui = Harness::with_storage(app, storage);
         let before = account_names(&mut ui);
@@ -68,9 +72,13 @@ fn an_added_account_is_there_after_a_restart(app: &mut TestAppContext) {
         names
     };
 
-    let storage = bin_desktop::start_on(&config, None, common::today())
-        .storage()
-        .expect("the Ledger starts again");
+    let storage = bin_desktop::start_on(
+        &config,
+        &bin_desktop::persistence::StateFile::load(None),
+        common::today(),
+    )
+    .storage()
+    .expect("the Ledger starts again");
     let mut ui = Harness::with_storage(app, storage);
     ui.resize_to(WindowSize::XLarge);
     assert_eq!(account_names(&mut ui), names);

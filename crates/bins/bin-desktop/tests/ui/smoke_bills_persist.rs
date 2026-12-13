@@ -64,9 +64,13 @@ fn a_skipped_bill_is_still_skipped_after_a_restart(app: &mut TestAppContext) {
     let config = new_ledger(&dir.path().join("ledger.pldb"));
 
     let (rows, skipped_before) = {
-        let storage = bin_desktop::start_on(&config, None, common::today())
-            .storage()
-            .expect("a new Ledger starts");
+        let storage = bin_desktop::start_on(
+            &config,
+            &bin_desktop::persistence::StateFile::load(None),
+            common::today(),
+        )
+        .storage()
+        .expect("a new Ledger starts");
         let writer = storage.writer.clone();
         let mut ui = Harness::with_storage(app, storage);
         ui.press("g w");
@@ -81,9 +85,13 @@ fn a_skipped_bill_is_still_skipped_after_a_restart(app: &mut TestAppContext) {
         (rows, after)
     };
 
-    let storage = bin_desktop::start_on(&config, None, common::today())
-        .storage()
-        .expect("the Ledger starts again");
+    let storage = bin_desktop::start_on(
+        &config,
+        &bin_desktop::persistence::StateFile::load(None),
+        common::today(),
+    )
+    .storage()
+    .expect("the Ledger starts again");
     let mut ui = Harness::with_storage(app, storage);
     ui.press("g w");
     assert_eq!(skipped(&mut ui), skipped_before);
@@ -98,9 +106,13 @@ fn a_bill_paid_directly_is_still_paid_with_its_transaction_after_a_restart(
     let config = new_ledger(&dir.path().join("ledger.pldb"));
 
     let (rows, telstra_paid) = {
-        let storage = bin_desktop::start_on(&config, None, common::today())
-            .storage()
-            .expect("a new Ledger starts");
+        let storage = bin_desktop::start_on(
+            &config,
+            &bin_desktop::persistence::StateFile::load(None),
+            common::today(),
+        )
+        .storage()
+        .expect("a new Ledger starts");
         let writer = storage.writer.clone();
         let mut ui = Harness::with_storage(app, storage);
         let telstra_before = telstra_transactions(&mut ui);
@@ -127,9 +139,13 @@ fn a_bill_paid_directly_is_still_paid_with_its_transaction_after_a_restart(
         (rows, telstra_paid)
     };
 
-    let storage = bin_desktop::start_on(&config, None, common::today())
-        .storage()
-        .expect("the Ledger starts again");
+    let storage = bin_desktop::start_on(
+        &config,
+        &bin_desktop::persistence::StateFile::load(None),
+        common::today(),
+    )
+    .storage()
+    .expect("the Ledger starts again");
     let mut ui = Harness::with_storage(app, storage);
     assert_eq!(telstra_transactions(&mut ui), telstra_paid);
     // Move off the top row, where the new Transaction (dated today, newest first) sits, so only the

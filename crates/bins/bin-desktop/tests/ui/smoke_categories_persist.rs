@@ -52,9 +52,13 @@ fn an_added_category_is_there_after_a_restart_and_a_payee_may_default_to_it(
     let config = new_ledger(&dir.path().join("ledger.pldb"));
 
     let names = {
-        let storage = bin_desktop::start_on(&config, None, common::today())
-            .storage()
-            .expect("a new Ledger starts");
+        let storage = bin_desktop::start_on(
+            &config,
+            &bin_desktop::persistence::StateFile::load(None),
+            common::today(),
+        )
+        .storage()
+        .expect("a new Ledger starts");
         let writer = storage.writer.clone();
         let mut ui = Harness::with_storage(app, storage);
         on_page(&mut ui, "j j j j j j j j j j", "Categories");
@@ -66,9 +70,13 @@ fn an_added_category_is_there_after_a_restart_and_a_payee_may_default_to_it(
         names
     };
 
-    let storage = bin_desktop::start_on(&config, None, common::today())
-        .storage()
-        .expect("the Ledger starts again");
+    let storage = bin_desktop::start_on(
+        &config,
+        &bin_desktop::persistence::StateFile::load(None),
+        common::today(),
+    )
+    .storage()
+    .expect("the Ledger starts again");
     let mut ui = Harness::with_storage(app, storage);
     assert!(
         default_category_offers(&mut ui, "pets"),
@@ -191,9 +199,13 @@ fn a_leafs_first_child_keeps_its_splits_bill_plans_and_payee_defaults_after_a_re
     let config = new_ledger(&dir.path().join("ledger.pldb"));
 
     let (groceries, splits, split_cells, plan_rows, payees_before) = {
-        let mut storage = bin_desktop::start_on(&config, None, common::today())
-            .storage()
-            .expect("a new Ledger starts");
+        let mut storage = bin_desktop::start_on(
+            &config,
+            &bin_desktop::persistence::StateFile::load(None),
+            common::today(),
+        )
+        .storage()
+        .expect("a new Ledger starts");
         let writer = storage.writer.clone();
         // The sample files no Bill Plan under Groceries, so file one: the Telstra Internet plan.
         let groceries = category_id(&storage, "Groceries");
@@ -234,9 +246,13 @@ fn a_leafs_first_child_keeps_its_splits_bill_plans_and_payee_defaults_after_a_re
         (groceries, splits, split_rows, plan_rows, payees_before)
     };
 
-    let storage = bin_desktop::start_on(&config, None, common::today())
-        .storage()
-        .expect("the Ledger starts again");
+    let storage = bin_desktop::start_on(
+        &config,
+        &bin_desktop::persistence::StateFile::load(None),
+        common::today(),
+    )
+    .storage()
+    .expect("the Ledger starts again");
     let supermarket = category_id(&storage, "Supermarket");
     assert_eq!(
         holdings(&storage, groceries),

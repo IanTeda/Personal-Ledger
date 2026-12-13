@@ -85,17 +85,6 @@ pub fn landing(start_view: &StartView, remembered: Noun, ledger_open: bool) -> N
     }
 }
 
-/// The noun the state file remembers at quit, which `last` lands on next time: the one showing,
-/// unless no Ledger is open, when the Shell can only show the Dashboard or Settings and a noun
-/// remembered from a run with one open stays, unless Settings is showing.
-pub fn noun_at_quit(ledger_open: bool, showing: Noun, remembered: Noun) -> Noun {
-    if ledger_open || showing == Noun::Settings {
-        showing
-    } else {
-        remembered
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -164,21 +153,5 @@ mod tests {
                 );
             }
         }
-    }
-
-    #[test]
-    fn the_noun_at_quit_keeps_the_remembered_one_while_no_ledger_is_open() {
-        assert_eq!(
-            noun_at_quit(true, Noun::Dashboard, Noun::Bills),
-            Noun::Dashboard
-        );
-        assert_eq!(
-            noun_at_quit(false, Noun::Dashboard, Noun::Bills),
-            Noun::Bills
-        );
-        assert_eq!(
-            noun_at_quit(false, Noun::Settings, Noun::Bills),
-            Noun::Settings
-        );
     }
 }

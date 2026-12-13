@@ -60,9 +60,13 @@ fn a_created_ledger_is_there_with_its_base_unit_and_starting_rows_after_a_restar
         assert!(!ui.read(|shell| shell.ledger_open()));
     }
 
-    let storage = bin_desktop::start_on(&config, None, common::today())
-        .storage()
-        .expect("the created Ledger opens");
+    let storage = bin_desktop::start_on(
+        &config,
+        &bin_desktop::persistence::StateFile::load(None),
+        common::today(),
+    )
+    .storage()
+    .expect("the created Ledger opens");
     let ledger = storage.ledger.row();
     assert_eq!(
         (

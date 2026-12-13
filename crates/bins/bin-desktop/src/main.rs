@@ -35,7 +35,10 @@ async fn main() -> Result<()> {
     )?;
     // The Ledger On start names opens before any window; with none named, or one that won't open,
     // the Desktop starts with no Ledger open.
-    let started = bin_desktop::start(&config, clock.clone());
-    bin_desktop::run(&config, logs, started, clock);
+    // The one read of the state file this run; the Shell holds it from here and writes it.
+    let state_file =
+        bin_desktop::persistence::StateFile::load(bin_desktop::persistence::state_file_path());
+    let started = bin_desktop::start(&config, &state_file, clock.clone());
+    bin_desktop::run(&config, logs, started, state_file, clock);
     Ok(())
 }

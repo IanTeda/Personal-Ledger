@@ -26,6 +26,7 @@ use crate::documents::{DocumentsMode, LibraryScope, LibrarySort};
 use crate::navigation::active_view::ActiveView;
 use crate::navigation::command::colour_choice;
 use crate::navigation::nav::Noun;
+use crate::persistence::StateFile;
 use crate::settings::state::SettingsView;
 use crate::shell::state::ShellState;
 use crate::shell::view::dialog_entity::{DialogHandle, ModuleDialog};
@@ -51,10 +52,8 @@ pub(super) struct RootRouter<'a, 'b> {
     state: &'a mut ShellState,
     view_x_scroll_handle: &'a ScrollHandle,
     documents_state: &'a mut Option<DocumentsState>,
-    /// The Ledger file the state file remembers, which `:open`, `:new` and `:close` change.
-    last_ledger: &'a mut lib_core::LastLedger,
-    /// Where the state file lives, `None` for nowhere to save.
-    state_file: Option<&'a Path>,
+    /// The state file, whose last Ledger `:open`, `:new` and `:close` change.
+    state_file: &'a mut StateFile,
     /// Set when a Ledger is installed or closed, so `with_router` rebuilds the palette's Commands
     /// once after the input rather than after every one.
     ledger_swapped: &'a mut bool,
@@ -242,8 +241,8 @@ impl ShellRouter for RootRouter<'_, '_> {
             view.assistants_ledger(lib_assistant::presenter::LedgerState::Closed, None, cx);
             view.price_sources_ledger(None, cx);
         });
-        let changed = self.last_ledger.closed();
-        self.remember_last_ledger(changed);
+        self.state_file.ledger_closed();
+        self.show_last_ledger();
     }
 
     /// Runs `run`'s effect on its destination, which the Shell has shown: one exhaustive match over
@@ -502,32 +501,18 @@ impl RootRouter<'_, '_> {
     }
 
     /// The Ledger file at `path` is now open, so it is the one On start reopens.
+    /// The state file writes it when it changed, so a crash or a kill still reopens it (#1928).
     pub(super) fn ledger_opened(&mut self, path: &Path) {
-        let changed = self.last_ledger.opened(path);
-        self.remember_last_ledger(changed);
+        self.state_file.ledger_opened(path);
+        self.show_last_ledger();
     }
 
-    /// Shows the Last Ledger on the General page, as start-up opened no Ledger.
+    /// Shows the Last Ledger on the General page.
     pub(super) fn show_last_ledger(&mut self) {
-        self.remember_last_ledger(false);
-    }
-
-    /// Shows the Last Ledger on the General page and, when it `changed`, writes it into the state
-    /// file now, not only at quit, so a crash or a kill still reopens it (#1928). A failed write
-    /// is logged; the quit save tries again.
-    fn remember_last_ledger(&mut self, changed: bool) {
-        let last_ledger = self.last_ledger.path().map(Path::to_path_buf);
+        let last_ledger = self.state_file.last_ledger().map(Path::to_path_buf);
         self.settings.update(self.cx, |view, cx| {
             view.set_last_ledger(last_ledger, cx);
         });
-        if !changed {
-            return;
-        }
-        if let Err(error) =
-            crate::persistence::remember_last_ledger(self.state_file, self.last_ledger.path())
-        {
-            tracing::warn!(%error, "Failed to remember the last Ledger in the state file");
-        }
     }
 
     /// A module Command on its page, which the Shell has shown (Settings' page, opened here with
@@ -730,7 +715,6 @@ impl Root {
             state,
             view_x_scroll_handle,
             documents_state,
-            last_ledger,
             state_file,
             keybindings,
             price_sources,
@@ -744,8 +728,7 @@ impl Root {
             state,
             view_x_scroll_handle,
             documents_state,
-            last_ledger,
-            state_file: state_file.as_deref(),
+            state_file,
             ledger_swapped: &mut ledger_swapped,
             keybindings,
             price_sources,

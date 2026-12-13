@@ -58,7 +58,11 @@ fn a_missing_named_ledger_starts_with_none_open_creates_nothing_and_says_so(
     let dir = tempfile::tempdir().expect("a temporary directory");
     let missing = dir.path().join("missing.pldb");
 
-    let started = bin_desktop::start_on(&config_for(&missing), None, common::today());
+    let started = bin_desktop::start_on(
+        &config_for(&missing),
+        &bin_desktop::persistence::StateFile::load(None),
+        common::today(),
+    );
     assert!(matches!(&started, Started::Failed { path, .. } if *path == missing));
     let mut ui = Harness::starting(app, started, PersistedState::default());
 
@@ -82,7 +86,11 @@ fn a_named_ledger_that_opens_starts_on_it_on_the_dashboard(app: &mut TestAppCont
     let dir = tempfile::tempdir().expect("a temporary directory");
     let config = new_ledger(&dir.path().join("ledger.pldb"));
 
-    let started = bin_desktop::start_on(&config, None, common::today());
+    let started = bin_desktop::start_on(
+        &config,
+        &bin_desktop::persistence::StateFile::load(None),
+        common::today(),
+    );
     assert!(matches!(started, Started::Opened { .. }));
     let mut ui = Harness::starting(app, started, remembering(Noun::Bills, "units"));
 
@@ -106,7 +114,7 @@ fn landing_on<'a>(
 ) -> Harness<'a> {
     let started = bin_desktop::start_on(
         &new_ledger(&dir.path().join("ledger.pldb")),
-        None,
+        &bin_desktop::persistence::StateFile::load(None),
         common::today(),
     );
     assert!(matches!(started, Started::Opened { .. }));
@@ -359,7 +367,11 @@ fn stepping_the_settings_index_onto_a_this_ledger_page_is_refused(app: &mut Test
 fn the_status_line_names_the_open_ledgers_file(app: &mut TestAppContext) {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let path = dir.path().join("ledger.pldb");
-    let started = bin_desktop::start_on(&new_ledger(&path), None, common::today());
+    let started = bin_desktop::start_on(
+        &new_ledger(&path),
+        &bin_desktop::persistence::StateFile::load(None),
+        common::today(),
+    );
     let mut ui = Harness::starting(app, started, PersistedState::default());
 
     assert_eq!(ui.ledger_path(), Some(path.clone()));
@@ -384,7 +396,11 @@ fn with_no_ledger_open_the_status_line_says_so(app: &mut TestAppContext) {
 fn escape_closes_open_s_file_explorer_keeping_the_open_ledger(app: &mut TestAppContext) {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let path = dir.path().join("ledger.pldb");
-    let started = bin_desktop::start_on(&new_ledger(&path), None, common::today());
+    let started = bin_desktop::start_on(
+        &new_ledger(&path),
+        &bin_desktop::persistence::StateFile::load(None),
+        common::today(),
+    );
     let mut ui = Harness::starting(app, started, PersistedState::default());
     ui.browse_from(dir.path());
     ui.press("g w");
@@ -565,7 +581,11 @@ fn new_in_a_folder_it_cannot_write_keeps_the_open_ledger_and_says_why(app: &mut 
 
     let dir = tempfile::tempdir().expect("a temporary directory");
     let path = dir.path().join("ledger.pldb");
-    let started = bin_desktop::start_on(&new_ledger(&path), None, common::today());
+    let started = bin_desktop::start_on(
+        &new_ledger(&path),
+        &bin_desktop::persistence::StateFile::load(None),
+        common::today(),
+    );
     let mut ui = Harness::starting(app, started, PersistedState::default());
     let locked = dir.path().join("locked");
     std::fs::create_dir(&locked).expect("a folder");
@@ -608,7 +628,11 @@ fn esc_on_the_create_ledger_dialog_writes_nothing_and_leaves_the_open_ledger(
 ) {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let path = dir.path().join("ledger.pldb");
-    let started = bin_desktop::start_on(&new_ledger(&path), None, common::today());
+    let started = bin_desktop::start_on(
+        &new_ledger(&path),
+        &bin_desktop::persistence::StateFile::load(None),
+        common::today(),
+    );
     let mut ui = Harness::starting(app, started, PersistedState::default());
     ui.browse_from(dir.path());
     ui.press("g w");
@@ -690,7 +714,7 @@ fn create_is_off_while_a_field_is_invalid_and_enter_writes_nothing(app: &mut Tes
 fn started_on_new<'a>(app: &'a mut TestAppContext, dir: &tempfile::TempDir) -> Harness<'a> {
     let started = bin_desktop::start_on(
         &new_ledger(&dir.path().join("ledger.pldb")),
-        None,
+        &bin_desktop::persistence::StateFile::load(None),
         common::today(),
     );
     assert!(matches!(started, Started::Opened { .. }));
@@ -759,7 +783,11 @@ fn close_flushes_the_last_writes_into_the_file(app: &mut TestAppContext) {
     ui.press(": c l o s e enter");
     drop(ui);
 
-    let reopened = bin_desktop::start_on(&config_for(&path), None, common::today());
+    let reopened = bin_desktop::start_on(
+        &config_for(&path),
+        &bin_desktop::persistence::StateFile::load(None),
+        common::today(),
+    );
     let Started::Opened { storage, .. } = reopened else {
         panic!("the closed Ledger file opens again");
     };
@@ -825,9 +853,13 @@ fn creating_teda<'a>(app: &'a mut TestAppContext, dir: &tempfile::TempDir) -> Ha
     reason = "test support: a created Ledger that won't open should fail the test loudly"
 )]
 fn ledger_preferences(path: &std::path::Path) -> (String, Option<String>, u8) {
-    let storage = bin_desktop::start_on(&config_for(path), None, common::today())
-        .storage()
-        .expect("the created Ledger opens");
+    let storage = bin_desktop::start_on(
+        &config_for(path),
+        &bin_desktop::persistence::StateFile::load(None),
+        common::today(),
+    )
+    .storage()
+    .expect("the created Ledger opens");
     let ledger = storage.ledger.row();
     (
         ledger.name.as_str().to_string(),

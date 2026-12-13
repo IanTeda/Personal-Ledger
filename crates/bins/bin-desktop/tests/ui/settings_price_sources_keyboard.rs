@@ -421,7 +421,11 @@ fn a_ledger_closing_and_opening_keeps_the_page_its_selection_and_activity(
         Some((ledger, ledger_responses)),
         Some((device, responses)),
     );
-    let started = bin_desktop::start_on(&config_for(&household), None, common::today());
+    let started = bin_desktop::start_on(
+        &config_for(&household),
+        &bin_desktop::persistence::StateFile::load(None),
+        common::today(),
+    );
     assert!(matches!(started, Started::Opened { .. }));
     let mut ui = Harness::starting(app, started, PersistedState::default());
     ui.browse_from(dir.path());

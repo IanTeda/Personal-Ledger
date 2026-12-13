@@ -28,9 +28,13 @@ fn a_unit_added_on_a_new_ledger_is_there_after_a_restart(app: &mut TestAppContex
     let config = new_ledger(&dir.path().join("ledger.pldb"));
 
     {
-        let storage = bin_desktop::start_on(&config, None, common::today())
-            .storage()
-            .expect("a new Ledger starts");
+        let storage = bin_desktop::start_on(
+            &config,
+            &bin_desktop::persistence::StateFile::load(None),
+            common::today(),
+        )
+        .storage()
+        .expect("a new Ledger starts");
         let writer = storage.writer.clone();
         let mut ui = Harness::with_storage(app, storage);
         assert_eq!(
@@ -45,9 +49,13 @@ fn a_unit_added_on_a_new_ledger_is_there_after_a_restart(app: &mut TestAppContex
         bin_desktop::quit(&writer);
     }
 
-    let storage = bin_desktop::start_on(&config, None, common::today())
-        .storage()
-        .expect("the Ledger starts again");
+    let storage = bin_desktop::start_on(
+        &config,
+        &bin_desktop::persistence::StateFile::load(None),
+        common::today(),
+    )
+    .storage()
+    .expect("the Ledger starts again");
     let mut ui = Harness::with_storage(app, storage);
     assert_eq!(ui.unit_codes(), ["AUD", "BTC", "NZD", "VAS"]);
 }

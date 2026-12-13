@@ -65,7 +65,7 @@ pub use error::{Error, Result};
 use lib_database::{FsLedgerFolders, LedgerCreationAdapter, Storage, open_storage};
 use lib_ledger_creation::presenter::SharedLedgerCreation;
 use lib_shell::LedgerFolders;
-use persistence::{PersistedState, WindowGeometry};
+use persistence::{PersistedState, StateFile, WindowGeometry};
 pub use settings::device::{ConfiguredDevice, DeviceConfigFile};
 pub use shell::view::window_size::{WindowSize, WindowSizeExt};
 
@@ -135,26 +135,25 @@ impl Started {
 /// written in it. The `clock` is the Desktop's one [`lib_core::Clock`], which `main` builds and
 /// also hands `lib_tracing::init`, so the Desktop has one Clock from before the log starts; a
 /// smoke test passes a fixed one.
-pub fn start(config: &lib_config::Config, clock: lib_core::Clock) -> Started {
+pub fn start(
+    config: &lib_config::Config,
+    state_file: &StateFile,
+    clock: lib_core::Clock,
+) -> Started {
     let general = config.general_config();
     let (requested_locale, locale_source) = general.resolved_locale();
     locale::init(requested_locale, locale_source, general.system_locale());
-    start_on(
-        config,
-        persistence::state_file_path().as_deref(),
-        clock.today(),
-    )
+    start_on(config, state_file, clock.today())
 }
 
-/// [`start`] as of `today`, on the Locale already set and the state file at `state_file` (`None`
-/// for none), so a smoke test generates on the date its Shell is built for and never reads the
-/// real state file.
+/// [`start`] as of `today`, on the Locale already set and `state_file`, so a smoke test generates
+/// on the date its Shell is built for and never reads the real state file.
 pub fn start_on(
     config: &lib_config::Config,
-    state_file: Option<&std::path::Path>,
+    state_file: &StateFile,
     today: lib_core::Date,
 ) -> Started {
-    start_with(config, &persistence::load(state_file), today)
+    start_with(config, state_file.held(), today)
 }
 
 /// [`start_on`] given the state file's `persisted` state, so a test needn't read the real one.
@@ -262,22 +261,6 @@ fn unopenable(path: &std::path::Path) -> Result<()> {
     Err(error)
 }
 
-/// The Settings page the state file remembers at quit: the one on show, unless no Ledger is open
-/// and the remembered one is a This Ledger page, which start-up swapped for General and a later
-/// start with a Ledger open should still restore.
-pub(crate) fn settings_page_at_quit(
-    ledger_open: bool,
-    showing: settings::SettingsPage,
-    remembered: Option<&str>,
-) -> String {
-    match remembered {
-        Some(id) if !ledger_open && settings::SettingsPage::from_id(id).needs_ledger() => {
-            id.to_string()
-        }
-        _ => showing.id().to_string(),
-    }
-}
-
 /// Makes the window's close request, from the window manager or a desktop's close button, the
 /// same quit as `:exit`: it dispatches [`shell::Quit`] and keeps the window, so the window is still
 /// alive when the quit save runs (#1928). `gpui` otherwise removes the window first, and the quit
@@ -323,11 +306,13 @@ pub fn quit(writer: &lib_database::Writer) {
 /// Opens the main window and runs the app until it quits. Tracing is already initialised, feeding
 /// `logs` for the Logs page, and `started` is what [`start`] made of the Ledger file: the Shell
 /// opens it as its Open Ledger, or starts with none, raising the failure as a Toast. `clock` is the
-/// one [`start`] built, which the Shell reads now and the day from.
+/// one [`start`] built, which the Shell reads now and the day from, and `state_file` the one `main`
+/// loaded, which the Shell holds and writes.
 pub fn run(
     config: &lib_config::Config,
     logs: lib_tracing::LogBuffer,
     started: Started,
+    state_file: StateFile,
     clock: lib_core::Clock,
 ) {
     let (ledger, failure) = match started {
@@ -345,8 +330,6 @@ pub fn run(
     // `noun`/window geometry survive restart (`docs/ux/desktop-mockups/README.md`'s "State
     // machine"), the noun for Start view's `last`; everything else in `NavState` starts fresh every
     // launch, so there's nothing else to seed here. A device's settings are Configuration (ADR-0053), not state.
-    let state_file = persistence::state_file_path();
-    let persisted = persistence::load(state_file.as_deref());
     let device_settings = config.clone();
     let device_writer = config.writer().clone();
 
@@ -401,7 +384,7 @@ pub fn run(
                 tracing::error!(%error, "Failed to register the bundled Archivo fonts");
             }
 
-            let window_geometry = persisted.window;
+            let window_geometry = state_file.held().window;
 
             // Restore the last saved window geometry; otherwise 1280x800 centered, the handoff's
             // own window size (`docs/ux/desktop-mockups/01-shell/README.md`, option 1a).
@@ -455,7 +438,6 @@ pub fn run(
                             device_writer,
                         ));
                         let mut shell = shell::router::build(
-                            persisted,
                             state_file,
                             device_settings.general.start_view(),
                             device,
@@ -699,23 +681,6 @@ mod tests {
             Started::NoLedger
         ));
         assert_eq!(entries(home.path()), 0, "neither file is created");
-    }
-
-    #[test]
-    fn with_no_ledger_open_a_remembered_this_ledger_settings_page_is_kept_at_quit() {
-        use settings::SettingsPage;
-        assert_eq!(
-            settings_page_at_quit(false, SettingsPage::General, Some("units")),
-            "units"
-        );
-        assert_eq!(
-            settings_page_at_quit(false, SettingsPage::Display, Some("general")),
-            "display"
-        );
-        assert_eq!(
-            settings_page_at_quit(true, SettingsPage::General, Some("units")),
-            "general"
-        );
     }
 
     /// A Ledger `:new` created but that then won't open is removed, so no file is left behind
