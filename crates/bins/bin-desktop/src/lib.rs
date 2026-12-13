@@ -84,11 +84,8 @@ pub fn ledger_path(
     persisted: &PersistedState,
 ) -> Option<std::path::PathBuf> {
     let config = config.general_config();
-    lib_core::ledger_to_open(
-        config.on_start(),
-        config.file(),
-        persisted.last_ledger.as_deref(),
-    )
+    lib_core::LastLedger::at_start(persisted.last_ledger.clone())
+        .to_open(config.on_start(), config.file())
 }
 
 /// What start-up made of the Ledger file On start names: open, none named, or a named file that

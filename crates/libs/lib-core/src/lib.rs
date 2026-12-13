@@ -152,9 +152,10 @@ pub use clock::{Clock, SettableDay};
 mod total;
 pub use total::Total;
 
-/// Which Ledger file a Client opens as it starts: the On start Preference and its resolver.
+/// Which Ledger file a Client opens as it starts: the On start Preference, the Last Ledger and
+/// its resolver.
 mod on_start;
-pub use on_start::{OnStart, ledger_to_open};
+pub use on_start::{LastLedger, OnStart};
 
 /// The View a Client lands on as it starts: the Start view setting and its resolver.
 mod start_view;

@@ -236,7 +236,7 @@ pub struct Shell {
     /// The Ledger file the state file remembers for On start (ADR-0051): the Open Ledger's, else
     /// the one remembered at start (kept when it failed to open), `None` after `:close`. Written
     /// into the state file each time it changes, so a crash still reopens it (#1928).
-    last_ledger: Option<PathBuf>,
+    last_ledger: lib_core::LastLedger,
     /// Where `tui-state.json` lives, `None` for nowhere to save: `main` hands it the platform's, a
     /// test one in a tempdir.
     state_file: Option<PathBuf>,
@@ -335,7 +335,7 @@ impl Shell {
             ledger: None,
             ledger_file: None,
             price_feeds: None,
-            last_ledger: None,
+            last_ledger: lib_core::LastLedger::default(),
             state_file: None,
             hung_up: false,
             quit_view: None,
@@ -363,7 +363,7 @@ impl Shell {
     /// needs an Open Ledger but not a Ledger file.
     pub fn with_open_ledger(mut self, path: impl Into<PathBuf>, stores: Stores) -> Self {
         let ledger = self.open_ledger_on(path.into(), stores, None);
-        self.remember_ledger(Some(ledger.path.clone()));
+        self.ledger_opened(&ledger.path);
         self.ledger = Some(ledger);
         self.refresh_palette_entries();
         self.tell_assistants();
@@ -376,11 +376,12 @@ impl Shell {
     /// stays remembered, so the next start tries it again.
     pub fn open_on_start(&mut self, remembered: Option<&Path>) {
         // Already in the state file, so only shown, not written again.
-        self.last_ledger = remembered.map(Path::to_path_buf);
-        self.settings_values.borrow_mut().last_ledger = self.last_ledger.clone();
+        self.last_ledger = lib_core::LastLedger::at_start(remembered.map(Path::to_path_buf));
+        self.remember_ledger(false);
         let on_start = self.settings_values.borrow().configuration.on_start;
-        if let Some(path) =
-            lib_core::ledger_to_open(on_start, self.ledger_file.as_deref(), remembered)
+        if let Some(path) = self
+            .last_ledger
+            .to_open(on_start, self.ledger_file.as_deref())
         {
             self.open_ledger(Some(path));
         }
@@ -389,7 +390,7 @@ impl Shell {
     /// The Ledger file the state file remembers for On start: the Open Ledger's, else the one
     /// remembered at start, `None` after `:close`.
     pub fn last_ledger(&self) -> Option<&Path> {
-        self.last_ledger.as_deref()
+        self.last_ledger.path()
     }
 
     /// Whether the terminal hung up or the TUI was asked to end.
@@ -397,20 +398,26 @@ impl Shell {
         self.hung_up
     }
 
-    /// Remembers `ledger` as the Ledger file On start reopens, writing it into the state file now,
-    /// not only at quit (#1928), and shows it on Settings › General. Nothing is written when it is
-    /// the one already remembered. A failed write is logged; the quit save tries again.
-    fn remember_ledger(&mut self, ledger: Option<PathBuf>) {
-        self.settings_values.borrow_mut().last_ledger = ledger.clone();
-        if self.last_ledger == ledger {
+    /// The Ledger file at `path` is now open, so it is the one On start reopens.
+    fn ledger_opened(&mut self, path: &Path) {
+        let changed = self.last_ledger.opened(path);
+        self.remember_ledger(changed);
+    }
+
+    /// Shows the Last Ledger on Settings › General and, when it `changed`, writes it into the
+    /// state file now, not only at quit (#1928). A failed write is logged; the quit save tries
+    /// again.
+    fn remember_ledger(&mut self, changed: bool) {
+        self.settings_values.borrow_mut().last_ledger =
+            self.last_ledger.path().map(Path::to_path_buf);
+        if !changed {
             return;
         }
         if let Err(error) =
-            crate::state::remember_ledger(self.state_file.as_deref(), ledger.as_deref())
+            crate::state::remember_ledger(self.state_file.as_deref(), self.last_ledger.path())
         {
             tracing::warn!(%error, "Failed to remember the last Ledger in the TUI's state file");
         }
-        self.last_ledger = ledger;
     }
 
     /// Lands on the View Start view names, after [`Self::open_on_start`]: `last` reads
@@ -760,7 +767,7 @@ impl Shell {
                 // The palette's entries are set once, below, once the new Ledger is in place.
                 self.end_ledger();
                 tracing::info!(path = %ledger.path.display(), "Opened the Ledger file");
-                self.remember_ledger(Some(ledger.path.clone()));
+                self.ledger_opened(&ledger.path);
                 self.ledger = Some(ledger);
                 self.refresh_palette_entries();
                 self.tell_assistants();
@@ -918,7 +925,7 @@ impl Shell {
         // Cancels the Assistants' server, giving in-flight responses its grace (ADR-0068).
         self.assistants.borrow().stop();
         let state = crate::state::TuiState {
-            last_ledger: self.last_ledger.clone(),
+            last_ledger: self.last_ledger.path().map(Path::to_path_buf),
             last_view: self.quit_view.map(str::to_string),
         };
         if let Err(error) = crate::state::save(self.state_file.as_deref(), &state) {
@@ -1846,7 +1853,8 @@ impl Shell {
             // `:close` leaves no Ledger to remember, so the next start opens none.
             Action::CloseLedger => {
                 self.close_ledger();
-                self.remember_ledger(None);
+                let changed = self.last_ledger.closed();
+                self.remember_ledger(changed);
             }
             Action::NoLedgerOpen => {
                 self.status_message = Some(crate::msg::tui_status_no_ledger_open(

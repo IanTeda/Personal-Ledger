@@ -191,18 +191,16 @@ pub fn build(
     shell.configuration = configuration;
     shell.state_file = state_file;
     // What the state file already holds, so remembering the same file again writes nothing.
-    shell.last_ledger = persisted.last_ledger.clone();
+    shell.last_ledger = lib_core::LastLedger::at_start(persisted.last_ledger.clone());
     if let Some(ledger) = ledger {
         shell.open_ledger(ledger, cx);
     }
-    // The file start-up opened, else the one remembered before, which a file that failed to open
-    // stays, so it is tried again at the next start.
-    let last_ledger = shell
-        .ledger_path()
-        .map(std::path::Path::to_path_buf)
-        .or_else(|| persisted.last_ledger.clone());
-    shell.with_router(WindowSize::Large, cx, |_, router| {
-        router.remember_last_ledger(last_ledger);
+    // The file start-up opened; a file that failed to open opened nothing, so the one remembered
+    // before stays, and is tried again at the next start.
+    let opened = shell.ledger_path().map(std::path::Path::to_path_buf);
+    shell.with_router(WindowSize::Large, cx, |_, router| match opened {
+        Some(path) => router.ledger_opened(&path),
+        None => router.show_last_ledger(),
     });
     shell.state.start_sidebar_minimised = shell.display_output(cx).start_sidebar_minimised;
     shell.restore_settings_page(settings_page, cx);
@@ -286,7 +284,7 @@ pub struct Root {
     /// The Ledger file the state file remembers for On start: the Open Ledger's, else the one
     /// remembered at start (kept when it failed to open), `None` after `:close`. Written into
     /// the state file each time it changes, so a crash still reopens it (#1928).
-    last_ledger: Option<std::path::PathBuf>,
+    last_ledger: lib_core::LastLedger,
     /// Where the state file lives, `None` for nowhere to save.
     state_file: Option<std::path::PathBuf>,
     /// The state file as start-up read it: the noun, Settings page and Documents state the quit
@@ -378,7 +376,7 @@ impl Root {
             creation,
             folders,
             configuration_file: snapshot.file.clone(),
-            last_ledger: None,
+            last_ledger: lib_core::LastLedger::default(),
             state_file: None,
             remembered: PersistedState::default(),
             documents_state: None,
@@ -445,7 +443,7 @@ impl Root {
     /// The Ledger file the state file remembers for On start: the Open Ledger's, else the one
     /// remembered at start, `None` after `:close`.
     pub fn last_ledger(&self) -> Option<&std::path::Path> {
-        self.last_ledger.as_deref()
+        self.last_ledger.path()
     }
 
     /// Where the state file lives, `None` for nowhere to save.
@@ -494,7 +492,7 @@ impl Root {
             documents_scope,
             documents_sort,
             window: Some(window),
-            last_ledger: self.last_ledger.clone(),
+            last_ledger: self.last_ledger.path().map(std::path::Path::to_path_buf),
         }
     }
 
