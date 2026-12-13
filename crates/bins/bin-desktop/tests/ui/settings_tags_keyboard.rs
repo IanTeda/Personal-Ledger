@@ -408,11 +408,7 @@ fn in_a_ledger_files_tags<'a>(
 ) -> (Harness<'a>, common::AssistantFakes, std::path::PathBuf) {
     let fakes = common::AssistantFakes::install(app, &["Claude Code"], false);
     let config = common::new_ledger(&dir.join("ledger.pldb"));
-    let started = bin_desktop::start_on(
-        &config,
-        &bin_desktop::persistence::StateFile::load(None),
-        common::today(),
-    );
+    let started = common::start(&config);
     let mut ui = Harness::starting(
         app,
         started,

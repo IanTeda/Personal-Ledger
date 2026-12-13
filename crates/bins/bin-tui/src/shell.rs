@@ -233,19 +233,11 @@ pub struct Shell {
     ledger_file: Option<PathBuf>,
     /// How each Open Ledger builds its price feed; `None` fetches nothing (ADR-0062).
     price_feeds: Option<crate::price_feed::Feeds>,
-    /// The Ledger file the state file remembers for On start (ADR-0051): the Open Ledger's, else
-    /// the one remembered at start (kept when it failed to open), `None` after `:close`. Written
-    /// into the state file each time it changes, so a crash still reopens it (#1928).
-    last_ledger: lib_core::LastLedger,
-    /// Where `tui-state.json` lives, `None` for nowhere to save: `main` hands it the platform's, a
-    /// test one in a tempdir.
-    state_file: Option<PathBuf>,
-    /// Whether the terminal hung up or the TUI was asked to end ([`Action::HangUp`]), so `main`
-    /// logs an error the gone terminal can't show.
-    hung_up: bool,
-    /// The View showing as the Shell quit, by the word Start view's `last` reads back (ADR-0053).
-    /// `None` until then, and for a View Start view can't name.
-    quit_view: Option<&'static str>,
+    /// `tui-state.json`, read once as the Shell is given it: the Last Ledger for On start
+    /// (ADR-0051), written each time it changes so a crash still reopens it (#1928), and the View
+    /// for Start view's `last` (ADR-0053), written at quit. Nowhere to save until `main` hands it
+    /// the platform's, or a test one in a tempdir.
+    state_file: crate::state::StateFile,
 }
 
 /// The Open Ledger: its Ledger file, the Units built on the Stores opened from it, and the writer
@@ -335,10 +327,7 @@ impl Shell {
             ledger: None,
             ledger_file: None,
             price_feeds: None,
-            last_ledger: lib_core::LastLedger::default(),
-            state_file: None,
-            hung_up: false,
-            quit_view: None,
+            state_file: crate::state::StateFile::default(),
             keybindings,
         };
         shell.refresh_palette_entries();
@@ -352,10 +341,11 @@ impl Shell {
     }
 
     /// Keeps the TUI's state in the file at `path` (`main`'s is [`crate::state::state_file_path`]),
-    /// or nowhere with `None`, as a Shell built without one: the last Ledger is written there as a
-    /// Ledger opens or closes, and the quit saves the View too.
+    /// or nowhere with `None`, as a Shell built without one. The file is read here, once: On start
+    /// and Start view read what it held, the last Ledger is written there as a Ledger opens or
+    /// closes, and the quit saves the View too.
     pub fn with_state_file(mut self, path: Option<PathBuf>) -> Self {
-        self.state_file = path;
+        self.state_file = crate::state::StateFile::load(path);
         self
     }
 
@@ -363,7 +353,6 @@ impl Shell {
     /// needs an Open Ledger but not a Ledger file.
     pub fn with_open_ledger(mut self, path: impl Into<PathBuf>, stores: Stores) -> Self {
         let ledger = self.open_ledger_on(path.into(), stores, None);
-        self.ledger_opened(&ledger.path);
         self.ledger = Some(ledger);
         self.refresh_palette_entries();
         self.tell_assistants();
@@ -371,16 +360,15 @@ impl Shell {
     }
 
     /// Opens the Ledger file On start names, as `:open <path>` would: the configured `file` if
-    /// there is one, else, under Reopen last Ledger, `remembered`, the one open at the last quit.
-    /// A file that won't open raises the Error Toast and leaves no Ledger open, and `remembered`
-    /// stays remembered, so the next start tries it again.
-    pub fn open_on_start(&mut self, remembered: Option<&Path>) {
-        // Already in the state file, so only shown, not written again.
-        self.last_ledger = lib_core::LastLedger::at_start(remembered.map(Path::to_path_buf));
-        self.remember_ledger(false);
+    /// there is one, else, under Reopen last Ledger, the one the state file remembers. A file that
+    /// won't open raises the Error Toast and leaves no Ledger open, and stays remembered, so the
+    /// next start tries it again.
+    pub fn open_on_start(&mut self) {
+        self.show_last_ledger();
         let on_start = self.settings_values.borrow().configuration.on_start;
         if let Some(path) = self
-            .last_ledger
+            .state_file
+            .last_ledger()
             .to_open(on_start, self.ledger_file.as_deref())
         {
             self.open_ledger(Some(path));
@@ -390,54 +378,38 @@ impl Shell {
     /// The Ledger file the state file remembers for On start: the Open Ledger's, else the one
     /// remembered at start, `None` after `:close`.
     pub fn last_ledger(&self) -> Option<&Path> {
-        self.last_ledger.path()
+        self.state_file.last_ledger().path()
     }
 
-    /// Whether the terminal hung up or the TUI was asked to end.
-    pub fn hung_up(&self) -> bool {
-        self.hung_up
+    /// Shows the Last Ledger on Settings › General.
+    fn show_last_ledger(&self) {
+        self.settings_values.borrow_mut().last_ledger = self.last_ledger().map(Path::to_path_buf);
     }
 
-    /// The Ledger file at `path` is now open, so it is the one On start reopens.
-    fn ledger_opened(&mut self, path: &Path) {
-        let changed = self.last_ledger.opened(path);
-        self.remember_ledger(changed);
+    /// `:close` left no Ledger open, so the state file remembers none and the next start opens
+    /// none.
+    fn ledger_closed(&mut self) {
+        self.close_ledger();
+        self.state_file.ledger_closed();
+        self.show_last_ledger();
     }
 
-    /// Shows the Last Ledger on Settings › General and, when it `changed`, writes it into the
-    /// state file now, not only at quit (#1928). A failed write is logged; the quit save tries
-    /// again.
-    fn remember_ledger(&mut self, changed: bool) {
-        self.settings_values.borrow_mut().last_ledger =
-            self.last_ledger.path().map(Path::to_path_buf);
-        if !changed {
-            return;
-        }
-        if let Err(error) =
-            crate::state::remember_ledger(self.state_file.as_deref(), self.last_ledger.path())
-        {
-            tracing::warn!(%error, "Failed to remember the last Ledger in the TUI's state file");
-        }
-    }
-
-    /// Lands on the View Start view names, after [`Self::open_on_start`]: `last` reads
-    /// `remembered`, the View showing at the last quit. A View that needs a Ledger, with none
-    /// open, lands on the Dashboard's no Ledger open note.
-    pub fn land_on_start(&mut self, remembered: Option<&str>) {
+    /// Lands on the View Start view names, after [`Self::open_on_start`]: `last` reads the View
+    /// the state file remembers from the last quit. A View that needs a Ledger, with none open,
+    /// lands on the Dashboard's no Ledger open note.
+    pub fn land_on_start(&mut self) {
         let start_view = self
             .settings_values
             .borrow()
             .configuration
             .start_view
             .clone();
-        let action = crate::start_view::landing(&start_view, remembered, self.ledger.is_some());
+        let action = crate::start_view::landing(
+            &start_view,
+            self.state_file.last_view(),
+            self.ledger.is_some(),
+        );
         self.update(action);
-    }
-
-    /// The View showing as the Shell quit, by the word Start view's `last` reads, or `None` for one
-    /// it can't name.
-    pub fn quit_view(&self) -> Option<&'static str> {
-        self.quit_view
     }
 
     /// Whether the Shell has stopped: a quit key or command ran.
@@ -605,8 +577,16 @@ impl Shell {
     }
 
     /// The Open Ledger on `LedgerPorts` over `stores`, its Units under the key bindings already
-    /// set.
-    fn open_ledger_on(&self, path: PathBuf, stores: Stores, writer: Option<Writer>) -> OpenLedger {
+    /// set. Its file is now the one On start reopens, written into the state file if it changed,
+    /// and shown on Settings › General.
+    fn open_ledger_on(
+        &mut self,
+        path: PathBuf,
+        stores: Stores,
+        writer: Option<Writer>,
+    ) -> OpenLedger {
+        self.state_file.ledger_opened(&path);
+        self.show_last_ledger();
         // The Shell's Clock, for the Ledger's ports, its price fetching and its Units.
         let clock = self.clock.clone();
         let (mut units, ports, failures) = UnitsSetup::on(
@@ -767,7 +747,6 @@ impl Shell {
                 // The palette's entries are set once, below, once the new Ledger is in place.
                 self.end_ledger();
                 tracing::info!(path = %ledger.path.display(), "Opened the Ledger file");
-                self.ledger_opened(&ledger.path);
                 self.ledger = Some(ledger);
                 self.refresh_palette_entries();
                 self.tell_assistants();
@@ -914,33 +893,27 @@ impl Shell {
     }
 
     /// The quit: closes the Open Ledger, so its last writes land before the writer's thread dies
-    /// with the process, then saves the View showing for Start view and the last Ledger for On
-    /// start to the state file, from the one value the Ledger's opening and closing kept. `run`
-    /// calls it however the event loop ended, a hang-up or an error included; a test calls it in
-    /// place of `run`. A write that failed since the last tick is reported in the log alone.
+    /// with the process, then saves the View showing for Start view to the state file beside the
+    /// Last Ledger the Ledger's opening and closing kept. `run` calls it however the event loop
+    /// ended, a hang-up or an error included; a test calls it in place of `run`. A write that
+    /// failed since the last tick is reported in the log alone.
     #[doc(hidden)]
     pub fn quit(&mut self) {
-        self.quit_view = crate::start_view::noun(self.view.id());
+        // Read before the close lands on the Dashboard; `None` for a View Start view can't name.
+        let view = crate::start_view::noun(self.view.id());
         self.close_ledger();
         // Cancels the Assistants' server, giving in-flight responses its grace (ADR-0068).
         self.assistants.borrow().stop();
-        let state = crate::state::TuiState {
-            last_ledger: self.last_ledger.path().map(Path::to_path_buf),
-            last_view: self.quit_view.map(str::to_string),
-        };
-        if let Err(error) = crate::state::save(self.state_file.as_deref(), &state) {
-            tracing::error!(%error, "Failed to save the TUI's state at quit");
-        }
+        self.state_file.save_at_quit(view);
     }
 
-    /// Sends [`Action::HangUp`] through the Shell's action channel, as the event loop's signal
-    /// listener does on `SIGHUP` or `SIGTERM`.
+    /// Sends the quit a hang-up is through the Shell's action channel, for a test standing in for
+    /// the event loop's signal listener, which takes `SIGHUP` or `SIGTERM` as [`Action::Quit`].
     #[doc(hidden)]
     pub fn hang_up(&self) {
-        // The receiver is the Shell's own, so this fails only on a bug; the quit then never runs,
-        // which the log must say.
-        if let Err(error) = self.action_tx.send(Action::HangUp) {
-            tracing::error!(%error, "The hang-up couldn't reach the Shell; it won't quit cleanly");
+        // The receiver is the Shell's own, so this fails only on a bug.
+        if let Err(error) = self.action_tx.send(Action::Quit) {
+            tracing::error!(%error, "The hang-up couldn't reach the Shell");
         }
     }
 
@@ -976,14 +949,9 @@ impl Shell {
                     },
                     None => continue,
                 },
-                () = hang_ups.next() => {
-                    // Noted now, not when the Action is taken: a draw on the gone terminal can end
-                    // the loop first, and `main` must still log that error rather than show it.
-                    self.hung_up = true;
-                    // Through the action channel, as every other quit reaches `update`.
-                    self.hang_up();
-                    continue;
-                }
+                // The same quit as `:exit`, taken at once so the loop ends before it draws on a
+                // terminal that may be gone (#1928).
+                () = hang_ups.next() => Action::Quit,
                 Some(action) = self.action_rx.recv() => action,
                 Some(call) = next_write(self.assistant_writes.as_mut()) => {
                     self.run_assistant_write(call);
@@ -1717,8 +1685,6 @@ impl Shell {
         match action {
             Action::Quit => self.should_quit = true,
             Action::GracefulQuit => self.should_quit = true,
-            // `hung_up` is noted as the signal arrives, before this is taken (`event_loop`).
-            Action::HangUp => self.should_quit = true,
             Action::Tick => {
                 if self.popup_open() {
                     self.toasts.pause();
@@ -1851,11 +1817,7 @@ impl Shell {
             Action::OpenLedger(path) => self.open_ledger(path),
             Action::NewLedger(path) => self.new_ledger(path),
             // `:close` leaves no Ledger to remember, so the next start opens none.
-            Action::CloseLedger => {
-                self.close_ledger();
-                let changed = self.last_ledger.closed();
-                self.remember_ledger(changed);
-            }
+            Action::CloseLedger => self.ledger_closed(),
             Action::NoLedgerOpen => {
                 self.status_message = Some(crate::msg::tui_status_no_ledger_open(
                     OPEN_COMMAND,
@@ -4013,17 +3975,17 @@ mod tests {
         let mut shell = opened();
         shell.update(Action::OpenPayees);
         shell.quit();
-        assert_eq!(shell.quit_view(), Some("payees"));
+        assert_eq!(shell.state_file.last_view(), Some("payees"));
 
         let mut shell = opened();
         shell.update(Action::OpenSettings);
         shell.quit();
-        assert_eq!(shell.quit_view(), Some("settings"));
+        assert_eq!(shell.state_file.last_view(), Some("settings"));
 
         let mut shell = opened();
         shell.update(Action::OpenHelp);
         shell.quit();
-        assert_eq!(shell.quit_view(), None, "Help is no Start view");
+        assert_eq!(shell.state_file.last_view(), None, "Help is no Start view");
     }
 
     #[test]

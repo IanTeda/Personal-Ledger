@@ -6,7 +6,8 @@
 
 use super::common;
 use bin_desktop::{
-    Started, WindowSize, WindowSizeExt, persistence::PersistedState,
+    Started, WindowSize, WindowSizeExt,
+    persistence::{PersistedState, StateFile},
     shell::router::SettingsPriceSourcesPageSnapshot,
 };
 use common::{Device, Harness, config_for, new_ledger};
@@ -71,7 +72,7 @@ fn without_ledger<'a>(
     Harness::starting_on(
         app,
         Started::NoLedger,
-        PersistedState::default(),
+        StateFile::load(None),
         Device {
             sources,
             ..Device::default()
@@ -421,11 +422,7 @@ fn a_ledger_closing_and_opening_keeps_the_page_its_selection_and_activity(
         Some((ledger, ledger_responses)),
         Some((device, responses)),
     );
-    let started = bin_desktop::start_on(
-        &config_for(&household),
-        &bin_desktop::persistence::StateFile::load(None),
-        common::today(),
-    );
+    let started = common::start(&config_for(&household));
     assert!(matches!(started, Started::Opened { .. }));
     let mut ui = Harness::starting(app, started, PersistedState::default());
     ui.browse_from(dir.path());

@@ -72,10 +72,9 @@ async fn main() -> Result<()> {
     .with_system(system);
     // The Ledger file On start names opens before the first draw; one that won't open leaves
     // none open behind its Error Toast. Then the TUI lands on the View Start view names. The Shell
-    // remembers the Ledger in the state file as it opens and closes, and as it quits flushes the
-    // Open Ledger's writes and saves the View showing, a hang-up or termination included (#1928).
-    let state_file = state::state_file_path();
-    let kept = state::load(state_file.as_deref());
+    // reads the state file once, remembers the Ledger in it as it opens and closes, and as it quits
+    // flushes the Open Ledger's writes and saves the View showing, a hang-up or termination
+    // included (#1928).
     let assistant_tools = std::sync::Arc::new(lib_database::AssistantTools::bound(clock.clone()));
     let mut shell = build_shell(
         config.keybindings_config().clone(),
@@ -84,7 +83,7 @@ async fn main() -> Result<()> {
         clock,
     )
     .with_configuration(&config, config.writer().clone())
-    .with_state_file(state_file)
+    .with_state_file(state::state_file_path())
     .with_log_buffer(logs)
     .with_price_feeds(bin_tui::price_feed::http(tokio::runtime::Handle::current()))
     // The Assistants' loopback MCP server runs on this runtime, over every bound tool (ADR-0068).
@@ -96,17 +95,9 @@ async fn main() -> Result<()> {
         ),
         assistant_tools,
     );
-    shell.open_on_start(kept.last_ledger.as_deref());
+    shell.open_on_start();
     shell.bring_up_assistants();
-    shell.land_on_start(kept.last_view.as_deref());
+    shell.land_on_start();
     // `run` flushes the Open Ledger and saves the state file however its loop ended.
-    let ran = shell.run().await;
-    match ran {
-        // With the terminal gone there is nowhere to show the error, so the log is where it goes.
-        Err(error) if shell.hung_up() => {
-            tracing::error!(%error, "The terminal went away as the TUI quit");
-            Ok(())
-        }
-        ran => ran,
-    }
+    shell.run().await
 }

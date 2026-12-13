@@ -14,7 +14,7 @@ use bin_desktop::{
     ConfiguredDevice, WindowSize, WindowSizeExt,
     locale::init_for_tests,
     navigation::nav::{Noun, RailMode},
-    persistence::PersistedState,
+    persistence::{PersistedState, StateFile},
     shell::router::{
         self, BillsSnapshot, BudgetsSnapshot, DashboardBillSnapshot, DocumentsSnapshot, HelpGroup,
         ImportSnapshot, PageSnapshot, PaletteDrawnSnapshot, Root, SettingsSnapshot,
@@ -190,9 +190,6 @@ pub struct Device<'c> {
     pub above: &'c str,
     /// Price Sources the user's file holds as start-up reads it, written there first (#1855).
     pub sources: Vec<lib_prices::PriceSourceRecord>,
-    /// The state file the Shell writes, for a smoke test that restarts on it; `None` for one in
-    /// the Harness's own tempdir. Never the real one.
-    pub state_file: Option<std::path::PathBuf>,
 }
 
 /// `text` written as `personal-ledger.conf` in `folder`, the folder `0700` and the file `0600`, as
@@ -213,6 +210,17 @@ fn restricted(folder: &std::path::Path, text: &str) -> std::path::PathBuf {
 /// The date every test is anchored to, so scopes and seeded relative dates never drift.
 pub fn today() -> Date {
     Date::ymd(2026, 6, 15)
+}
+
+/// The Desktop's state file in `dir`, never the real one.
+pub fn state_file(dir: &std::path::Path) -> std::path::PathBuf {
+    dir.join(bin_desktop::persistence::STATE_FILE_NAME)
+}
+
+/// The Desktop's real start-up (`bin_desktop::start_on`) on `config` as of [`today`], with no state
+/// file, so only `config` names the Ledger it opens.
+pub fn start(config: &lib_config::Config) -> bin_desktop::Started {
+    bin_desktop::start_on(config, &StateFile::load(None), today())
 }
 
 /// Settings › AI assistants over fakes, installed before the Shell is built, so no test binds a
@@ -383,7 +391,7 @@ impl<'a> Harness<'a> {
             None,
             (Some(in_memory(stores)), commits),
             KeyBindingConfig::default(),
-            PersistedState::default(),
+            StateFile::load(None),
             Device {
                 sources,
                 ..Device::default()
@@ -528,7 +536,7 @@ impl<'a> Harness<'a> {
             configured_level,
             (Some(in_memory(stores)), commits),
             keybindings,
-            PersistedState::default(),
+            StateFile::load(None),
             Device::default(),
         )
     }
@@ -542,7 +550,7 @@ impl<'a> Harness<'a> {
             None,
             (Some(in_memory(stores)), commits),
             KeyBindingConfig::default(),
-            PersistedState::default(),
+            StateFile::load(None),
             device,
         )
     }
@@ -615,7 +623,7 @@ impl<'a> Harness<'a> {
         Self::starting_on(
             app,
             started,
-            persisted,
+            StateFile::new(None, persisted),
             Device {
                 config: config.clone(),
                 ..Device::default()
@@ -623,31 +631,13 @@ impl<'a> Harness<'a> {
         )
     }
 
-    /// The Shell as `run` builds it on a restart: on what start-up made of the Ledger file
-    /// (`bin_desktop::start_on` on `state_file`), from the state file at `state_file`, which the
-    /// Shell then writes.
-    pub fn starting_from(
-        app: &'a mut TestAppContext,
-        started: bin_desktop::Started,
-        state_file: &std::path::Path,
-    ) -> Self {
-        let persisted = bin_desktop::persistence::load_from(state_file);
-        Self::starting_on(
-            app,
-            started,
-            persisted,
-            Device {
-                state_file: Some(state_file.to_path_buf()),
-                ..Device::default()
-            },
-        )
-    }
-
-    /// As [`Harness::starting`], on `device`.
+    /// The Shell as `run` builds it on what start-up made of the Ledger file and `state_file`, on
+    /// `device`. A smoke test that restarts hands it the `StateFile` it handed `start_on`; one with
+    /// nowhere to save is given a file in the Harness's tempdir, so the quit save can be read back.
     pub fn starting_on(
         app: &'a mut TestAppContext,
         started: bin_desktop::Started,
-        persisted: PersistedState,
+        state_file: StateFile,
         device: Device<'_>,
     ) -> Self {
         let (stores, commits, failure) = match started {
@@ -673,7 +663,7 @@ impl<'a> Harness<'a> {
             None,
             (stores, commits),
             KeyBindingConfig::default(),
-            persisted,
+            state_file,
             device,
         );
         if let Some((path, error)) = failure {
@@ -683,15 +673,15 @@ impl<'a> Harness<'a> {
         ui
     }
 
-    /// The Shell on `stores`, or with no Ledger open, from `persisted` state, built on `device` as
-    /// `run` builds it on start-up's.
+    /// The Shell on `stores`, or with no Ledger open, from `state_file`, built on `device` as `run`
+    /// builds it on start-up's.
     fn build_on(
         app: &'a mut TestAppContext,
         logs: lib_tracing::LogBuffer,
         configured_level: Option<lib_tracing::Levels>,
         (ledger, commits): (Option<(router::LedgerFile, SharedStores)>, Rc<Cell<usize>>),
         keybindings: KeyBindingConfig,
-        persisted: PersistedState,
+        state_file: StateFile,
         device: Device<'_>,
     ) -> Self {
         // Pins the process-wide Locale to en-US (and loads this bin's Messages), so rendered text
@@ -704,7 +694,6 @@ impl<'a> Harness<'a> {
             file,
             above,
             sources,
-            state_file,
         } = device;
         let conf_dir = tempfile::tempdir().expect("a temporary directory");
         // Restricted as a configuration folder is, so the Price Sources written there are read.
@@ -749,17 +738,14 @@ impl<'a> Harness<'a> {
             lib_core::Clock::east_of_utc(move || *now.lock().expect("the test's clock lock"), 0)
         };
         let (stores, shared) = ledger.unzip();
-        // A restart reads the state file it names as the app would; otherwise `persisted` is
-        // written to one in the Harness's own tempdir first, so the Shell reads it from there.
-        let state_file = state_file.unwrap_or_else(|| {
-            let path = conf_dir
-                .path()
-                .join(bin_desktop::persistence::STATE_FILE_NAME);
-            bin_desktop::persistence::save_to(&path, &persisted)
-                .expect("the Harness's state file is written");
-            path
-        });
-        let state_file = bin_desktop::persistence::StateFile::load(Some(state_file));
+        // Never the real state file, and always one, so a test can read back what the Shell wrote.
+        let state_file = match state_file.path() {
+            Some(_) => state_file,
+            None => StateFile::new(
+                Some(self::state_file(conf_dir.path())),
+                state_file.held().clone(),
+            ),
+        };
         let window_handle = Rc::new(Cell::new(None));
         let (shell, cx) = app.add_window_view(|window, cx| {
             let focus_handle = cx.focus_handle();

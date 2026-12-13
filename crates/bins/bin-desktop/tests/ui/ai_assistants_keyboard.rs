@@ -402,11 +402,7 @@ fn each_ledger_opened_swapped_and_closed_reaches_the_server(app: &mut TestAppCon
     new_ledger(&household);
     new_ledger(&business);
     let fakes = AssistantFakes::install(app, &[], true);
-    let started = bin_desktop::start_on(
-        &config_for(&household),
-        &bin_desktop::persistence::StateFile::load(None),
-        common::today(),
-    );
+    let started = common::start(&config_for(&household));
     assert!(matches!(started, Started::Opened { .. }));
     let mut ui = Harness::starting(app, started, PersistedState::default());
     ui.browse_from(dir.path());

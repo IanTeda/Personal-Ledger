@@ -4,8 +4,8 @@
 mod common;
 
 use common::{
-    cold_shell, new_file, open_file, press, remembered, restarted, run_command, screen,
-    shell_with_failures, type_text,
+    cold_shell, new_file, open_file, press, remembered, remembering, restarted, run_command,
+    screen, shell_with_failures, state_file, type_text,
 };
 use lib_database::{
     AccountsStore as _, CategoriesStore as _, Domain, InstitutionsStore as _, PayeesStore as _,
@@ -376,9 +376,10 @@ fn reopen_last_ledger_opens_the_remembered_ledger_file_at_start() {
     let directory = tempfile::tempdir().expect("a temporary directory");
     let path = directory.path().join("household.pldb");
     ledger_file(&path);
-    let mut shell = cold_shell(None);
+    let state = remembering(directory.path(), Some(&path), None);
+    let mut shell = cold_shell(None).with_state_file(Some(state));
 
-    shell.open_on_start(Some(&path));
+    shell.open_on_start();
     let frame = screen(&mut shell);
 
     assert!(frame.contains("Opened ledger household.pldb"), "{frame}");
@@ -393,9 +394,10 @@ fn start_with_no_ledger_open_ignores_the_remembered_ledger_file() {
     let directory = tempfile::tempdir().expect("a temporary directory");
     let path = directory.path().join("household.pldb");
     ledger_file(&path);
-    let mut shell = no_ledger_on_start(cold_shell(None));
+    let state = remembering(directory.path(), Some(&path), None);
+    let mut shell = no_ledger_on_start(cold_shell(None).with_state_file(Some(state)));
 
-    shell.open_on_start(Some(&path));
+    shell.open_on_start();
     let frame = screen(&mut shell);
 
     assert!(frame.contains("No Ledger open."), "{frame}");
@@ -408,9 +410,10 @@ fn an_explicit_file_opens_at_start_whatever_on_start_says() {
     let remembered = directory.path().join("remembered.pldb");
     ledger_file(&explicit);
     ledger_file(&remembered);
-    let mut shell = no_ledger_on_start(cold_shell(Some(&explicit)));
+    let state = remembering(directory.path(), Some(&remembered), None);
+    let mut shell = no_ledger_on_start(cold_shell(Some(&explicit)).with_state_file(Some(state)));
 
-    shell.open_on_start(Some(&remembered));
+    shell.open_on_start();
     let frame = screen(&mut shell);
 
     assert!(
@@ -423,9 +426,10 @@ fn an_explicit_file_opens_at_start_whatever_on_start_says() {
 fn a_remembered_file_that_won_t_open_raises_an_error_toast_and_starts_with_none_open() {
     let directory = tempfile::tempdir().expect("a temporary directory");
     let path = directory.path().join("gone.pldb");
-    let mut shell = cold_shell(None);
+    let state = remembering(directory.path(), Some(&path), None);
+    let mut shell = cold_shell(None).with_state_file(Some(state.clone()));
 
-    shell.open_on_start(Some(&path));
+    shell.open_on_start();
     let frame = screen(&mut shell);
 
     assert!(
@@ -435,9 +439,6 @@ fn a_remembered_file_that_won_t_open_raises_an_error_toast_and_starts_with_none_
     assert!(frame.contains("No Ledger open."), "{frame}");
     assert!(!path.exists(), "a failed open created the file");
 
-    let state = directory.path().join("tui-state.json");
-    let mut shell = cold_shell(None).with_state_file(Some(state.clone()));
-    shell.open_on_start(Some(&path));
     shell.quit();
     assert_eq!(
         remembered(&state),
@@ -450,7 +451,7 @@ fn a_remembered_file_that_won_t_open_raises_an_error_toast_and_starts_with_none_
 fn a_file_opened_is_remembered_before_any_quit() {
     let directory = tempfile::tempdir().expect("a temporary directory");
     let path = directory.path().join("household.pldb");
-    let state = directory.path().join("tui-state.json");
+    let state = state_file(directory.path());
     ledger_file(&path);
     let mut shell = restarted(&state);
 
@@ -463,7 +464,7 @@ fn a_file_opened_is_remembered_before_any_quit() {
 fn a_file_created_is_remembered_before_any_quit() {
     let directory = tempfile::tempdir().expect("a temporary directory");
     let path = directory.path().join("business.pldb");
-    let state = directory.path().join("tui-state.json");
+    let state = state_file(directory.path());
     let mut shell = restarted(&state);
 
     new_file(&mut shell, &path);
@@ -481,7 +482,7 @@ fn a_file_created_is_remembered_before_any_quit() {
 fn close_clears_the_remembered_file_so_a_restart_opens_none() {
     let directory = tempfile::tempdir().expect("a temporary directory");
     let path = directory.path().join("household.pldb");
-    let state = directory.path().join("tui-state.json");
+    let state = state_file(directory.path());
     ledger_file(&path);
     let mut shell = restarted(&state);
     open_file(&mut shell, &path);
@@ -601,16 +602,19 @@ fn start_view(shell: bin_tui::Shell, start_view: lib_core::StartView) -> bin_tui
     shell.with_configuration(&config, lib_config::ConfigWriter::default())
 }
 
-/// A cold `Shell` started as `main` starts it: On start reopening `path`'s Ledger, if any, then
-/// landing where `view` says, `last` reading `remembered`.
+/// A cold `Shell` started as `main` starts it on a state file in `directory` remembering `path`'s
+/// Ledger, if any, and the View `remembered`: On start reopening the Ledger, then landing where
+/// `view` says, `last` reading the View.
 fn started(
+    directory: &std::path::Path,
     path: Option<&std::path::Path>,
     view: lib_core::StartView,
     remembered: Option<&str>,
 ) -> String {
-    let mut shell = start_view(cold_shell(None), view);
-    shell.open_on_start(path);
-    shell.land_on_start(remembered);
+    let state = remembering(directory, path, remembered);
+    let mut shell = start_view(cold_shell(None).with_state_file(Some(state)), view);
+    shell.open_on_start();
+    shell.land_on_start();
     screen(&mut shell)
 }
 
@@ -627,7 +631,7 @@ fn start_view_lands_on_each_value_with_a_ledger_open() {
         (StartView::Noun("tags".into()), "tags 3 of"),
         (StartView::Last, "NET POSITION"),
     ] {
-        let frame = started(Some(&path), view.clone(), None);
+        let frame = started(directory.path(), Some(&path), view.clone(), None);
         assert!(frame.contains(marker), "{view:?}:\n{frame}");
     }
 }
@@ -638,26 +642,33 @@ fn start_view_last_lands_on_the_view_showing_at_the_last_quit() {
     let path = directory.path().join("household.pldb");
     ledger_file(&path);
 
-    let frame = started(Some(&path), lib_core::StartView::Last, Some("units"));
+    let frame = started(
+        directory.path(),
+        Some(&path),
+        lib_core::StartView::Last,
+        Some("units"),
+    );
 
     assert!(frame.contains("UNITS"), "{frame}");
 }
 
 #[test]
 fn with_no_ledger_open_a_start_view_that_needs_one_lands_on_the_dashboard() {
+    let directory = tempfile::tempdir().expect("a temporary directory");
     for (view, remembered) in [
         (lib_core::StartView::Noun("units".into()), None),
         (lib_core::StartView::Last, Some("tags")),
         (lib_core::StartView::Noun("bills".into()), None),
     ] {
-        let frame = started(None, view.clone(), remembered);
+        let frame = started(directory.path(), None, view.clone(), remembered);
         assert!(frame.contains("No Ledger open."), "{view:?}:\n{frame}");
     }
 }
 
 #[test]
 fn with_no_ledger_open_start_view_settings_opens_settings() {
-    let frame = started(None, lib_core::StartView::Settings, None);
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let frame = started(directory.path(), None, lib_core::StartView::Settings, None);
 
     assert!(frame.contains("5 without a Ledger"), "{frame}");
 }

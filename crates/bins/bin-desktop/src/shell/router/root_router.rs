@@ -425,11 +425,12 @@ impl RootRouter<'_, '_> {
     /// next start. The Shell lands on its Dashboard.
     fn swap_in_ledger(&mut self, path: &Path, storage: Storage) {
         self.install_ledger(LedgerFile::opened(path.to_path_buf(), storage));
-        self.ledger_opened(path);
     }
 
     /// Opens `ledger` as the Open Ledger, building everything on it under the `[keybindings]` in
-    /// effect, in place of any Ledger open before, which is dropped once the new one is built.
+    /// effect, in place of any Ledger open before, which is dropped once the new one is built. A
+    /// Ledger with a file is the one On start reopens, written into the state file if it changed,
+    /// so a crash or a kill still reopens it (#1928): every way a Ledger opens comes through here.
     pub(super) fn install_ledger(&mut self, ledger: LedgerFile) {
         let opened = OpenLedger::build(
             ledger,
@@ -469,6 +470,10 @@ impl RootRouter<'_, '_> {
             .as_ref()
             .and_then(OpenLedger::path)
             .map(Path::to_path_buf);
+        if let Some(path) = &path {
+            self.state_file.ledger_opened(path);
+        }
+        self.show_last_ledger();
         let price_sources = self
             .open
             .as_ref()
@@ -498,13 +503,6 @@ impl RootRouter<'_, '_> {
                 crate::msg::desktop_toast_write_failed_on_close(&name),
             ));
         }
-    }
-
-    /// The Ledger file at `path` is now open, so it is the one On start reopens.
-    /// The state file writes it when it changed, so a crash or a kill still reopens it (#1928).
-    pub(super) fn ledger_opened(&mut self, path: &Path) {
-        self.state_file.ledger_opened(path);
-        self.show_last_ledger();
     }
 
     /// Shows the Last Ledger on the General page.

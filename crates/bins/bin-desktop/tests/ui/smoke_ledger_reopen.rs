@@ -3,36 +3,42 @@
 //! left open however it ended: `:exit`, the window manager closing the window, or a crash, since the
 //! state file names the Ledger as it opens. `:close` leaves none to reopen, and a remembered file
 //! that won't open stays remembered. A write made just before a window close is in the file. Each
-//! restart reads the state file back through `bin_desktop::start_on`. Run with the other smoke
-//! tests (`mise run end-to-end-ui smoke`).
+//! restart reads the state file once and hands that `StateFile` to `bin_desktop::start_on` and the
+//! Shell, as `main` does. Run with the other smoke tests (`mise run end-to-end-ui smoke`).
 
 use super::common;
 
 use std::path::{Path, PathBuf};
 
-use bin_desktop::{Started, persistence::PersistedState, shell::router::SettingsTagsSnapshot};
-use common::{Harness, new_ledger};
+use bin_desktop::{
+    Started,
+    persistence::{PersistedState, StateFile},
+    shell::router::SettingsTagsSnapshot,
+};
+use common::{Device, Harness, new_ledger, state_file};
 use gpui::TestAppContext;
 
-/// The state file in `dir`.
-fn state_file(dir: &Path) -> PathBuf {
-    dir.join(bin_desktop::persistence::STATE_FILE_NAME)
+/// The state file at `state`, read once as `main` reads it.
+fn load(state: &Path) -> StateFile {
+    StateFile::load(Some(state.to_path_buf()))
 }
 
-/// Start-up on a configuration naming no file, so On start's Reopen last Ledger reads the state
-/// file at `state`.
-fn start(state: &Path) -> Started {
-    bin_desktop::start_on(
-        &lib_config::Config::default(),
-        &bin_desktop::persistence::StateFile::load(Some(state.to_path_buf())),
-        common::today(),
-    )
+/// Start-up on a configuration naming no file, so On start's Reopen last Ledger reads
+/// `state_file`.
+fn start(state_file: &StateFile) -> Started {
+    bin_desktop::start_on(&lib_config::Config::default(), state_file, common::today())
 }
 
-/// A restart on the state file at `state`, browsing `dir`.
+/// The Shell on what start-up made of `state_file`, which it then holds and writes, as `run`
+/// builds it.
+fn starting<'a>(app: &'a mut TestAppContext, state_file: StateFile) -> Harness<'a> {
+    let started = start(&state_file);
+    Harness::starting_on(app, started, state_file, Device::default())
+}
+
+/// A restart on the state file in `dir`, browsing `dir`.
 fn restart<'a>(app: &'a mut TestAppContext, dir: &Path) -> Harness<'a> {
-    let state = state_file(dir);
-    let mut ui = Harness::starting_from(app, start(&state), &state);
+    let mut ui = starting(app, load(&state_file(dir)));
     ui.browse_from(dir);
     ui
 }
@@ -42,11 +48,16 @@ fn remembering(state: &Path, ledger: &Path) {
     let saved = bin_desktop::persistence::save_to(
         state,
         &PersistedState {
-            last_ledger: Some(ledger.to_path_buf()),
+            last_ledger: lib_core::LastLedger::at_start(Some(ledger.to_path_buf())),
             ..Default::default()
         },
     );
     assert!(saved.is_ok(), "the state file is written: {saved:?}");
+}
+
+/// What the state file `ui`'s Shell writes remembers now, as the next start reads it.
+fn remembered(ui: &mut Harness<'_>) -> Option<PathBuf> {
+    ui.persisted().last_ledger.path().map(Path::to_path_buf)
 }
 
 /// `:new` a Ledger file `name`.pldb in the folder the explorer browses, on the Dialog's defaults.
@@ -72,7 +83,7 @@ fn open_row(ui: &mut Harness<'_>, row: usize) {
 
 /// The Open Ledger's file after a restart on `dir`'s state file, `None` with none open.
 fn reopened(dir: &Path) -> Option<PathBuf> {
-    start(&state_file(dir)).path().map(Path::to_path_buf)
+    start(&load(&state_file(dir))).path().map(Path::to_path_buf)
 }
 
 #[gpui::test]
@@ -85,7 +96,7 @@ fn a_ledger_open_when_the_window_manager_closes_the_window_reopens(app: &mut Tes
         create(&mut ui, "teda");
 
         assert!(!ui.close_window(), "the window stays for the quit save");
-        assert_eq!(ui.persisted().last_ledger, Some(path.clone()));
+        assert_eq!(remembered(&mut ui), Some(path.clone()));
         assert!(ui.persisted().window.is_some(), "the quit save ran");
     }
 
@@ -138,10 +149,13 @@ fn close_then_a_window_close_starts_with_no_ledger_open(app: &mut TestAppContext
         create(&mut ui, "teda");
         ui.press(": c l o s e enter");
         ui.close_window();
-        assert_eq!(ui.persisted().last_ledger, None);
+        assert_eq!(remembered(&mut ui), None);
     }
 
-    assert!(matches!(start(&state_file(dir.path())), Started::NoLedger));
+    assert!(matches!(
+        start(&load(&state_file(dir.path()))),
+        Started::NoLedger
+    ));
 }
 
 #[gpui::test]
@@ -185,14 +199,15 @@ fn a_missing_remembered_ledger_stays_remembered(app: &mut TestAppContext) {
     let state = state_file(dir.path());
     remembering(&state, &missing);
 
-    let started = start(&state);
+    let state_file = load(&state);
+    let started = start(&state_file);
     assert!(matches!(&started, Started::Failed { path, .. } if *path == missing));
-    let mut ui = Harness::starting_from(app, started, &state);
+    let mut ui = Harness::starting_on(app, started, state_file, Device::default());
     let toast = ui.toasts().visible.pop().expect("an Error Toast says why");
     assert_eq!(toast.kind, "Error");
     assert!(!ui.read(|shell| shell.ledger_open()));
     ui.close_window();
 
-    assert_eq!(ui.persisted().last_ledger, Some(missing));
+    assert_eq!(remembered(&mut ui), Some(missing));
     assert!(ui.persisted().window.is_some(), "the quit save ran");
 }

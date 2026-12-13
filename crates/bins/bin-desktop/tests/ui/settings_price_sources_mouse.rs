@@ -10,8 +10,7 @@
 
 use super::common;
 use bin_desktop::{
-    Started, WindowSize, persistence::PersistedState,
-    shell::router::SettingsPriceSourcesPageSnapshot,
+    Started, WindowSize, persistence::StateFile, shell::router::SettingsPriceSourcesPageSnapshot,
 };
 use common::{Device, Harness};
 use gpui::TestAppContext;
@@ -52,7 +51,7 @@ fn without_ledger<'a>(app: &'a mut TestAppContext, device: Channel) -> Harness<'
     let mut ui = Harness::starting_on(
         app,
         Started::NoLedger,
-        PersistedState::default(),
+        StateFile::load(None),
         Device::default(),
     );
     ui.resize_to(WindowSize::Large);

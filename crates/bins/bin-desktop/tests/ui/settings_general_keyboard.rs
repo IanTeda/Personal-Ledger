@@ -13,7 +13,7 @@ use super::common;
 use bin_desktop::shell::router::SettingsGeneralSnapshot;
 
 use bin_desktop::WindowSize;
-use bin_desktop::persistence::PersistedState;
+use bin_desktop::persistence::StateFile;
 use common::{Device, Harness};
 use gpui::TestAppContext;
 use lib_core::{OnStart, StartView};
@@ -492,7 +492,7 @@ fn with_no_ledger_open_general_still_names_the_configuration_file(app: &mut Test
     let mut ui = Harness::starting_on(
         app,
         bin_desktop::Started::NoLedger,
-        PersistedState::default(),
+        StateFile::load(None),
         Device {
             file: Some(Some("/etc/pl/personal-ledger.conf".into())),
             ..Device::default()

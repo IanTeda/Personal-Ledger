@@ -99,14 +99,39 @@ pub fn cold_shell(file: Option<&Path>) -> Shell {
 /// restart, as [`cold_shell`] is a first start.
 pub fn restarted(state: &Path) -> Shell {
     let mut shell = cold_shell(None).with_state_file(Some(state.to_path_buf()));
-    let kept = bin_tui::state::load_from(state);
-    shell.open_on_start(kept.last_ledger.as_deref());
+    shell.open_on_start();
     shell
+}
+
+/// The TUI's state file in `dir`.
+pub fn state_file(dir: &Path) -> std::path::PathBuf {
+    dir.join(bin_tui::state::STATE_FILE_NAME)
+}
+
+/// A state file in `dir` holding `last_ledger` and `last_view`, as a last run left it.
+pub fn remembering(
+    dir: &Path,
+    last_ledger: Option<&Path>,
+    last_view: Option<&str>,
+) -> std::path::PathBuf {
+    let path = state_file(dir);
+    let saved = bin_tui::state::save_to(
+        &path,
+        &bin_tui::state::TuiState {
+            last_ledger: lib_core::LastLedger::at_start(last_ledger.map(Path::to_path_buf)),
+            last_view: last_view.map(str::to_string),
+        },
+    );
+    assert!(saved.is_ok(), "the state file is written: {saved:?}");
+    path
 }
 
 /// The Ledger file the state file at `state` remembers, as the next start reads it.
 pub fn remembered(state: &Path) -> Option<std::path::PathBuf> {
-    bin_tui::state::load_from(state).last_ledger
+    bin_tui::state::load_from(state)
+        .last_ledger
+        .path()
+        .map(Path::to_path_buf)
 }
 
 /// `shell`, its Settings writing Configuration to `personal-ledger.conf` in `dir` under the

@@ -45,13 +45,9 @@ fn an_added_institution_is_there_after_a_restart(app: &mut TestAppContext) {
     let config = new_ledger(&dir.path().join("ledger.pldb"));
 
     let names = {
-        let storage = bin_desktop::start_on(
-            &config,
-            &bin_desktop::persistence::StateFile::load(None),
-            common::today(),
-        )
-        .storage()
-        .expect("a new Ledger starts");
+        let storage = common::start(&config)
+            .storage()
+            .expect("a new Ledger starts");
         let writer = storage.writer.clone();
         let mut ui = Harness::with_storage(app, storage);
         institution_names(&mut ui);
@@ -69,13 +65,9 @@ fn an_added_institution_is_there_after_a_restart(app: &mut TestAppContext) {
         names
     };
 
-    let storage = bin_desktop::start_on(
-        &config,
-        &bin_desktop::persistence::StateFile::load(None),
-        common::today(),
-    )
-    .storage()
-    .expect("the Ledger starts again");
+    let storage = common::start(&config)
+        .storage()
+        .expect("the Ledger starts again");
     let mut ui = Harness::with_storage(app, storage);
     assert_eq!(institution_names(&mut ui), names);
     assert!(
@@ -90,13 +82,9 @@ fn an_edited_institution_is_there_after_a_restart(app: &mut TestAppContext) {
     let config = new_ledger(&dir.path().join("ledger.pldb"));
 
     let names = {
-        let storage = bin_desktop::start_on(
-            &config,
-            &bin_desktop::persistence::StateFile::load(None),
-            common::today(),
-        )
-        .storage()
-        .expect("a new Ledger starts");
+        let storage = common::start(&config)
+            .storage()
+            .expect("a new Ledger starts");
         let writer = storage.writer.clone();
         let mut ui = Harness::with_storage(app, storage);
         assert_eq!(
@@ -117,13 +105,9 @@ fn an_edited_institution_is_there_after_a_restart(app: &mut TestAppContext) {
         names
     };
 
-    let storage = bin_desktop::start_on(
-        &config,
-        &bin_desktop::persistence::StateFile::load(None),
-        common::today(),
-    )
-    .storage()
-    .expect("the Ledger starts again");
+    let storage = common::start(&config)
+        .storage()
+        .expect("the Ledger starts again");
     let mut ui = Harness::with_storage(app, storage);
     assert_eq!(institution_names(&mut ui), names);
     assert!(
@@ -138,13 +122,9 @@ fn a_deleted_institution_is_gone_after_a_restart(app: &mut TestAppContext) {
     let config = new_ledger(&dir.path().join("ledger.pldb"));
 
     let names = {
-        let storage = bin_desktop::start_on(
-            &config,
-            &bin_desktop::persistence::StateFile::load(None),
-            common::today(),
-        )
-        .storage()
-        .expect("a new Ledger starts");
+        let storage = common::start(&config)
+            .storage()
+            .expect("a new Ledger starts");
         let writer = storage.writer.clone();
         let mut ui = Harness::with_storage(app, storage);
         let before = institution_names(&mut ui);
@@ -162,13 +142,9 @@ fn a_deleted_institution_is_gone_after_a_restart(app: &mut TestAppContext) {
         names
     };
 
-    let storage = bin_desktop::start_on(
-        &config,
-        &bin_desktop::persistence::StateFile::load(None),
-        common::today(),
-    )
-    .storage()
-    .expect("the Ledger starts again");
+    let storage = common::start(&config)
+        .storage()
+        .expect("the Ledger starts again");
     let mut ui = Harness::with_storage(app, storage);
     assert_eq!(institution_names(&mut ui), names);
     assert!(
@@ -183,13 +159,9 @@ fn a_usual_unit_is_there_after_a_restart(app: &mut TestAppContext) {
     let config = new_ledger(&dir.path().join("ledger.pldb"));
 
     {
-        let storage = bin_desktop::start_on(
-            &config,
-            &bin_desktop::persistence::StateFile::load(None),
-            common::today(),
-        )
-        .storage()
-        .expect("a new Ledger starts");
+        let storage = common::start(&config)
+            .storage()
+            .expect("a new Ledger starts");
         let writer = storage.writer.clone();
         let mut ui = Harness::with_storage(app, storage);
         institution_names(&mut ui);
@@ -200,13 +172,9 @@ fn a_usual_unit_is_there_after_a_restart(app: &mut TestAppContext) {
         bin_desktop::quit(&writer);
     }
 
-    let storage = bin_desktop::start_on(
-        &config,
-        &bin_desktop::persistence::StateFile::load(None),
-        common::today(),
-    )
-    .storage()
-    .expect("the Ledger starts again");
+    let storage = common::start(&config)
+        .storage()
+        .expect("the Ledger starts again");
     let mut ui = Harness::with_storage(app, storage);
     institution_names(&mut ui);
     ui.click("institution-edit-1");

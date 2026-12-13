@@ -20,8 +20,10 @@ pub enum OnStart {
 /// the one remembered at start (kept when it failed to open), `None` after `:close` (#1928).
 ///
 /// Only the path: each Client keeps its own state file, writing it when [`Self::opened`] or
-/// [`Self::closed`] says the value changed, so `lib-core` stays free of I/O.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// [`Self::closed`] says the value changed, so `lib-core` stays free of I/O. It serialises as the
+/// bare path, or `null` for none, so a state file holds it as its one owner of the value.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(transparent)]
 pub struct LastLedger(Option<PathBuf>);
 
 impl LastLedger {
@@ -150,6 +152,25 @@ mod tests {
         last.closed();
         assert!(last.opened(Path::new("/ledgers/last.pldb")));
         assert_eq!(last.path(), Some(Path::new("/ledgers/last.pldb")));
+    }
+
+    #[test]
+    fn it_serialises_as_the_bare_path_or_null() {
+        let last = remembering("/ledgers/last.pldb");
+        let json = serde_json::to_string(&last).expect("serialises");
+        assert_eq!(json, r#""/ledgers/last.pldb""#);
+        assert_eq!(
+            serde_json::from_str::<LastLedger>(&json).expect("deserialises"),
+            last
+        );
+        assert_eq!(
+            serde_json::to_string(&LastLedger::default()).expect("serialises"),
+            "null"
+        );
+        assert_eq!(
+            serde_json::from_str::<LastLedger>("null").expect("deserialises"),
+            LastLedger::default()
+        );
     }
 
     #[test]

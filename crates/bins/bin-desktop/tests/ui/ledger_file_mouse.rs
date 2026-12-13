@@ -79,11 +79,7 @@ impl Folder {
 
 /// The Shell as start-up leaves it on `path`, browsing `folder`.
 fn started_on<'a>(app: &'a mut TestAppContext, folder: &Folder, path: &Path) -> Harness<'a> {
-    let started = bin_desktop::start_on(
-        &config_for(path),
-        &bin_desktop::persistence::StateFile::load(None),
-        common::today(),
-    );
+    let started = common::start(&config_for(path));
     assert!(matches!(started, Started::Opened { .. }));
     let mut ui = Harness::starting(app, started, PersistedState::default());
     ui.browse_from(folder.path());
@@ -128,11 +124,7 @@ fn a_file_opened_by_click_lands_on_the_dashboard_whatever_start_view_says(
     app: &mut TestAppContext,
 ) {
     let folder = Folder::new();
-    let started = bin_desktop::start_on(
-        &config_for(&folder.household()),
-        &bin_desktop::persistence::StateFile::load(None),
-        common::today(),
-    );
+    let started = common::start(&config_for(&folder.household()));
     let mut config = lib_config::Config::default();
     config.general.start_view = lib_core::StartView::Noun("bills".into());
     let mut ui = Harness::starting_with(app, started, PersistedState::default(), &config);
@@ -737,13 +729,9 @@ fn clicking_the_ledger_fields_creates_with_them(app: &mut TestAppContext) {
     assert_eq!(ui.ledger_path(), Some(path.clone()));
     ui.press(": c l o s e enter");
     drop(ui);
-    let storage = bin_desktop::start_on(
-        &config_for(&path),
-        &bin_desktop::persistence::StateFile::load(None),
-        common::today(),
-    )
-    .storage()
-    .expect("the created Ledger opens");
+    let storage = common::start(&config_for(&path))
+        .storage()
+        .expect("the created Ledger opens");
     let ledger = storage.ledger.row();
     assert_eq!(
         (

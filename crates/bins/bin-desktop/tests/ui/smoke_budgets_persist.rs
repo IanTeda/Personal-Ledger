@@ -30,13 +30,9 @@ fn an_added_budget_is_there_after_a_restart(app: &mut TestAppContext) {
     let config = new_ledger(&dir.path().join("ledger.pldb"));
 
     let names = {
-        let storage = bin_desktop::start_on(
-            &config,
-            &bin_desktop::persistence::StateFile::load(None),
-            common::today(),
-        )
-        .storage()
-        .expect("a new Ledger starts");
+        let storage = common::start(&config)
+            .storage()
+            .expect("a new Ledger starts");
         let writer = storage.writer.clone();
         let mut ui = Harness::with_storage(app, storage);
         assert!(!budget_names(&mut ui).contains(&"trip".to_string()));
@@ -48,13 +44,9 @@ fn an_added_budget_is_there_after_a_restart(app: &mut TestAppContext) {
         names
     };
 
-    let storage = bin_desktop::start_on(
-        &config,
-        &bin_desktop::persistence::StateFile::load(None),
-        common::today(),
-    )
-    .storage()
-    .expect("the Ledger starts again");
+    let storage = common::start(&config)
+        .storage()
+        .expect("the Ledger starts again");
     let mut ui = Harness::with_storage(app, storage);
     assert_eq!(budget_names(&mut ui), names);
 }

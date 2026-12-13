@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use crate::documents::{DocumentsMode, LibraryScope, LibrarySort};
 use crate::navigation::nav::Noun;
 use crate::settings::SettingsPage;
-use lib_core::LastLedger;
+use lib_core::{LastLedger, OnStart};
 use lib_shell::ExplorerFilters;
 
 /// Directory name under the platform's state directory, mirroring `lib_config`'s own
@@ -66,9 +66,9 @@ pub struct PersistedState {
     pub window: Option<WindowGeometry>,
     /// The Ledger file open last, which On start's Reopen last Ledger opens: written as a Ledger
     /// opens and cleared as `:close` leaves none (#1928), and again at quit. A remembered file
-    /// that failed to open at start stays. `None` when none is.
+    /// that failed to open at start stays.
     #[serde(default)]
-    pub last_ledger: Option<PathBuf>,
+    pub last_ledger: LastLedger,
 }
 
 /// Where the state file lives on this platform: `dirs::state_dir()` (Linux's
@@ -158,8 +158,6 @@ pub struct AtQuit {
 pub struct StateFile {
     path: Option<PathBuf>,
     held: PersistedState,
-    /// The Last Ledger rule, run on `held`'s `last_ledger`, which it keeps in step.
-    last_ledger: LastLedger,
 }
 
 impl StateFile {
@@ -167,12 +165,14 @@ impl StateFile {
     /// is missing or unreadable, or with no `path`, which also means nowhere to save.
     pub fn load(path: Option<PathBuf>) -> Self {
         let held = path.as_deref().map(load_from).unwrap_or_default();
-        let last_ledger = LastLedger::at_start(held.last_ledger.clone());
-        Self {
-            path,
-            held,
-            last_ledger,
-        }
+        Self::new(path, held)
+    }
+
+    /// A state file at `path` holding `held`, without reading it: for a test that starts from a
+    /// state of its own. Nothing is written until a Ledger opens or closes, or the quit.
+    #[doc(hidden)]
+    pub fn new(path: Option<PathBuf>, held: PersistedState) -> Self {
+        Self { path, held }
     }
 
     /// What the state file holds: start-up's read, with every change since written into it.
@@ -188,27 +188,32 @@ impl StateFile {
     /// The Ledger file On start reopens: the Open Ledger's, else the one remembered at start (kept
     /// when it failed to open), `None` after `:close`.
     pub fn last_ledger(&self) -> Option<&Path> {
-        self.last_ledger.path()
+        self.held.last_ledger.path()
+    }
+
+    /// The Ledger file the Desktop opens at start, by On start (`on_start`), the explicit `file`
+    /// and the Last Ledger (ADR-0051), or `None` to start with no Ledger open.
+    pub fn to_open(&self, on_start: OnStart, file: Option<&Path>) -> Option<PathBuf> {
+        self.held.last_ledger.to_open(on_start, file)
     }
 
     /// A Ledger is now open at `path`, so it is the one On start reopens.
     pub fn ledger_opened(&mut self, path: &Path) {
-        if self.last_ledger.opened(path) {
+        if self.held.last_ledger.opened(path) {
             self.remember_last_ledger();
         }
     }
 
     /// `:close` left no Ledger open, so the next run starts with none.
     pub fn ledger_closed(&mut self) {
-        if self.last_ledger.closed() {
+        if self.held.last_ledger.closed() {
             self.remember_last_ledger();
         }
     }
 
     /// Writes the changed Last Ledger now, not only at quit, so a crash or a kill still reopens
     /// the right Ledger (#1928). A failed write is logged; the quit save tries again.
-    fn remember_last_ledger(&mut self) {
-        self.held.last_ledger = self.last_ledger.path().map(Path::to_path_buf);
+    fn remember_last_ledger(&self) {
         if let Err(error) = self.write() {
             tracing::warn!(%error, "Failed to remember the last Ledger in the state file");
         }
@@ -217,7 +222,7 @@ impl StateFile {
     /// The quit save: folds `live` into what the file holds by the quit's fallback rules and writes
     /// it. A failure is logged.
     pub fn save_at_quit(&mut self, live: AtQuit) {
-        self.held = at_quit(&self.held, live, self.last_ledger.path());
+        self.held = at_quit(std::mem::take(&mut self.held), live);
         if let Err(error) = self.write() {
             tracing::error!(%error, "Failed to save the Desktop's state at quit");
         }
@@ -235,8 +240,9 @@ impl StateFile {
 
 /// The state the quit save writes: where the person is, and what the file `held` where the Shell
 /// has nothing of its own (with no Ledger open there is no Documents page, so the Documents state
-/// stays, and so does the noun unless Settings is showing, for Start view's `last`).
-fn at_quit(held: &PersistedState, live: AtQuit, last_ledger: Option<&Path>) -> PersistedState {
+/// stays, and so does the noun unless Settings is showing, for Start view's `last`), and the Last
+/// Ledger it holds.
+fn at_quit(held: PersistedState, live: AtQuit) -> PersistedState {
     let (noun, documents_mode, documents_scope, documents_sort) = match live.documents {
         Some((mode, scope, sort)) => (
             live.noun,
@@ -246,9 +252,9 @@ fn at_quit(held: &PersistedState, live: AtQuit, last_ledger: Option<&Path>) -> P
         ),
         None => (
             noun_at_quit(live.ledger_open, live.noun, held.noun),
-            held.documents_mode.clone(),
-            held.documents_scope.clone(),
-            held.documents_sort.clone(),
+            held.documents_mode,
+            held.documents_scope,
+            held.documents_sort,
         ),
     };
     PersistedState {
@@ -263,7 +269,7 @@ fn at_quit(held: &PersistedState, live: AtQuit, last_ledger: Option<&Path>) -> P
         documents_scope,
         documents_sort,
         window: Some(live.window),
-        last_ledger: last_ledger.map(Path::to_path_buf),
+        last_ledger: held.last_ledger,
     }
 }
 
@@ -337,7 +343,7 @@ mod tests {
                 width: 1280.0,
                 height: 800.0,
             }),
-            last_ledger: Some(PathBuf::from("/ledgers/household.pldb")),
+            last_ledger: LastLedger::at_start(Some(PathBuf::from("/ledgers/household.pldb"))),
         };
 
         save_to(&path, &state).expect("save should create the parent dir and write the file");
@@ -376,7 +382,7 @@ mod tests {
             documents_scope: None,
             documents_sort: None,
             window: None,
-            last_ledger: None,
+            last_ledger: LastLedger::default(),
         };
 
         save_to(&path, &state).expect("save should succeed");
@@ -414,10 +420,7 @@ mod tests {
 
         let loaded = load_from(&path);
         assert_eq!(loaded.noun, Noun::Bills);
-        assert_eq!(
-            loaded.last_ledger.as_deref(),
-            Some(Path::new("/x/last.pldb"))
-        );
+        assert_eq!(loaded.last_ledger.path(), Some(Path::new("/x/last.pldb")));
 
         save_to(&path, &loaded).expect("save should succeed");
         let saved = std::fs::read_to_string(&path).expect("read should succeed");
@@ -441,23 +444,6 @@ mod tests {
         assert_eq!(loaded.noun, Noun::Settings);
         assert_eq!(loaded.settings_page.as_deref(), Some("payees"));
         assert!(loaded.window.is_some());
-    }
-
-    #[test]
-    fn remembering_the_last_ledger_keeps_the_rest_of_the_state_file() {
-        let dir = tempfile::tempdir().expect("tempdir should be creatable");
-        let path = dir.path().join(STATE_FILE_NAME);
-        std::fs::write(&path, r#"{"noun":"Bills","window":null}"#).expect("write should succeed");
-        let mut file = StateFile::load(Some(path.clone()));
-
-        file.ledger_opened(Path::new("/x/a.pldb"));
-        let loaded = load_from(&path);
-        assert_eq!(loaded.noun, Noun::Bills);
-        assert_eq!(loaded.last_ledger.as_deref(), Some(Path::new("/x/a.pldb")));
-
-        file.ledger_closed();
-        assert_eq!(load_from(&path).last_ledger, None);
-        assert_eq!(load_from(&path).noun, Noun::Bills);
     }
 
     #[test]
@@ -505,7 +491,7 @@ mod tests {
         file.ledger_opened(Path::new("/x/a.pldb"));
 
         let loaded = load_from(&path);
-        assert_eq!(loaded.last_ledger.as_deref(), Some(Path::new("/x/a.pldb")));
+        assert_eq!(loaded.last_ledger.path(), Some(Path::new("/x/a.pldb")));
         assert_eq!(loaded.noun, Noun::Bills);
         assert_eq!(loaded.settings_page.as_deref(), Some("tags"));
         assert!(loaded.window.is_some());
@@ -551,7 +537,7 @@ mod tests {
 
         file.ledger_closed();
 
-        assert_eq!(load_from(&path).last_ledger, None);
+        assert_eq!(load_from(&path).last_ledger.path(), None);
         assert_eq!(load_from(&path).noun, Noun::Bills);
         assert_eq!(file.last_ledger(), None);
     }
@@ -693,7 +679,7 @@ mod tests {
         file.save_at_quit(at_quit_on(Noun::Dashboard, None));
 
         assert_eq!(
-            load_from(&path).last_ledger.as_deref(),
+            load_from(&path).last_ledger.path(),
             Some(Path::new("/x/a.pldb"))
         );
     }

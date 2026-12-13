@@ -352,13 +352,9 @@ fn a_skip_is_gone_after_a_restart(app: &mut TestAppContext) {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let config = common::new_ledger(&dir.path().join("ledger.pldb"));
     {
-        let storage = bin_desktop::start_on(
-            &config,
-            &bin_desktop::persistence::StateFile::load(None),
-            common::today(),
-        )
-        .storage()
-        .expect("a new Ledger starts");
+        let storage = common::start(&config)
+            .storage()
+            .expect("a new Ledger starts");
         let writer = storage.writer.clone();
         let mut ui = Harness::with_storage(app, storage);
         ui.press("g f");
@@ -375,13 +371,9 @@ fn a_skip_is_gone_after_a_restart(app: &mut TestAppContext) {
         bin_desktop::quit(&writer);
     }
 
-    let storage = bin_desktop::start_on(
-        &config,
-        &bin_desktop::persistence::StateFile::load(None),
-        common::today(),
-    )
-    .storage()
-    .expect("the Ledger starts again");
+    let storage = common::start(&config)
+        .storage()
+        .expect("the Ledger starts again");
     let mut ui = Harness::with_storage(app, storage);
     ui.press("g f");
     ui.press("i");
@@ -820,13 +812,9 @@ fn question_mark_lists_the_documents_keys_under_their_own_heading(app: &mut Test
 fn deleting_a_linked_payee_drops_its_link_and_keeps_the_document(app: &mut TestAppContext) {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let config = common::new_ledger(&dir.path().join("ledger.pldb"));
-    let storage = bin_desktop::start_on(
-        &config,
-        &bin_desktop::persistence::StateFile::load(None),
-        common::today(),
-    )
-    .storage()
-    .expect("a new Ledger starts");
+    let storage = common::start(&config)
+        .storage()
+        .expect("a new Ledger starts");
     let writer = storage.writer.clone();
     let mut ui = Harness::with_storage(app, storage);
     // A new Payee nothing else names, so the file lets it be deleted.

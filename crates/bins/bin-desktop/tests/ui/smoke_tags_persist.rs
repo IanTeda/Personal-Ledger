@@ -43,13 +43,9 @@ fn an_added_tag_and_a_removed_used_tag_are_there_after_a_restart(app: &mut TestA
     let config = new_ledger(&dir.path().join("ledger.pldb"));
 
     let names = {
-        let storage = bin_desktop::start_on(
-            &config,
-            &bin_desktop::persistence::StateFile::load(None),
-            common::today(),
-        )
-        .storage()
-        .expect("a new Ledger starts");
+        let storage = common::start(&config)
+            .storage()
+            .expect("a new Ledger starts");
         let writer = storage.writer.clone();
         let mut ui = Harness::with_storage(app, storage);
         in_tags(&mut ui);
@@ -77,13 +73,9 @@ fn an_added_tag_and_a_removed_used_tag_are_there_after_a_restart(app: &mut TestA
         names
     };
 
-    let storage = bin_desktop::start_on(
-        &config,
-        &bin_desktop::persistence::StateFile::load(None),
-        common::today(),
-    )
-    .storage()
-    .expect("the Ledger starts again");
+    let storage = common::start(&config)
+        .storage()
+        .expect("the Ledger starts again");
     let mut ui = Harness::with_storage(app, storage);
     in_tags(&mut ui);
     assert_eq!(ui.settings::<SettingsTagsSnapshot>().tag_names, names);

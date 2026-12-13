@@ -5,7 +5,9 @@
 
 mod common;
 
-use common::{cold_shell, new_file, remembered, restarted, run_command, screen, shell, type_text};
+use common::{
+    cold_shell, new_file, remembered, restarted, run_command, screen, shell, state_file, type_text,
+};
 
 #[test]
 fn exit_stops_the_shell_with_a_ledger_open() {
@@ -49,7 +51,7 @@ fn a_hang_up_stops_the_shell_with_no_ledger_open() {
 fn a_hang_up_keeps_the_last_write_and_reopens_the_ledger() {
     let directory = tempfile::tempdir().expect("a temporary directory");
     let path = directory.path().join("household.pldb");
-    let state = directory.path().join("tui-state.json");
+    let state = state_file(directory.path());
     let mut shell = restarted(&state);
     new_file(&mut shell, &path);
     run_command(&mut shell, "settings units");

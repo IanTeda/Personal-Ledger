@@ -51,13 +51,9 @@ fn a_filed_document_and_a_renamed_type_are_there_after_a_restart(app: &mut TestA
     let config = new_ledger(&dir.path().join("ledger.pldb"));
 
     let (rows, names) = {
-        let storage = bin_desktop::start_on(
-            &config,
-            &bin_desktop::persistence::StateFile::load(None),
-            common::today(),
-        )
-        .storage()
-        .expect("a new Ledger starts");
+        let storage = common::start(&config)
+            .storage()
+            .expect("a new Ledger starts");
         let writer = storage.writer.clone();
         let mut ui = Harness::with_storage(app, storage);
 
@@ -84,13 +80,9 @@ fn a_filed_document_and_a_renamed_type_are_there_after_a_restart(app: &mut TestA
         (rows, names)
     };
 
-    let storage = bin_desktop::start_on(
-        &config,
-        &bin_desktop::persistence::StateFile::load(None),
-        common::today(),
-    )
-    .storage()
-    .expect("the Ledger starts again");
+    let storage = common::start(&config)
+        .storage()
+        .expect("the Ledger starts again");
     let mut ui = Harness::with_storage(app, storage);
     assert_eq!(inbox_rows(&mut ui), rows);
     assert_eq!(type_names(&mut ui), names);

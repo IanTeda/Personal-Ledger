@@ -65,7 +65,7 @@ pub use error::{Error, Result};
 use lib_database::{FsLedgerFolders, LedgerCreationAdapter, Storage, open_storage};
 use lib_ledger_creation::presenter::SharedLedgerCreation;
 use lib_shell::LedgerFolders;
-use persistence::{PersistedState, StateFile, WindowGeometry};
+use persistence::{StateFile, WindowGeometry};
 pub use settings::device::{ConfiguredDevice, DeviceConfigFile};
 pub use shell::view::window_size::{WindowSize, WindowSizeExt};
 
@@ -77,15 +77,11 @@ const ARCHIVO_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/Archivo-SemiBold
 const ARCHIVO_EXTRA_BOLD: &[u8] = include_bytes!("../assets/fonts/Archivo-ExtraBold.ttf");
 
 /// The Ledger file the Desktop opens at start: the one On start names, given the explicit `file`
-/// and the Ledger open at the last quit (ADR-0051), or `None` to start with no Ledger open. There
-/// is no fallback file: `data` is only the folder `:open` and `:new` start in (#977).
-pub fn ledger_path(
-    config: &lib_config::Config,
-    persisted: &PersistedState,
-) -> Option<std::path::PathBuf> {
+/// and the Last Ledger `state_file` holds (ADR-0051), or `None` to start with no Ledger open.
+/// There is no fallback file: `data` is only the folder `:open` and `:new` start in (#977).
+fn ledger_path(config: &lib_config::Config, state_file: &StateFile) -> Option<std::path::PathBuf> {
     let config = config.general_config();
-    lib_core::LastLedger::at_start(persisted.last_ledger.clone())
-        .to_open(config.on_start(), config.file())
+    state_file.to_open(config.on_start(), config.file())
 }
 
 /// What start-up made of the Ledger file On start names: open, none named, or a named file that
@@ -126,9 +122,9 @@ impl Started {
     }
 }
 
-/// The Desktop's start-up before any window: opens the Ledger file [`ledger_path`] names, with the
-/// sample dated from today, then generates the Bill Schedule through the horizon and commits the new
-/// entries before the Shell is built (ADR-0019). Start-up never creates a Ledger file: with none
+/// The Desktop's start-up before any window: opens the Ledger file On start names
+/// ([`StateFile::to_open`]), then generates the Bill Schedule through the horizon and commits the
+/// new entries before the Shell is built (ADR-0019). Start-up never creates a Ledger file: with none
 /// named it opens nothing, and a named file that is missing or won't open leaves no Ledger open,
 /// which the Shell then says (#977). Only `:new` creates one. `main` starts here. The Locale is set
 /// first, once and before any window opens, since the Toast saying why a file didn't open is
@@ -153,16 +149,7 @@ pub fn start_on(
     state_file: &StateFile,
     today: lib_core::Date,
 ) -> Started {
-    start_with(config, state_file.held(), today)
-}
-
-/// [`start_on`] given the state file's `persisted` state, so a test needn't read the real one.
-fn start_with(
-    config: &lib_config::Config,
-    persisted: &PersistedState,
-    today: lib_core::Date,
-) -> Started {
-    let Some(path) = ledger_path(config, persisted) else {
+    let Some(path) = ledger_path(config, state_file) else {
         return Started::NoLedger;
     };
     match open_ledger_file(&path, today) {
@@ -505,11 +492,20 @@ mod tests {
         config
     }
 
-    fn remembering(last_ledger: Option<&str>) -> PersistedState {
-        PersistedState {
-            last_ledger: last_ledger.map(PathBuf::from),
-            ..Default::default()
-        }
+    /// A state file with nowhere to save, remembering `last_ledger`.
+    fn remembering(last_ledger: Option<&Path>) -> StateFile {
+        StateFile::new(
+            None,
+            persistence::PersistedState {
+                last_ledger: lib_core::LastLedger::at_start(last_ledger.map(Path::to_path_buf)),
+                ..Default::default()
+            },
+        )
+    }
+
+    /// A state file with nowhere to save, remembering nothing.
+    fn nothing_remembered() -> StateFile {
+        remembering(None)
     }
 
     /// [`config`] with On start set as the conf file would set it.
@@ -525,13 +521,17 @@ mod tests {
         assert_eq!(
             ledger_path(
                 &starting(Some("/x/explicit.pldb"), reopen),
-                &remembering(Some("/x/last.pldb"))
+                &remembering(Some(Path::new("/x/last.pldb")))
             )
             .as_deref(),
             Some(Path::new("/x/explicit.pldb"))
         );
         assert_eq!(
-            ledger_path(&starting(None, reopen), &remembering(Some("/x/last.pldb"))).as_deref(),
+            ledger_path(
+                &starting(None, reopen),
+                &remembering(Some(Path::new("/x/last.pldb")))
+            )
+            .as_deref(),
             Some(Path::new("/x/last.pldb"))
         );
     }
@@ -545,7 +545,7 @@ mod tests {
             ),
             (
                 starting(None, lib_core::OnStart::NoLedger),
-                remembering(Some("/x/last.pldb")),
+                remembering(Some(Path::new("/x/last.pldb"))),
             ),
         ] {
             assert_eq!(ledger_path(&config, &state), None);
@@ -578,9 +578,9 @@ mod tests {
     fn starting_with_no_ledger_named_creates_no_file() {
         locale::init_for_tests();
         let data = tempfile::tempdir().expect("a temporary directory");
-        let started = start_with(
+        let started = start_on(
             &config_in(data.path(), None),
-            &PersistedState::default(),
+            &nothing_remembered(),
             today(),
         );
         assert!(matches!(started, Started::NoLedger));
@@ -592,20 +592,11 @@ mod tests {
         locale::init_for_tests();
         let data = tempfile::tempdir().expect("a temporary directory");
         let missing = data.path().join("missing.pldb");
-        for (config, persisted) in [
-            (
-                config_in(data.path(), Some(&missing)),
-                PersistedState::default(),
-            ),
-            (
-                config_in(data.path(), None),
-                PersistedState {
-                    last_ledger: Some(missing.clone()),
-                    ..Default::default()
-                },
-            ),
+        for (config, state_file) in [
+            (config_in(data.path(), Some(&missing)), nothing_remembered()),
+            (config_in(data.path(), None), remembering(Some(&missing))),
         ] {
-            let Started::Failed { path, error } = start_with(&config, &persisted, today()) else {
+            let Started::Failed { path, error } = start_on(&config, &state_file, today()) else {
                 panic!("a missing Ledger file fails to open");
             };
             assert_eq!(path, missing);
@@ -620,9 +611,9 @@ mod tests {
         let data = tempfile::tempdir().expect("a temporary directory");
         let file = data.path().join("notes.pldb");
         std::fs::write(&file, "not a ledger").expect("a writable file");
-        let started = start_with(
+        let started = start_on(
             &config_in(data.path(), Some(&file)),
-            &PersistedState::default(),
+            &nothing_remembered(),
             today(),
         );
         assert!(matches!(started, Started::Failed { path, .. } if path == file));
@@ -634,9 +625,9 @@ mod tests {
         let data = tempfile::tempdir().expect("a temporary directory");
         let file = data.path().join("ledger.pldb");
         lib_database::seed::sample_ledger(&file, today()).expect("a new Ledger");
-        let started = start_with(
+        let started = start_on(
             &config_in(data.path(), Some(&file)),
-            &PersistedState::default(),
+            &nothing_remembered(),
             today(),
         );
         assert_eq!(started.path(), Some(file.as_path()));
@@ -652,9 +643,9 @@ mod tests {
         let folder = data.path().join("folder.pldb");
         std::fs::create_dir(&folder).expect("a new folder");
         for (path, reason) in [(&empty, "the file is empty"), (&folder, "not a file")] {
-            let Started::Failed { error, .. } = start_with(
+            let Started::Failed { error, .. } = start_on(
                 &config_in(data.path(), Some(path)),
-                &PersistedState::default(),
+                &nothing_remembered(),
                 today(),
             ) else {
                 panic!("{} fails to open", path.display());
@@ -672,12 +663,12 @@ mod tests {
     fn with_no_state_file_and_no_conf_file_the_desktop_starts_with_no_ledger_open() {
         locale::init_for_tests();
         let home = tempfile::tempdir().expect("a temporary directory");
-        let persisted = persistence::load_from(&home.path().join("desktop-state.json"));
-        assert_eq!(persisted, PersistedState::default());
+        let state_file = StateFile::load(Some(home.path().join(persistence::STATE_FILE_NAME)));
+        assert_eq!(state_file.held(), &persistence::PersistedState::default());
         let config = config_in(home.path(), None);
         assert_eq!(config.general_config().file(), None);
         assert!(matches!(
-            start_with(&config, &persisted, today()),
+            start_on(&config, &state_file, today()),
             Started::NoLedger
         ));
         assert_eq!(entries(home.path()), 0, "neither file is created");

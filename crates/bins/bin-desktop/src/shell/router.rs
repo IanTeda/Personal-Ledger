@@ -167,7 +167,7 @@ pub fn build(
 ) -> Root {
     crate::input::install(cx.weak_entity(), cx);
     let today = clock.today();
-    let persisted = state_file.held().clone();
+    let persisted = state_file.held();
     let noun = crate::start_view::landing(start_view, persisted.noun, ledger.is_some());
     let nav = NavState::starting_at(noun);
     let settings_page = persisted
@@ -175,6 +175,11 @@ pub fn build(
         .as_deref()
         .map(SettingsPage::from_id)
         .unwrap_or_default();
+    let explorer_filters = persisted.explorer_filters;
+    let documents_mode = DocumentsMode::from_id(persisted.documents_mode.as_deref());
+    let documents_sort = LibrarySort::from_id(persisted.documents_sort.as_deref());
+    // Read now, as the Library scope is checked once the Ledger is open (below).
+    let documents_scope = persisted.documents_scope.clone();
 
     let configuration = device.journal();
     let mut shell = Root::with_clock(
@@ -190,19 +195,18 @@ pub fn build(
     );
     shell.configuration = configuration;
     shell.state_file = state_file;
-    if let Some(ledger) = ledger {
-        shell.open_ledger(ledger, cx);
+    match ledger {
+        // Remembered as it opens, as `:open`'s is.
+        Some(ledger) => shell.open_ledger(ledger, cx),
+        // A file that failed to open opened nothing, so the one remembered before stays, and is
+        // tried again at the next start.
+        None => shell.with_router(WindowSize::Large, cx, |_, router| {
+            router.show_last_ledger();
+        }),
     }
-    // The file start-up opened; a file that failed to open opened nothing, so the one remembered
-    // before stays, and is tried again at the next start.
-    let opened = shell.ledger_path().map(std::path::Path::to_path_buf);
-    shell.with_router(WindowSize::Large, cx, |_, router| match opened {
-        Some(path) => router.ledger_opened(&path),
-        None => router.show_last_ledger(),
-    });
     shell.state.start_sidebar_minimised = shell.display_output(cx).start_sidebar_minimised;
     shell.restore_settings_page(settings_page, cx);
-    shell.set_explorer_filters(persisted.explorer_filters);
+    shell.set_explorer_filters(explorer_filters);
     // A Financial Year scope is checked against the Open Ledger's start month, else the Locale's,
     // which a Ledger created later starts with; the page checks it again on the Ledger it opens.
     let fy_start = shell.open.as_ref().map_or_else(
@@ -210,14 +214,14 @@ pub fn build(
         |open| open.ports.document_reads().document_financial_year_start(),
     );
     shell.set_documents_state(
-        DocumentsMode::from_id(persisted.documents_mode.as_deref()),
+        documents_mode,
         LibraryScope::from_id(
-            persisted.documents_scope.as_deref().unwrap_or("all"),
+            documents_scope.as_deref().unwrap_or("all"),
             &crate::documents::types::default_types(),
             today,
             fy_start,
         ),
-        LibrarySort::from_id(persisted.documents_sort.as_deref()),
+        documents_sort,
         cx,
     );
     // Switched on, the Assistants' server comes up as the Client starts, a failure raising an Error
@@ -439,28 +443,19 @@ impl Root {
         self.state_file.path()
     }
 
-    /// What the Shell knows at quit, the window at `window`, which the state file folds into what
-    /// it holds by the quit's fallback rules ([`StateFile::save_at_quit`]).
-    pub fn persisted_at_quit(
-        &self,
-        window: crate::persistence::WindowGeometry,
-        cx: &App,
-    ) -> AtQuit {
-        AtQuit {
+    /// The quit save: waits for the Open Ledger's writes to land, since the writer thread dies with
+    /// the process, then folds what the Shell knows now, the window at `window`, into the state
+    /// file by the quit's fallback rules ([`StateFile::save_at_quit`]). A failure is logged.
+    pub fn save_at_quit(&mut self, window: crate::persistence::WindowGeometry, cx: &App) {
+        self.flush_ledger();
+        let live = AtQuit {
             ledger_open: self.ledger_open(),
             noun: self.nav().noun(),
             settings_page: self.settings_page(cx),
             documents: self.documents_persisted(cx),
             explorer_filters: self.explorer_filters(),
             window,
-        }
-    }
-
-    /// The quit save: waits for the Open Ledger's writes to land, since the writer thread dies with
-    /// the process, then saves [`Self::persisted_at_quit`] to the state file. A failure is logged.
-    pub fn save_at_quit(&mut self, window: crate::persistence::WindowGeometry, cx: &App) {
-        self.flush_ledger();
-        let live = self.persisted_at_quit(window, cx);
+        };
         self.state_file.save_at_quit(live);
     }
 
