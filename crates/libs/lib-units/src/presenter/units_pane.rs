@@ -301,7 +301,7 @@ fn unit_group(input: &PaneInput<'_>, unit: &UnitRow, state: &PricingState) -> Un
             Fact::plain(msg::units_field_precision(), unit.precision.to_string()),
         ],
         buttons: buttons(
-            &MenuAction::for_unit(unit, state, input.pricing.fetches()),
+            &MenuAction::for_unit(unit, state, input.pricing.fetches(), unit.id == input.base),
             |action| UnitsPageEvent::Action(action, UnitsRow::Unit(unit.id)),
         ),
     }
@@ -345,24 +345,34 @@ fn linked_source(input: &PaneInput<'_>, unit: &UnitRow, state: &PricingState) ->
     let Some(source) = state.source() else {
         return not_on_device(input, unit, link, heading, last_price);
     };
+    let is_base = unit.id == input.base;
     let mut facts = vec![
         Fact::plain(msg::units_column_source(), source.name.clone()),
         Fact::mono(
             msg::units_pane_url(),
             source.address.clone().unwrap_or_else(msg::units_none),
         ),
-        Fact::plain(
+    ];
+    // The base Unit is dormant on its source: it fetches nothing, so Updates and Last fetch would
+    // describe a fetch that never happens.
+    if is_base {
+        facts.push(Fact::plain(
+            msg::units_column_price_source(),
+            msg::units_pane_base_not_priced(),
+        ));
+    } else {
+        facts.push(Fact::plain(
             msg::units_price_source_field_updates(),
             updates_label(source.updates),
-        ),
-        last_price,
-        Fact::plain(
-            msg::units_column_last_updated(),
-            unit.last_price()
-                .map_or_else(not_fetched, |price| ago(input.now.since(price.written_at))),
-        ),
-    ];
-    if let Some(last) = input.pricing.unit_fetch(unit).last {
+        ));
+    }
+    facts.push(last_price);
+    facts.push(Fact::plain(
+        msg::units_column_last_updated(),
+        unit.last_price()
+            .map_or_else(not_fetched, |price| ago(input.now.since(price.written_at))),
+    ));
+    if let Some(last) = input.pricing.unit_fetch(unit).last.filter(|_| !is_base) {
         facts.push(Fact::plain(
             msg::units_pane_last_fetch(),
             last_fetch_text(&last, input.now),

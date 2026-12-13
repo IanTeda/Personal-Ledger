@@ -858,3 +858,41 @@ fn at_x_large_add_price_source_on_a_hand_priced_unit_saves_with_a_toast_on_units
         "Price Sources isn't showing, so the save Toasts on Units at X-Large"
     );
 }
+
+#[gpui::test]
+fn a_linked_base_units_menu_offers_neither_fetch_price_now_nor_set_price(app: &mut TestAppContext) {
+    let (transport, responses) = lib_prices::fake::FakeTransport::channel();
+    let ui = Harness::fetching_with(app, (transport, responses), Vec::new(), |fakes| {
+        for unit in &mut fakes.units.units.units {
+            if unit.id == UnitId::SEED_AUD {
+                unit.link = Some(lib_units::PriceLink {
+                    source: "frankfurter".into(),
+                    symbol: "AUD".into(),
+                });
+            }
+        }
+    });
+    let mut ui = to_units_at(ui, WindowSize::XLarge);
+    assert_eq!(ui.unit_codes()[0], "AUD");
+
+    ui.click("unit-row-0");
+    let pane = ui
+        .settings::<SettingsUnitsSnapshot>()
+        .pane
+        .expect("a docked pane");
+    let dormant = pane.groups.iter().any(|group| match group {
+        lib_units::presenter::PaneGroup::Source(source) => source
+            .facts
+            .iter()
+            .any(|fact| fact.value == "Not priced while it is the base unit"),
+        _ => false,
+    });
+    assert!(dormant, "the pane says the base unit is not priced");
+
+    ui.right_click("unit-row-0");
+    let entries = menu(&mut ui).expect("AUD has a menu");
+    assert!(
+        !entries.contains(&"fetch-now") && !entries.contains(&"set-price"),
+        "{entries:?}"
+    );
+}

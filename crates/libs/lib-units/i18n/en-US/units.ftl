@@ -268,6 +268,7 @@ units-refusal-quoted = { $count ->
     [one] { $code } is the quote unit of { $count } other unit, so it can't be deleted. Change that unit's quote first.
    *[other] { $code } is the quote unit of { $count } other units, so it can't be deleted. Change their quotes first.
 }
+units-refusal-base-unit-price = { $code } is the base unit: everything is valued in it, so it has no price.
 units-refusal-priced-by-source = { $code } is priced by its price source, so it takes no price by hand.
 units-refusal-future-week = The week of { $date } hasn't started, so it can't be priced yet.
 units-source-not-on-device = { $name } · not on this device
@@ -310,6 +311,7 @@ units-flag-price-due = price due
 ## `5 minutes ago`; `$reason` a reason's name and detail, rendered by `lib-prices`; `$retry` when it
 ## tries again.
 
+units-pane-base-not-priced = Not priced while it is the base unit
 units-pane-last-fetch = Last fetch
 units-last-fetch-fetched = Fetched { $ago }
 units-last-fetch-failed = Failed { $ago } · { $reason } · { $retry }

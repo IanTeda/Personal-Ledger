@@ -80,14 +80,20 @@ impl MenuAction {
     /// deactivated Unit offers Reactivate, since it is hidden from the pickers until then. With
     /// `fetching`, an active Unit on a source this device has with a request offers Fetch price
     /// now, ahead of Delete.
-    pub(super) fn for_unit(unit: &UnitRow, state: &PricingState, fetching: bool) -> Vec<Self> {
+    pub(super) fn for_unit(
+        unit: &UnitRow,
+        state: &PricingState,
+        fetching: bool,
+        is_base: bool,
+    ) -> Vec<Self> {
         let mut actions = vec![Self::Prices, Self::EditUnit];
-        if state.priced_by_hand() {
+        // The base Unit has no price, since everything is valued in it: neither route offers one.
+        if state.priced_by_hand() && !is_base {
             actions.push(Self::SetPrice);
         }
         if !unit.is_active {
             actions.push(Self::ReactivateUnit);
-        } else if fetching && state.fetched().is_some() {
+        } else if fetching && !is_base && state.fetched().is_some() {
             actions.push(Self::FetchNow);
         }
         actions.push(Self::DeleteUnit);
@@ -604,11 +610,14 @@ impl UnitsPagePresenter {
             let PricingState::ByHand(source) = state else {
                 return None;
             };
+            if unit.id == base {
+                return None;
+            }
             unit.is_out_of_date(Some(source.updates), now)
                 .then(msg::units_flag_price_due)
         };
         let out_of_date = |unit: &UnitRow, state: &PricingState| {
-            unit.is_out_of_date(state.source().map(|source| source.updates), now)
+            unit.id != base && unit.is_out_of_date(state.source().map(|source| source.updates), now)
         };
         let selected = selection.and_then(|row| row_of(row.unit()));
         let history = selected.map(|PricedUnit { unit, state }| {
@@ -620,7 +629,9 @@ impl UnitsPagePresenter {
                     open_chord: self.keymap.hint_chord(OPEN),
                     today: self.clock.today(),
                     out_of_date: out_of_date(unit, state),
-                    fetch_failed: state.fetched().is_some() && pricing.unit_fetch(unit).failed(),
+                    fetch_failed: unit.id != base
+                        && state.fetched().is_some()
+                        && pricing.unit_fetch(unit).failed(),
                     not_priced: not_priced(unit, state).is_some(),
                     backfill: state.fetched().and_then(|source| {
                         no_history_text(source, unit.id == base)
@@ -643,8 +654,9 @@ impl UnitsPagePresenter {
                 };
                 let base_flag = (unit.id == base).then(msg::units_flag_base);
                 let inactive_tag = (!unit.is_active).then(msg::units_inactive);
-                let fetch_failed_tag = (state.fetched().is_some() && fetch.failed())
-                    .then(msg::units_flag_fetch_failed);
+                let fetch_failed_tag =
+                    (unit.id != base && state.fetched().is_some() && fetch.failed())
+                        .then(msg::units_flag_fetch_failed);
                 let not_priced_tag = not_priced(unit, state);
                 let flags = [
                     base_flag.clone(),
@@ -688,8 +700,9 @@ impl UnitsPagePresenter {
             })
             .collect();
         let fetching_on = pricing.fetches();
-        let actions_of =
-            |row: &PricedUnit<'_>| MenuAction::for_unit(row.unit, &row.state, fetching_on);
+        let actions_of = |row: &PricedUnit<'_>| {
+            MenuAction::for_unit(row.unit, &row.state, fetching_on, row.unit.id == base)
+        };
         let entries = |row: &PricedUnit<'_>| {
             actions_of(row)
                 .iter()
@@ -827,11 +840,13 @@ impl UnitsPagePresenter {
 
     /// The actions `row` offers, `None` when the row is gone.
     fn actions(&self, row: UnitsRow) -> Option<Vec<MenuAction>> {
-        let unit = self.ports.borrow().units().unit(row.unit())?;
+        let ports = self.ports.borrow();
+        let unit = ports.units().unit(row.unit())?;
         Some(MenuAction::for_unit(
             &unit,
             &self.pricing.state(&unit),
             self.pricing.fetches(),
+            unit.id == ports.base_unit().base_unit(),
         ))
     }
 
@@ -1652,7 +1667,6 @@ mod tests {
                 ("d", "delete"),
                 ("n", "new"),
                 ("enter", "prices"),
-                ("p", "set price"),
                 ("t", "test source"),
                 ("tab", "price sources"),
             ])
@@ -1747,7 +1761,8 @@ mod tests {
         assert_eq!(unit.facts[0].value, "base");
         assert_eq!(
             button_slugs(&unit.buttons),
-            ["prices", "edit-unit", "set-price", "delete-unit"]
+            ["prices", "edit-unit", "delete-unit"],
+            "the base Unit has no price to set"
         );
         let source = source_group(&groups);
         assert_eq!(
@@ -2629,6 +2644,112 @@ mod tests {
             page.send(UnitsPageEvent::Select(UnitsRow::Unit(UnitId::SEED_BTC)));
 
             assert!(!offers_fetch(&page));
+        }
+
+        /// EUR, linked to Frankfurter with a stale price and a failed fetch, made the base Unit.
+        fn linked_base() -> Fetching {
+            let mut on = fetching();
+            on.page.ports.borrow_mut().base_unit.0 = on.eur;
+            for unit in &mut on.page.ports.borrow_mut().units.units {
+                if unit.id == on.eur {
+                    unit.set_price(
+                        lib_core::Money(bigdecimal::BigDecimal::from(2)),
+                        clock().today(),
+                        clock().today(),
+                        clock().now() - Duration::from_secs(400 * 24 * 3600),
+                    );
+                }
+            }
+            let now = clock().now();
+            on.page.pricing.set_fetch(
+                on.eur,
+                UnitFetch {
+                    asked: false,
+                    last: Some(LastFetched::Failed {
+                        at: now,
+                        reason: "Offline".into(),
+                        retry_at: now + Duration::from_secs(60),
+                    }),
+                },
+            );
+            on.page.send(UnitsPageEvent::SetDocked(true));
+            on.page.send(UnitsPageEvent::Select(UnitsRow::Unit(on.eur)));
+            on
+        }
+
+        #[test]
+        fn the_base_unit_offers_neither_fetch_price_now_nor_set_price() {
+            let mut on = linked_base();
+
+            assert!(!offers_fetch(&on.page));
+            assert_eq!(on.page.send(UnitsPageEvent::FetchNow(None)), []);
+            assert_eq!(on.page.send(UnitsPageEvent::SetPrice(None)), []);
+            let actions: Vec<_> = on
+                .page
+                .view()
+                .selected_actions
+                .iter()
+                .map(|entry| entry.action)
+                .collect();
+            assert!(!actions.contains(&MenuAction::FetchNow));
+            assert!(!actions.contains(&MenuAction::SetPrice));
+            let PaneGroup::Unit(unit) = &pane(&on.page)[0] else {
+                panic!("UNIT first")
+            };
+            let slugs = button_slugs(&unit.buttons);
+            assert!(!slugs.contains(&"fetch-now") && !slugs.contains(&"set-price"));
+        }
+
+        #[test]
+        fn the_base_unit_never_shows_out_of_date_price_due_or_fetch_failed() {
+            let on = linked_base();
+            let view = on.page.view();
+            let line = view
+                .units
+                .iter()
+                .find(|unit| unit.id == on.eur)
+                .expect("listed");
+
+            assert!(!line.out_of_date);
+            assert_eq!(line.fetch_failed_tag, None);
+            assert_eq!(line.not_priced_tag, None);
+            assert_eq!(view.history.expect("history").warning, None);
+        }
+
+        #[test]
+        fn the_base_units_pane_keeps_the_source_and_says_it_is_dormant() {
+            let on = linked_base();
+            let group = source_group(&pane(&on.page));
+            let facts = facts(&group);
+
+            assert!(facts.contains(&("Price source", "Not priced while it is the base unit")));
+            assert!(facts.iter().any(|(label, _)| *label == "URL"));
+            assert!(
+                !facts
+                    .iter()
+                    .any(|(label, _)| *label == "Updates" || *label == "Last fetch")
+            );
+        }
+
+        #[test]
+        fn the_base_units_price_history_says_it_has_no_price_though_prices_are_stored() {
+            let on = linked_base();
+            let history = history(&on.page);
+
+            assert_eq!(
+                history.empty.as_deref(),
+                Some("EUR is the base unit: everything is valued in it, so it has no price.")
+            );
+            assert!(history.rows.is_empty());
+            assert!(
+                on.page
+                    .ports
+                    .borrow()
+                    .units
+                    .unit(on.eur)
+                    .is_some_and(|unit| !unit.prices.is_empty()),
+                "the stored prices stay"
+            );
         }
     }
 

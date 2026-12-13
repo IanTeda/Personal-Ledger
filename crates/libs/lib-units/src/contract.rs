@@ -483,13 +483,15 @@ pub fn weekly_prices_reload_and_a_quote_change_clears_them<F: PortsFactory>(fact
     let day = |d: u8| Date::ymd(2026, 10, d);
     let at = |d: u8| Timestamp::at(day(d), TimeOfDay::hms(9, 0, 0));
     for (on, close) in [(20, "3900.00"), (27, "4000.00"), (28, "4100.25")] {
+        let split = ports.split_mut(&usage);
         SetPrice {
             id: eth.id,
             day: day(on),
             close: close.parse().expect("a decimal"),
         }
         .run(
-            ports.split_mut(&usage).units,
+            split.units,
+            &*split.base_unit,
             &no_sources(),
             day(on),
             at(on),
@@ -563,12 +565,13 @@ pub fn recording_price_history_fills_only_the_empty_weeks<F: PortsFactory>(facto
     );
     let day = |d: u8| Date::ymd(2026, 10, d);
     let at = Timestamp::at(day(21), TimeOfDay::hms(9, 0, 0));
+    let split = ports.split_mut(&usage);
     SetPrice {
         id: eur.id,
         day: day(12),
         close: "9.99".parse().expect("a decimal"),
     }
-    .run(ports.split_mut(&usage).units, &no_sources(), day(21), at)
+    .run(split.units, &*split.base_unit, &no_sources(), day(21), at)
     .expect("EUR is priced by hand");
     let relink = |ports: &mut F::Ports, link: Option<PriceLink>| {
         let split = ports.split_mut(&usage);

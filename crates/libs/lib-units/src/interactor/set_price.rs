@@ -1,6 +1,6 @@
 use lib_core::{Date, Money, Timestamp, UnitId};
 
-use crate::protocols::{UnitPricing, UnitRepository};
+use crate::protocols::{BaseUnitRepository, UnitPricing, UnitRepository};
 use crate::{Error, Result, UnitRow, WeeklyPrice};
 
 /// Set a Unit's close for one week by hand, the only way a Unit priced by hand is priced: one with no
@@ -20,12 +20,13 @@ impl SetPrice {
     pub fn run(
         self,
         units: &mut dyn UnitRepository,
+        base_unit: &dyn BaseUnitRepository,
         pricing: &dyn UnitPricing,
         today: Date,
         at: Timestamp,
     ) -> Result<UnitRow> {
         let (id, week) = (self.id, WeeklyPrice::week_of(self.day));
-        let outcome = self.apply(units, pricing, today, at);
+        let outcome = self.apply(units, base_unit, pricing, today, at);
         match &outcome {
             Ok(_) => tracing::info!(unit_id = %id, %week, "Set a Unit's price"),
             Err(refusal) => {
@@ -38,11 +39,15 @@ impl SetPrice {
     fn apply(
         self,
         units: &mut dyn UnitRepository,
+        base_unit: &dyn BaseUnitRepository,
         pricing: &dyn UnitPricing,
         today: Date,
         at: Timestamp,
     ) -> Result<UnitRow> {
         let mut unit = units.unit(self.id).ok_or(Error::UnitGone)?;
+        if unit.id == base_unit.base_unit() {
+            return Err(Error::BaseUnitPrice);
+        }
         if !pricing.state(&unit).priced_by_hand() {
             return Err(Error::PricedBySource);
         }
@@ -90,15 +95,39 @@ mod tests {
     }
 
     #[test]
+    fn the_base_unit_has_no_price_to_set_and_nothing_is_written() {
+        let mut ports = InMemoryPorts::sample(test_support::now());
+        let before = ports.units.unit(UnitId::SEED_AUD).unwrap();
+
+        let refused = set(UnitId::SEED_AUD, today(), "1.00").run(
+            &mut ports.units,
+            &ports.base_unit,
+            &no_sources(),
+            today(),
+            at(2026, 10, 29),
+        );
+
+        assert_eq!(refused, Err(Error::BaseUnitPrice));
+        assert_eq!(ports.units.unit(UnitId::SEED_AUD).unwrap(), before);
+    }
+
+    #[test]
     fn setting_this_weeks_price_writes_it_provisionally_and_it_becomes_the_last_price() {
         let mut ports = InMemoryPorts::sample(test_support::now());
 
         set(UnitId::SEED_VAS, today(), "101.20")
-            .run(&mut ports.units, &no_sources(), today(), at(2026, 10, 29))
+            .run(
+                &mut ports.units,
+                &ports.base_unit,
+                &no_sources(),
+                today(),
+                at(2026, 10, 29),
+            )
             .unwrap();
         let unit = set(UnitId::SEED_VAS, Date::ymd(2026, 10, 30), "102.00")
             .run(
                 &mut ports.units,
+                &ports.base_unit,
                 &no_sources(),
                 Date::ymd(2026, 10, 30),
                 at(2026, 10, 30),
@@ -127,11 +156,23 @@ mod tests {
         let mut ports = InMemoryPorts::sample(test_support::now());
         let earlier = Date::ymd(2026, 9, 9);
         set(UnitId::SEED_VAS, earlier, "95.00")
-            .run(&mut ports.units, &no_sources(), today(), at(2026, 10, 27))
+            .run(
+                &mut ports.units,
+                &ports.base_unit,
+                &no_sources(),
+                today(),
+                at(2026, 10, 27),
+            )
             .unwrap();
 
         set(UnitId::SEED_VAS, Date::ymd(2026, 9, 13), "96.50")
-            .run(&mut ports.units, &no_sources(), today(), at(2026, 10, 29))
+            .run(
+                &mut ports.units,
+                &ports.base_unit,
+                &no_sources(),
+                today(),
+                at(2026, 10, 29),
+            )
             .unwrap();
 
         assert_eq!(
@@ -151,11 +192,23 @@ mod tests {
     fn a_past_week_keeps_the_weeks_in_order_and_the_last_price_the_newest_weeks() {
         let mut ports = InMemoryPorts::sample(test_support::now());
         set(UnitId::SEED_VAS, today(), "101.20")
-            .run(&mut ports.units, &no_sources(), today(), at(2026, 10, 29))
+            .run(
+                &mut ports.units,
+                &ports.base_unit,
+                &no_sources(),
+                today(),
+                at(2026, 10, 29),
+            )
             .unwrap();
 
         set(UnitId::SEED_VAS, Date::ymd(2026, 10, 14), "99.00")
-            .run(&mut ports.units, &no_sources(), today(), at(2026, 10, 29))
+            .run(
+                &mut ports.units,
+                &ports.base_unit,
+                &no_sources(),
+                today(),
+                at(2026, 10, 29),
+            )
             .unwrap();
 
         let unit = ports.units.unit(UnitId::SEED_VAS).unwrap();
@@ -179,7 +232,13 @@ mod tests {
             (set(UnitId::new(), today(), "1"), Error::UnitGone),
         ] {
             assert_eq!(
-                request.run(&mut ports.units, &no_sources(), today(), at(2026, 10, 29)),
+                request.run(
+                    &mut ports.units,
+                    &ports.base_unit,
+                    &no_sources(),
+                    today(),
+                    at(2026, 10, 29)
+                ),
                 Err(refusal)
             );
         }
@@ -200,13 +259,20 @@ mod tests {
         ports.units.upsert_unit(vas);
 
         let unit = set(UnitId::SEED_VAS, today(), "101.20")
-            .run(&mut ports.units, &pricing, today(), at(2026, 10, 29))
+            .run(
+                &mut ports.units,
+                &ports.base_unit,
+                &pricing,
+                today(),
+                at(2026, 10, 29),
+            )
             .expect("a request-less source is priced by hand");
         assert_eq!(unit.last_price().unwrap().close, money("101.20"));
 
         assert_eq!(
             set(UnitId::SEED_BTC, today(), "1").run(
                 &mut ports.units,
+                &ports.base_unit,
                 &pricing,
                 today(),
                 at(2026, 10, 29)
@@ -222,7 +288,13 @@ mod tests {
 
         // Sunday 1 November ends the current week.
         let unit = set(UnitId::SEED_VAS, Date::ymd(2026, 11, 1), "100")
-            .run(&mut ports.units, &no_sources(), today(), at(2026, 10, 29))
+            .run(
+                &mut ports.units,
+                &ports.base_unit,
+                &no_sources(),
+                today(),
+                at(2026, 10, 29),
+            )
             .unwrap();
 
         assert_eq!(unit.prices[0].week, Date::ymd(2026, 10, 26));

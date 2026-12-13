@@ -48,6 +48,9 @@ pub enum Error {
     /// priced by hand (no source, or a source with no request) takes a price this way.
     #[error("only a unit priced by hand takes a price this way")]
     PricedBySource,
+    /// Everything is valued in the base Unit, so it has no price to set.
+    #[error("the base unit has no price")]
+    BaseUnitPrice,
     /// A week that hasn't started has no price yet.
     #[error("a future week can't be priced")]
     FutureWeek,

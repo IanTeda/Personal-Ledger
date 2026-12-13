@@ -1586,3 +1586,30 @@ fn a_unit_on_a_request_less_source_out_of_date_draws_price_due() {
     let frame = large(&mut shell);
     assert!(frame.contains("price due"), "{frame}");
 }
+
+#[test]
+fn f_on_a_linked_base_unit_is_not_offered_and_asks_nothing() {
+    let (transport, responses) = lib_prices::fake::FakeTransport::channel();
+    let mut shell = common::fetching_shell_with(transport.clone(), responses, |fakes| {
+        for unit in &mut fakes.units.units.units {
+            if unit.id == lib_core::UnitId::SEED_AUD {
+                unit.link = Some(lib_units::PriceLink {
+                    source: "frankfurter".into(),
+                    symbol: "AUD".into(),
+                });
+            }
+        }
+    });
+    run_command(&mut shell, "settings units");
+    press(&mut shell, "o");
+    assert!(screen(&mut shell).contains("AUD"));
+
+    press(&mut shell, "f");
+    shell.handle_event(Event::Tick);
+
+    assert!(
+        transport.urls().is_empty(),
+        "the base Unit has no price to fetch"
+    );
+    assert!(!screen(&mut shell).contains("Fetched AUD"));
+}

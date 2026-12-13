@@ -2611,3 +2611,54 @@ fn f_fetches_the_selected_unit_only_and_t_is_not_a_units_key(app: &mut TestAppCo
         "f fetches the selected Unit"
     );
 }
+
+/// Links the base Unit, AUD, to Frankfurter, as a Unit that was fetched before it became the base.
+fn base_unit_on_frankfurter(fakes: &mut FakeStores) {
+    for unit in &mut fakes.units.units.units {
+        if unit.id == UnitId::SEED_AUD {
+            unit.link = Some(lib_units::PriceLink {
+                source: "frankfurter".into(),
+                symbol: "AUD".into(),
+            });
+        }
+    }
+}
+
+#[gpui::test]
+fn f_and_p_offer_nothing_on_a_linked_base_unit_and_its_pane_says_it_is_not_priced(
+    app: &mut TestAppContext,
+) {
+    let (transport, responses) = lib_prices::fake::FakeTransport::channel();
+    let mut ui = Harness::fetching(
+        app,
+        (transport.clone(), responses),
+        base_unit_on_frankfurter,
+    );
+    ui.resize_to(WindowSize::XLarge);
+    to_units(&mut ui);
+    assert_eq!(selected(&mut ui), "AUD");
+
+    let hints = ui.settings::<SettingsUnitsSnapshot>().hints;
+    assert!(
+        !hints
+            .iter()
+            .any(|hint| hint.action == "fetch price" || hint.action == "set price"),
+        "{hints:?}"
+    );
+    ui.press("f");
+    ui.press("p");
+    assert_eq!(ui.dialog(), None, "neither f nor p opens anything");
+    assert!(transport.urls().is_empty(), "nothing is asked");
+
+    let facts = pane_source_facts(&mut ui).expect("a PRICE SOURCE group");
+    assert!(
+        facts.iter().any(|fact| fact.label == "Price source"
+            && fact.value == "Not priced while it is the base unit"),
+        "the dormant line"
+    );
+    assert!(
+        !facts
+            .iter()
+            .any(|fact| fact.label == "Updates" || fact.label == "Last fetch")
+    );
+}

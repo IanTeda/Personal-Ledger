@@ -108,7 +108,9 @@ pub(super) fn price_history(input: &HistoryInput<'_>, unit: &UnitRow) -> PriceHi
         .prices
         .iter()
         .rev()
-        .take(HISTORY_WEEKS)
+        // The base Unit has no price, so its stored prices (from before it became the base) stay
+        // unshown until another Unit takes over.
+        .take(if is_base { 0 } else { HISTORY_WEEKS })
         .map(|price| {
             let moved = change(unit, price);
             HistoryRow {
@@ -162,6 +164,7 @@ pub(super) fn price_history(input: &HistoryInput<'_>, unit: &UnitRow) -> PriceHi
         sparkline: unit
             .prices
             .iter()
+            .filter(|_| !is_base)
             .map(|price| number(&price.close))
             .collect(),
         empty: (!priced).then(|| {

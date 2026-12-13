@@ -43,7 +43,8 @@ impl FetchNow {
         now: Timestamp,
     ) -> Result<RequestId> {
         let unit = ports.units().unit(self.id).ok_or(Error::UnitGone)?;
-        if !unit.is_active {
+        // The base Unit has no price, since everything is valued in it; its link stays dormant.
+        if !unit.is_active || unit.id == ports.base_unit().base_unit() {
             return Err(Error::NotFetched);
         }
         let catalogue = fetching.catalogue();
@@ -114,6 +115,22 @@ mod tests {
         );
         assert_eq!(transport.requests()[0].0, request);
         assert!(fetching.fetching(id));
+    }
+
+    #[test]
+    fn the_base_unit_is_refused_though_it_is_linked_and_sends_nothing() {
+        let mut ports = InMemoryPorts::sample(test_support::now());
+        let id = eur(&mut ports);
+        ports.base_unit.0 = id;
+        let transport = FakeTransport::default();
+        let mut fetching =
+            PriceFetching::new(Rc::new(transport.clone()), crate::fake::no_sources());
+
+        assert_eq!(
+            FetchNow { id }.run(&ports, &mut fetching, test_support::now()),
+            Err(Error::NotFetched)
+        );
+        assert!(transport.urls().is_empty());
     }
 
     #[test]

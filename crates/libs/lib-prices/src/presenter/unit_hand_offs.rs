@@ -32,9 +32,10 @@ pub(super) fn not_on_device(
         .is_some_and(|unit| pricing.state(&unit).not_on_device())
 }
 
-/// Whether `unit` fetches: it is active and its source on this device has a request.
-pub(super) fn fetches(unit: &UnitRow, catalogue: &SourceCatalogue) -> bool {
-    unit.is_active && catalogue.fetching_source(unit).is_some()
+/// Whether `unit` fetches: it is active, is not the `base` Unit (which has no price) and its
+/// source on this device has a request.
+pub(super) fn fetches(unit: &UnitRow, base: UnitId, catalogue: &SourceCatalogue) -> bool {
+    unit.is_active && unit.id != base && catalogue.fetching_source(unit).is_some()
 }
 
 /// Asks Unit `id`'s source for its price; the response writes it. A Unit fetching isn't offered
@@ -49,10 +50,11 @@ pub(super) fn fetch_unit<N: Notify + ?Sized>(
     id: UnitId,
     notify: &mut N,
 ) {
+    let base = ports.base_unit().base_unit();
     let offered = ports
         .units()
         .unit(id)
-        .is_some_and(|unit| fetches(&unit, catalogue));
+        .is_some_and(|unit| fetches(&unit, base, catalogue));
     if !offered {
         return;
     }
@@ -89,4 +91,32 @@ pub(super) fn fetch_all<N: Notify + ?Sized>(
 ) {
     let outcomes = FetchAll.run(ports, &mut fetching.borrow_mut(), now);
     tell_started(catalogue, &outcomes, false, notify);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Precision, PriceLink, UnitKind};
+
+    #[test]
+    fn a_linked_unit_fetches_unless_it_is_the_base_unit() {
+        let catalogue = SourceCatalogue::new(crate::fake::no_sources().read());
+        let unit = UnitRow::new(
+            "EUR".into(),
+            "Euro".into(),
+            UnitKind::Currency,
+            Precision::of_kind(UnitKind::Currency),
+            UnitId::SEED_AUD,
+            Some(PriceLink {
+                source: "frankfurter".into(),
+                symbol: "EUR".into(),
+            }),
+        );
+
+        assert!(fetches(&unit, UnitId::SEED_AUD, &catalogue));
+        assert!(
+            !fetches(&unit, unit.id, &catalogue),
+            "the base has no price"
+        );
+    }
 }

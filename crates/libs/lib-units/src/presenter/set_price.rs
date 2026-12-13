@@ -79,7 +79,7 @@ pub struct SetPricePresenter {
 }
 
 impl SetPricePresenter {
-    /// The Dialog for Unit `id`, or `None` when it is gone or isn't priced by hand: a Unit on a
+    /// The Dialog for Unit `id`, or `None` when it is gone or isn't priced by hand: the base Unit, a Unit on a
     /// source with a request, or on one this device lacks, takes no price by hand. `pricing` tells
     /// whether its source has a request. `keys` are the Dialog keymap's chords, which its hints
     /// show.
@@ -93,7 +93,7 @@ impl SetPricePresenter {
         let (code, quote) = {
             let ports = ports.borrow();
             let unit = ports.units().unit(id)?;
-            if !pricing.state(&unit).priced_by_hand() {
+            if unit.id == ports.base_unit().base_unit() || !pricing.state(&unit).priced_by_hand() {
                 return None;
             }
             let quote = ports
@@ -271,13 +271,15 @@ impl SetPricePresenter {
         let now = self.clock.now();
         let set = {
             let mut ports = self.ports.borrow_mut();
+            let split = ports.split_mut();
             SetPrice {
                 id: self.id,
                 day,
                 close,
             }
             .run(
-                ports.split_mut().units,
+                split.units,
+                &*split.base_unit,
                 &*self.pricing,
                 self.clock.today(),
                 now,
@@ -300,6 +302,7 @@ impl SetPricePresenter {
         match refusal {
             Error::FutureWeek => msg::units_refusal_future_week(&format_date(week, None)),
             Error::PricedBySource => msg::units_refusal_priced_by_source(&self.code),
+            Error::BaseUnitPrice => msg::units_refusal_base_unit_price(&self.code),
             Error::UnitGone => msg::units_refusal_unit_gone(),
             refusal => {
                 debug_assert!(false, "SetPrice doesn't return {refusal:?}");
