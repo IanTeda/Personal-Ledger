@@ -478,6 +478,47 @@ pub enum SourceOrigin<'a> {
     Custom(&'a CustomSource),
 }
 
+/// What a listed source is and how its Units are priced, read as one answer rather than by
+/// asking for its endpoint: a built-in, a Custom source with a request, or a Custom source priced
+/// by hand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SourceShape<'a> {
+    /// Renamed and retimed, never deleted; it always has a request.
+    BuiltIn(&'static BuiltInSource),
+    /// A Custom source asked through `endpoint`.
+    Requested {
+        endpoint: &'a Endpoint,
+        note: Option<&'a str>,
+    },
+    /// A Custom source with no request, which never fetches: `note` is where a person looks its
+    /// price up.
+    ByHand { note: Option<&'a str> },
+}
+
+impl<'a> SourceShape<'a> {
+    /// How it is asked for a price; `None` priced by hand.
+    pub fn endpoint(self) -> Option<&'a Endpoint> {
+        match self {
+            Self::BuiltIn(source) => Some(&source.endpoint),
+            Self::Requested { endpoint, .. } => Some(endpoint),
+            Self::ByHand { .. } => None,
+        }
+    }
+
+    /// A Custom source's note; a built-in has none.
+    pub fn note(self) -> Option<&'a str> {
+        match self {
+            Self::BuiltIn(_) => None,
+            Self::Requested { note, .. } | Self::ByHand { note } => note,
+        }
+    }
+
+    /// Whether a person added it, so it can be deleted.
+    pub fn is_custom(self) -> bool {
+        !matches!(self, Self::BuiltIn(_))
+    }
+}
+
 /// A source as a Client lists it: a built-in with any override applied, or a Custom
 /// source.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -556,12 +597,23 @@ impl<'a> PriceSource<'a> {
         }
     }
 
-    /// How it is asked for a price; `None` for a request-less Custom source, which never fetches.
-    pub fn endpoint(&self) -> Option<&Endpoint> {
+    /// What it is and how its Units are priced.
+    pub fn shape(&self) -> SourceShape<'a> {
         match self.origin {
-            SourceOrigin::BuiltIn(source) => Some(&source.endpoint),
-            SourceOrigin::Custom(source) => source.endpoint.as_ref(),
+            SourceOrigin::BuiltIn(source) => SourceShape::BuiltIn(source),
+            SourceOrigin::Custom(source) => {
+                let note = source.note.as_deref();
+                match &source.endpoint {
+                    Some(endpoint) => SourceShape::Requested { endpoint, note },
+                    None => SourceShape::ByHand { note },
+                }
+            }
         }
+    }
+
+    /// How it is asked for a price; `None` for a request-less Custom source, which never fetches.
+    pub fn endpoint(&self) -> Option<&'a Endpoint> {
+        self.shape().endpoint()
     }
 
     /// Whether it has a request at all; a Custom source with none is only ever priced by hand.
@@ -1010,6 +1062,61 @@ mod tests {
         }
         let keys: Vec<_> = BUILT_IN_SOURCES.iter().map(|source| source.key).collect();
         assert_eq!(keys, ["coingecko", "yahoo-finance", "frankfurter"]);
+    }
+
+    fn custom(name: &str, endpoint: Option<Endpoint>, note: Option<&str>) -> PriceSourceRecord {
+        PriceSourceRecord::Custom(CustomSource {
+            id: PriceSourceId::new(),
+            name: name.to_string(),
+            endpoint,
+            note: note.map(str::to_string),
+            updates: Updates::Daily,
+        })
+    }
+
+    #[test]
+    fn a_built_in_is_shaped_as_a_built_in() {
+        let sources = price_sources(&[]);
+        let coingecko = sources
+            .iter()
+            .find(|source| source.id == COINGECKO)
+            .expect("CoinGecko is built in");
+        assert!(
+            matches!(coingecko.shape(), SourceShape::BuiltIn(built_in) if built_in.key == "coingecko")
+        );
+    }
+
+    #[test]
+    fn a_custom_source_with_a_request_is_shaped_by_its_request_and_note() {
+        let records = [custom("Broker", Some(endpoint()), Some("broker.example"))];
+        let sources = price_sources(&records);
+        let broker = sources
+            .iter()
+            .find(|source| source.name == "Broker")
+            .expect("Broker is listed");
+        assert_eq!(
+            broker.shape(),
+            SourceShape::Requested {
+                endpoint: &endpoint(),
+                note: Some("broker.example"),
+            }
+        );
+    }
+
+    #[test]
+    fn a_custom_source_with_no_request_is_priced_by_hand_with_its_note() {
+        let records = [custom("House", None, Some("Ask the agent"))];
+        let sources = price_sources(&records);
+        let house = sources
+            .iter()
+            .find(|source| source.name == "House")
+            .expect("House is listed");
+        assert_eq!(
+            house.shape(),
+            SourceShape::ByHand {
+                note: Some("Ask the agent")
+            }
+        );
     }
 
     #[test]

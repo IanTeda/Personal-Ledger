@@ -188,10 +188,16 @@ impl PricingState {
         let Some(link) = unit.link.as_ref() else {
             return Self::NoSource;
         };
-        match linked(link) {
-            None => Self::NotOnDevice,
-            Some(source) if source.has_request() => Self::Fetched(source),
-            Some(source) => Self::ByHand(source),
+        linked(link).map_or(Self::NotOnDevice, Self::on_device)
+    }
+
+    /// The state of a link to `source`, a source on this device: fetched with a request, by hand
+    /// without one.
+    pub(crate) fn on_device(source: PricingSource) -> Self {
+        if source.has_request() {
+            Self::Fetched(source)
+        } else {
+            Self::ByHand(source)
         }
     }
 

@@ -11,10 +11,10 @@ use lib_units::presenter::{
 };
 
 use super::fetch_text::last_fetched;
-use super::price_sources_table::{SourceKind, source_actions};
+use super::price_sources_table::source_actions;
 use crate::fetching::PriceFetching;
 use crate::protocols::{KeyState, SourceCatalogue};
-use crate::{PriceSource, PriceSourceAuth, SourceOrigin, msg};
+use crate::{PriceSource, PriceSourceAuth, SourceOrigin, SourceShape, msg};
 
 /// What the pane reads, gathered once per view model.
 pub(super) struct PaneInput<'a> {
@@ -67,13 +67,10 @@ fn updates_fact(source: &PriceSource<'_>) -> Option<Fact> {
 
 /// A Custom source's note as plain text, none for a built-in or a source with no note.
 fn note_fact(source: &PriceSource<'_>) -> Option<Fact> {
-    match source.origin {
-        SourceOrigin::Custom(custom) => custom
-            .note
-            .as_deref()
-            .map(|note| Fact::plain(msg::prices_price_source_field_note(), note.to_string())),
-        SourceOrigin::BuiltIn(_) => None,
-    }
+    source
+        .shape()
+        .note()
+        .map(|note| Fact::plain(msg::prices_price_source_field_note(), note.to_string()))
 }
 
 /// A selected Price Source's PRICE SOURCE: what its Edit Dialog shows, read-only.
@@ -84,23 +81,9 @@ fn source_group<E>(
 ) -> SourceGroup<E> {
     let heading = lib_units::msg::units_price_sources_heading();
     let actions = source_actions(source, input.fetching.is_some());
-    // A request-less Custom source has no request to show, only its title and what it offers.
-    let Some(endpoint) = source.endpoint() else {
-        return SourceGroup {
-            heading,
-            title: Some(source.name.to_string()),
-            meta: None,
-            facts: vec![updates_fact(source), note_fact(source)]
-                .into_iter()
-                .flatten()
-                .collect(),
-            note: None,
-            attribution: None,
-            buttons: buttons(&actions, |action| button(action, source.id)),
-        };
-    };
-    let (origin, kinds, source_fact) = match source.origin {
-        SourceOrigin::BuiltIn(built_in) => (
+    let (endpoint, origin, kinds, source_fact) = match source.shape() {
+        SourceShape::BuiltIn(built_in) => (
+            &built_in.endpoint,
             msg::prices_pane_origin_built_in(),
             built_in
                 .kinds
@@ -111,11 +94,27 @@ fn source_group<E>(
             msg::prices_price_source_built_in(source.name),
         ),
         // A Custom source declares no Kinds, so it is offered for every one.
-        SourceOrigin::Custom(_) => (
+        SourceShape::Requested { endpoint, .. } => (
+            endpoint,
             msg::prices_pane_origin_custom(),
             msg::prices_pane_every_kind(),
             msg::prices_pane_source_custom(source.name),
         ),
+        // A request-less Custom source has no request to show, only its title and what it offers.
+        SourceShape::ByHand { .. } => {
+            return SourceGroup {
+                heading,
+                title: Some(source.name.to_string()),
+                meta: None,
+                facts: vec![updates_fact(source), note_fact(source)]
+                    .into_iter()
+                    .flatten()
+                    .collect(),
+                note: None,
+                attribution: None,
+                buttons: buttons(&actions, |action| button(action, source.id)),
+            };
+        }
     };
     let key = match endpoint.auth {
         PriceSourceAuth::None => msg::prices_pane_key_not_needed(),
@@ -139,7 +138,7 @@ fn source_group<E>(
             endpoint.price_path.to_string(),
         ),
     ];
-    let custom = SourceKind::of(source) == SourceKind::Custom;
+    let custom = source.shape().is_custom();
     if custom {
         // The key parameter's name, never the key, which shows only as the API key fact below.
         let (auth, key_param) = match &endpoint.auth {
@@ -241,7 +240,7 @@ fn values_group(input: &PaneInput<'_>, source: &PriceSource<'_>) -> ValuesGroup 
         })
         .collect();
     let note = (!rows.is_empty()).then(|| {
-        if SourceKind::of(source) == SourceKind::Custom {
+        if source.shape().is_custom() {
             msg::prices_pane_values_note_custom()
         } else {
             msg::prices_pane_values_note()

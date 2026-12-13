@@ -28,27 +28,10 @@ use crate::protocols::{
     PriceSourcesDialog, PriceSourcesRouter, RefusedSourceFile, SharedPorts, SharedPriceSources,
     SourceCatalogue, SourceFileRefusal,
 };
-use crate::{Error, PriceSource, SourceOrigin, UnitRow, last_fetched, msg};
+use crate::{Error, PriceSource, SourceShape, UnitRow, last_fetched, msg};
 use lib_units::keymap::{FETCH_NOW, NEXT_TABLE, TEST_SOURCE, units_page_keymap};
 use lib_units::presenter::DetailPane;
 use lib_units::presenter::{ActivityLine, MenuAction, MenuEntry, UnitsPageEvent};
-
-/// What a listed Price Source is, which decides the actions its row offers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SourceKind {
-    /// Renamed and retimed, never deleted.
-    BuiltIn,
-    Custom,
-}
-
-impl SourceKind {
-    pub(super) fn of(source: &PriceSource<'_>) -> Self {
-        match source.origin {
-            SourceOrigin::BuiltIn(_) => Self::BuiltIn,
-            SourceOrigin::Custom(_) => Self::Custom,
-        }
-    }
-}
 
 /// What the table is told.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -149,7 +132,6 @@ pub struct SourceColumns {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceLine {
     pub id: PriceSourceId,
-    pub kind: SourceKind,
     pub name: String,
     /// The address it fetches from.
     pub address: String,
@@ -178,13 +160,13 @@ pub struct SourceMenu {
 /// then Test, Edit, and Delete for a Custom source. A source with no request, a Custom one priced
 /// by hand, never fetches, so it offers neither Test nor Fetch price now.
 pub fn source_actions(source: &PriceSource<'_>, fetching: bool) -> Vec<MenuAction> {
-    let requested = source.has_request();
+    let shape = source.shape();
+    let requested = !matches!(shape, SourceShape::ByHand { .. });
     let mut actions = Vec::new();
     actions.extend((requested && fetching).then_some(MenuAction::FetchNow));
     actions.extend(requested.then_some(MenuAction::TestSource));
     actions.push(MenuAction::EditSource);
-    actions
-        .extend((SourceKind::of(source) == SourceKind::Custom).then_some(MenuAction::DeleteSource));
+    actions.extend(shape.is_custom().then_some(MenuAction::DeleteSource));
     actions
 }
 
@@ -337,7 +319,7 @@ impl PriceSourcesTablePresenter {
             PriceSourcesTableEvent::FetchAll => self.fetch_all(router),
             PriceSourcesTableEvent::TestLink(id) => {
                 // A unit with no link needs no guard here: the test reads its source through
-                // `linked_unit`, and a request-less source stops at `endpoint()`.
+                // `linked_unit`, and a request-less source stops for want of a request.
                 let unit = self.ports.borrow().units().unit(id);
                 if let Some(unit) = unit {
                     self.test_link(&unit, router);
@@ -636,7 +618,13 @@ pub(super) fn source_line(
 ) -> SourceLine {
     let ledger_open = facts.units.is_some();
     let fetched = facts.units.and_then(|units| last_fetched(units, source));
-    let fetches = source.has_request();
+    // Where it fetches from; `None` for a source priced by hand, which never fetches.
+    let address = match source.shape() {
+        SourceShape::BuiltIn(built_in) => Some(built_in.endpoint.address.to_string()),
+        SourceShape::Requested { endpoint, .. } => Some(endpoint.address.to_string()),
+        SourceShape::ByHand { .. } => None,
+    };
+    let fetches = address.is_some();
     let asked = facts
         .fetching
         .is_some_and(|fetching| fetching.source_asked_for(source.id));
@@ -646,13 +634,8 @@ pub(super) fn source_line(
         .and_then(|last| last.failure());
     SourceLine {
         id: source.id,
-        kind: SourceKind::of(source),
         name: source.name.to_string(),
-        address: source
-            .endpoint()
-            .map_or_else(msg::prices_source_by_hand, |endpoint| {
-                endpoint.address.to_string()
-            }),
+        address: address.unwrap_or_else(msg::prices_source_by_hand),
         last_updated: match (ledger_open, fetched, round_failure) {
             _ if !fetches => lib_units::msg::units_none(),
             (false, _, _) => String::new(),
@@ -1281,7 +1264,7 @@ mod tests {
             ]
         );
         let house = catalogue.source(house.id).expect("House");
-        assert!(!house.has_request());
+        assert!(matches!(house.shape(), SourceShape::ByHand { .. }));
         assert_eq!(
             source_actions(&house, true),
             [MenuAction::EditSource, MenuAction::DeleteSource]

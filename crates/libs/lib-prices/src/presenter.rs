@@ -46,7 +46,7 @@ pub use price_sources_page::{
 };
 pub use price_sources_table::{
     PriceSourcesTableEvent, PriceSourcesTablePresenter, PriceSourcesTableViewModel, SourceColumns,
-    SourceKind, SourceLine, SourceMenu, source_actions,
+    SourceLine, SourceMenu, source_actions,
 };
 pub use pricing::{DevicePricing, LedgerPricing};
 
