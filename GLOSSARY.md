@@ -19,6 +19,10 @@ tracked locally, without a cloud dependency or subscription.
 The fixed thing a balance, principal, or holding quantity is denominated in — either fiat money (e.g. AUD) or a tradeable non-currency instrument (e.g. a stock ticker like AAPL, or bitcoin). Every Account, of any Account Kind (see below), has exactly one Unit, fixed at creation. Personal Ledger does not convert between Units in V1: a Transaction Account or Credit Card Account only ever holds Transactions in its own Unit, and a Transaction may only move to another Transaction Account or Credit Card Account sharing that same Unit (see `docs/product-requirements.md`, Constraints) — Trade (see below) is the deliberate exception, crossing from a Transaction Account into a differently-Unit-denominated Investment Account by design, not by relaxing this rule; a Repayment still crosses from Transaction Account into Loan Account as a different Account Kind, but typically stays within one Unit since a Loan Account and the Transaction Account repaying it are usually the same currency.
 _Avoid_: asset class, exchange rate, conversion; Currency and Commodity name a Unit Kind (see below), never the Unit itself.
 
+**Base Unit**:
+The one Unit a Ledger counts in, which new Accounts start on; a Ledger always has exactly one. It has no price, since everything is valued in it: while it is the base it is never fetched, priced by hand or Out of date. A Price Source it links to stays dormant, and its Weekly Prices stay stored, until another Unit becomes the base.
+_Avoid_: default unit, home currency, reporting currency.
+
 **Unit Kind**:
 The fixed, descriptive grouping a Unit carries, one of six: **Currency** (fiat money, e.g. AUD), **Crypto** (coins and tokens, stablecoins included, e.g. BTC, ETH, USDC), **Equity** (shares, ETFs, LICs, REITs, managed funds and employee shares or options, e.g. BHP, VAS), **Fixed Income** (bonds and other market-priced debt; a term deposit is AUD held in an Account, not a Unit), **Commodity** (precious metals and other raw goods, e.g. XAU) and **Custom** (the catch-all for anything else a person tracks, e.g. loyalty points, store credit, collectibles). It also matches a Unit to the Price Sources able to price it.
 _Avoid_: Fiat, Stock, Share, ETF, Precious metal, Other, asset class.
@@ -32,7 +36,7 @@ A Unit's price for one ISO week (Monday to Sunday, the same in every Locale), na
 _Avoid_: price history, quote, candle, tick.
 
 **Out of date**:
-A Unit's last price is out of date when it was written more than twice its Price Source's Updates interval ago: a fetch was due and has visibly not landed, or, on a Custom source with no request, the person hasn't priced it when they meant to. Worked out from the Ledger each time it is shown, so every Client agrees. A Unit with no Price Source or on a source set to Manual only is never out of date, since the person decides when it is priced, and neither is a Unit with no price yet.
+A Unit's last price is out of date when it was written more than twice its Price Source's Updates interval ago: a fetch was due and has visibly not landed, or, on a Custom source with no request, the person hasn't priced it when they meant to. Worked out from the Ledger each time it is shown, so every Client agrees. A Unit with no Price Source or on a source set to Manual only is never out of date, since the person decides when it is priced, and neither is a Unit with no price yet or the base Unit.
 _Avoid_: stale (a Documents term), expired, old.
 
 **Daily Price**, **Hourly Price**:
