@@ -2592,7 +2592,7 @@ mod tests {
         }
 
         #[test]
-        fn the_panes_url_is_the_sources_address_and_none_without_one() {
+        fn the_panes_url_is_the_sources_address_and_absent_without_one() {
             let mut on = fetching();
             on.page.send(UnitsPageEvent::SetDocked(true));
             on.page.send(UnitsPageEvent::Select(UnitsRow::Unit(on.eur)));
@@ -2614,7 +2614,7 @@ mod tests {
                 }
             }
             on.page.pricing.set_sources(sources);
-            assert_eq!(url(&on.page).as_deref(), Some("\u{2014}"));
+            assert_eq!(url(&on.page), None, "a request-less source has no URL row");
         }
 
         #[test]
@@ -2817,6 +2817,7 @@ mod tests {
         let mut page = Page::new();
         let source = {
             let source = PricingSource {
+                note: None,
                 has_history: false,
                 ..crate::fake::custom_source("Prices", "https://prices.example")
             };
@@ -2838,11 +2839,56 @@ mod tests {
 
         page.pricing.remove_source("Prices");
         page.pricing.add_source(PricingSource {
+            note: None,
             has_history: true,
             ..source
         });
         page.send(UnitsPageEvent::Select(UnitsRow::Unit(UnitId::SEED_VAS)));
         assert_eq!(history(&page).backfill, None, "once it has one");
+    }
+
+    fn labels_on(source: Option<PricingSource>) -> Vec<String> {
+        let mut page = Page::new();
+        let key = source
+            .as_ref()
+            .map_or("coingecko".to_string(), |source| source.link_key.clone());
+        if let Some(source) = source {
+            page.pricing.add_source(source);
+        }
+        page.ports.borrow_mut().link(UnitId::SEED_VAS, &key, "");
+        page.send(UnitsPageEvent::SetDocked(true));
+        page.send(UnitsPageEvent::Select(UnitsRow::Unit(UnitId::SEED_VAS)));
+        source_group(&pane(&page))
+            .facts
+            .iter()
+            .map(|fact| fact.label.clone())
+            .collect()
+    }
+
+    #[test]
+    fn a_request_less_source_with_a_note_shows_note_after_source_and_no_url() {
+        let labels = labels_on(Some(PricingSource {
+            note: Some("Look it up at the broker".to_string()),
+            ..crate::fake::request_less_source("By hand")
+        }));
+        assert_eq!(labels[..2], ["Source", "Note"], "{labels:?}");
+        assert!(!labels.contains(&"URL".to_string()), "{labels:?}");
+    }
+
+    #[test]
+    fn a_custom_source_with_a_request_and_a_note_shows_both() {
+        let labels = labels_on(Some(PricingSource {
+            note: Some("A note".to_string()),
+            ..crate::fake::custom_source("Pairs", "https://pairs.example")
+        }));
+        assert_eq!(labels[..3], ["Source", "Note", "URL"], "{labels:?}");
+    }
+
+    #[test]
+    fn a_built_in_source_shows_no_note() {
+        let labels = labels_on(None);
+        assert!(!labels.contains(&"Note".to_string()), "{labels:?}");
+        assert!(labels.contains(&"URL".to_string()), "{labels:?}");
     }
 
     #[test]

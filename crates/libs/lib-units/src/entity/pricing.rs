@@ -130,6 +130,9 @@ pub struct PricingSource {
     pub attribution: Option<String>,
     /// Where it is asked, the pane's URL fact; `None` for a source with no request.
     pub address: Option<String>,
+    /// A Custom source's note, where a person looks its Units' hand prices up; `None` for a
+    /// built-in or a Custom source with none.
+    pub note: Option<String>,
     /// Whether it has a history request, without which a Unit on it never backfills.
     pub has_history: bool,
 }
@@ -350,6 +353,7 @@ mod tests {
             kinds: Vec::new(),
             updates: Updates::Daily,
             grains: vec![Grain::Week],
+            note: None,
             reach: Vec::new(),
             attribution: None,
             address: None,

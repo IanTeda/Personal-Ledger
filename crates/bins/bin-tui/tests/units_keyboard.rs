@@ -1550,6 +1550,38 @@ fn deleting_the_broker_source_with_its_name_typed_back_removes_its_section() {
 }
 
 #[test]
+fn a_unit_on_a_request_less_source_shows_its_note_in_the_pane() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let sources = [lib_prices::PriceSourceRecord::Custom(
+        lib_prices::CustomSource {
+            id: lib_prices::custom_source_id("Ledgerbook"),
+            name: "Ledgerbook".into(),
+            endpoint: None,
+            note: Some("Ask the broker".into()),
+            updates: lib_units::Updates::Daily,
+        },
+    )];
+    let (mut shell, _) = common::device_shell_with(&dir, &sources, "", |fakes| {
+        fakes.units.units.units.push(lib_units::UnitRow::new(
+            "HAND".into(),
+            "Hand priced".into(),
+            lib_core::UnitKind::Currency,
+            lib_units::Precision::of_kind(lib_core::UnitKind::Currency),
+            lib_units::UnitId::SEED_AUD,
+            Some(lib_units::PriceLink {
+                source: "Ledgerbook".into(),
+                symbol: String::new(),
+            }),
+        ));
+    });
+    run_command(&mut shell, "settings units");
+    press(&mut shell, "o");
+    press(&mut shell, "j j");
+    let frame = common::screen_sized(&mut shell, 220, 60);
+    assert!(frame.contains("Ask the broker"), "{frame}");
+}
+
+#[test]
 fn a_unit_on_a_request_less_source_out_of_date_draws_price_due() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let sources = [lib_prices::PriceSourceRecord::Custom(

@@ -396,6 +396,7 @@ pub fn sample_sources() -> Vec<PricingSource> {
         reach: Vec::new(),
         attribution: None,
         address: Some("https://prices.example".to_string()),
+        note: None,
         has_history: false,
     };
     let coingecko = PricingSource {
@@ -403,6 +404,7 @@ pub fn sample_sources() -> Vec<PricingSource> {
         reach: vec![(Grain::Day, 365), (Grain::Hour, 364)],
         attribution: Some("Powered by CoinGecko".to_string()),
         address: Some("https://api.coingecko.com/api/v3".to_string()),
+        note: None,
         has_history: true,
         ..source(
             1,
@@ -415,6 +417,7 @@ pub fn sample_sources() -> Vec<PricingSource> {
     let frankfurter = PricingSource {
         grains: vec![Grain::Week, Grain::Day],
         address: Some("https://api.frankfurter.dev".to_string()),
+        note: None,
         has_history: true,
         ..source(
             3,
@@ -428,6 +431,7 @@ pub fn sample_sources() -> Vec<PricingSource> {
         grains: vec![Grain::Week, Grain::Day, Grain::Hour],
         reach: vec![(Grain::Hour, 700)],
         address: Some("https://query1.finance.yahoo.com".to_string()),
+        note: None,
         has_history: true,
         ..source(
             2,
@@ -452,6 +456,7 @@ pub fn custom_source(name: &str, address: &str) -> PricingSource {
         reach: Vec::new(),
         attribution: None,
         address: Some(address.to_string()),
+        note: None,
         has_history: true,
     }
 }
@@ -460,6 +465,7 @@ pub fn custom_source(name: &str, address: &str) -> PricingSource {
 pub fn request_less_source(name: &str) -> PricingSource {
     PricingSource {
         address: None,
+        note: None,
         has_history: false,
         ..custom_source(name, "")
     }

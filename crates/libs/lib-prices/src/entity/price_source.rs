@@ -651,6 +651,7 @@ pub fn pricing_source(source: &PriceSource<'_>) -> PricingSource {
         address: source
             .endpoint()
             .map(|endpoint| endpoint.address.to_string()),
+        note: source.shape().note().map(str::to_string),
         has_history: source
             .endpoint()
             .is_some_and(|endpoint| endpoint.history.is_some()),
@@ -1062,6 +1063,23 @@ mod tests {
         }
         let keys: Vec<_> = BUILT_IN_SOURCES.iter().map(|source| source.key).collect();
         assert_eq!(keys, ["coingecko", "yahoo-finance", "frankfurter"]);
+    }
+
+    #[test]
+    fn the_pricing_source_carries_a_custom_sources_note_and_none_for_a_built_in() {
+        crate::presenter::test_support::locale();
+        let records = [custom("Ledgerbook", None, Some("Ask the broker"))];
+        let sources = price_sources(&records);
+        let read = |name: &str| {
+            pricing_source(
+                sources
+                    .iter()
+                    .find(|source| source.name == name)
+                    .expect("listed"),
+            )
+        };
+        assert_eq!(read("Ledgerbook").note.as_deref(), Some("Ask the broker"));
+        assert_eq!(read("CoinGecko").note, None);
     }
 
     fn custom(name: &str, endpoint: Option<Endpoint>, note: Option<&str>) -> PriceSourceRecord {

@@ -2021,6 +2021,33 @@ fn hand_priced_49_hours_ago(fakes: &mut FakeStores) {
 }
 
 #[gpui::test]
+fn the_pane_of_a_unit_on_a_request_less_source_shows_its_note_and_no_url(app: &mut TestAppContext) {
+    let (transport, responses) = lib_prices::fake::FakeTransport::channel();
+    let mut sources = ledgerbook_on_the_device();
+    if let Some(lib_prices::PriceSourceRecord::Custom(source)) = sources.first_mut() {
+        source.note = Some("Ask the broker".into());
+    }
+    let mut ui = Harness::fetching_with(
+        app,
+        (transport, responses),
+        sources,
+        hand_priced_49_hours_ago,
+    );
+    ui.resize_to(WindowSize::XLarge);
+    to_units(&mut ui);
+    select_unit(&mut ui, "HAND");
+
+    let facts: Vec<(String, String)> = pane_source_facts(&mut ui)
+        .expect("a PRICE SOURCE group")
+        .into_iter()
+        .map(|fact| (fact.label, fact.value))
+        .collect();
+    assert_eq!(facts[0].0, "Source");
+    assert_eq!(facts[1], ("Note".to_string(), "Ask the broker".to_string()));
+    assert!(facts.iter().all(|(label, _)| label != "URL"), "{facts:?}");
+}
+
+#[gpui::test]
 fn a_unit_on_a_request_less_source_is_out_of_date_and_reads_price_due(app: &mut TestAppContext) {
     let (transport, responses) = lib_prices::fake::FakeTransport::channel();
     let mut ui = Harness::fetching_with(

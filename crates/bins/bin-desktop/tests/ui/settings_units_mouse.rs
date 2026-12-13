@@ -543,6 +543,52 @@ fn on_units_with_hand_on_ledgerbook(app: &mut TestAppContext) -> Harness<'_> {
 }
 
 #[gpui::test]
+fn clicking_a_unit_on_a_request_less_source_shows_its_note_in_the_pane(app: &mut TestAppContext) {
+    let (transport, responses) = lib_prices::fake::FakeTransport::channel();
+    let ledgerbook = lib_prices::PriceSourceRecord::Custom(lib_prices::CustomSource {
+        id: lib_prices::custom_source_id("Ledgerbook"),
+        name: "Ledgerbook".into(),
+        endpoint: None,
+        note: Some("Ask the broker".into()),
+        updates: lib_units::Updates::Daily,
+    });
+    let ui = Harness::fetching_with(app, (transport, responses), vec![ledgerbook], |fakes| {
+        fakes.units.units.units.push(lib_units::UnitRow::new(
+            "HAND".into(),
+            "Hand priced".into(),
+            lib_core::UnitKind::Currency,
+            lib_units::Precision::of_kind(lib_core::UnitKind::Currency),
+            UnitId::SEED_AUD,
+            Some(lib_units::PriceLink {
+                source: "Ledgerbook".into(),
+                symbol: String::new(),
+            }),
+        ));
+    });
+    let mut ui = to_units_at(ui, WindowSize::XLarge);
+    ui.click("unit-row-2");
+
+    let facts: Vec<(String, String)> = ui
+        .settings::<SettingsUnitsSnapshot>()
+        .pane
+        .expect("docked at X-Large")
+        .groups
+        .into_iter()
+        .filter_map(|group| match group {
+            lib_units::presenter::PaneGroup::Source(source) => Some(source.facts),
+            _ => None,
+        })
+        .flatten()
+        .map(|fact| (fact.label, fact.value))
+        .collect();
+    assert!(
+        facts.contains(&("Note".to_string(), "Ask the broker".to_string())),
+        "{facts:?}"
+    );
+    assert!(facts.iter().all(|(label, _)| label != "URL"), "{facts:?}");
+}
+
+#[gpui::test]
 fn the_set_price_menu_entry_sets_a_price_on_a_unit_on_a_request_less_source(
     app: &mut TestAppContext,
 ) {

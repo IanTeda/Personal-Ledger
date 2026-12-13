@@ -346,13 +346,13 @@ fn linked_source(input: &PaneInput<'_>, unit: &UnitRow, state: &PricingState) ->
         return not_on_device(input, unit, link, heading, last_price);
     };
     let is_base = unit.id == input.base;
-    let mut facts = vec![
-        Fact::plain(msg::units_column_source(), source.name.clone()),
-        Fact::mono(
-            msg::units_pane_url(),
-            source.address.clone().unwrap_or_else(msg::units_none),
-        ),
-    ];
+    let mut facts = vec![Fact::plain(msg::units_column_source(), source.name.clone())];
+    if let Some(note) = &source.note {
+        facts.push(Fact::plain(msg::units_pane_note(), note.clone()));
+    }
+    if let Some(address) = &source.address {
+        facts.push(Fact::mono(msg::units_pane_url(), address.clone()));
+    }
     // The base Unit is dormant on its source: it fetches nothing, so Updates and Last fetch would
     // describe a fetch that never happens.
     if is_base {

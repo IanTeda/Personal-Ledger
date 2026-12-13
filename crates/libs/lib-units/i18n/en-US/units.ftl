@@ -87,6 +87,7 @@ units-pane-add-linked-source = Add price source…
 units-pane-open-source = Open source
 units-pane-not-on-device-note = This device doesn't have this unit's price source, so it isn't fetched. Add the source to fetch it again; the unit keeps its link either way.
 units-pane-url = URL
+units-pane-note = Note
 units-pane-last-price = Last price
 units-pane-activity = Activity
 units-pane-activity-note = This session's Units outcomes, newest first. Errors still toast.
