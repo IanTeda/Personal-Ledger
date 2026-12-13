@@ -21,10 +21,10 @@ use lib_viper::view::{Hint, count};
 use super::fetch_text::retry_text;
 use super::price_history::{HistoryInput, PriceHistory, price_history};
 use super::unit_prices::{UnitPricesEvent, UnitPricesPresenter, UnitPricesViewModel};
-/// A Unit with how this device prices it, read once for the page's checks.
+/// A Unit with its pricing status, resolved once for the page's checks.
 pub(super) struct PricedUnit<'a> {
     pub(super) unit: &'a UnitRow,
-    pub(super) state: PricingState,
+    pub(super) status: PricingStatus,
 }
 
 use super::units_pane::{DetailPane, PaneInput, amount, unit_pane};
@@ -35,7 +35,7 @@ use crate::keymap::{
     UNITS_PAGE_BINDINGS, unit_prices_keymap,
 };
 use crate::protocols::{SharedPorts, UnitPricing, UnitsDialog, UnitsRouter};
-use crate::{PricingSource, PricingState, UnitBackfill, UnitFetch, UnitRow, msg, units_by_code};
+use crate::{PricingState, PricingStatus, UnitBackfill, UnitRow, msg, units_by_code};
 
 /// A row of the Units table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,26 +74,18 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    /// A Unit's actions in menu order, the destructive one last, `state` how it is priced on this
-    /// device. Every Unit offers its prices first. A Unit priced by hand (no
-    /// source, or a source with no request) offers Set price, since nothing else prices it; a
-    /// deactivated Unit offers Reactivate, since it is hidden from the pickers until then. With
-    /// `fetching`, an active Unit on a source this device has with a request offers Fetch price
-    /// now, ahead of Delete.
-    pub(super) fn for_unit(
-        unit: &UnitRow,
-        state: &PricingState,
-        fetching: bool,
-        is_base: bool,
-    ) -> Vec<Self> {
+    /// A Unit's actions in menu order, the destructive one last, `status` its pricing status.
+    /// Every Unit offers its prices first, then Set price where its status offers it; a
+    /// deactivated Unit offers Reactivate, since it is hidden from the pickers until then, and an
+    /// active one Fetch price now where its status offers it, ahead of Delete.
+    pub(super) fn for_unit(unit: &UnitRow, status: &PricingStatus) -> Vec<Self> {
         let mut actions = vec![Self::Prices, Self::EditUnit];
-        // The base Unit has no price, since everything is valued in it: neither route offers one.
-        if state.priced_by_hand() && !is_base {
+        if status.offers_set_price() {
             actions.push(Self::SetPrice);
         }
         if !unit.is_active {
             actions.push(Self::ReactivateUnit);
-        } else if fetching && !is_base && state.fetched().is_some() {
+        } else if status.offers_fetch() {
             actions.push(Self::FetchNow);
         }
         actions.push(Self::DeleteUnit);
@@ -591,52 +583,36 @@ impl UnitsPagePresenter {
         let ports = self.ports.borrow();
         let units = ports.units().units();
         let base = ports.base_unit().base_unit();
-        let sources = self.pricing.sources();
         let pricing = &*self.pricing;
         let by_code = units_by_code(&units);
         let selection = resolve(Self::rows_of(&by_code), self.selected);
         let now = self.clock.now();
-        // One source lookup per row: every check below reads the row's state.
+        // One status per row: every check below reads it.
         let rows: Vec<PricedUnit<'_>> = by_code
             .iter()
             .map(|unit| PricedUnit {
                 unit,
-                state: PricingState::among(unit, &sources),
+                status: pricing.status(unit, base, now),
             })
             .collect();
         let row_of = |id: UnitId| rows.iter().find(|row| row.unit.id == id);
-        // A request-less source never fails a fetch; its Out of date Unit hasn't been priced.
-        let not_priced = |unit: &UnitRow, state: &PricingState| {
-            let PricingState::ByHand(source) = state else {
-                return None;
-            };
-            if unit.id == base {
-                return None;
-            }
-            unit.is_out_of_date(Some(source.updates), now)
-                .then(msg::units_flag_price_due)
-        };
-        let out_of_date = |unit: &UnitRow, state: &PricingState| {
-            unit.id != base && unit.is_out_of_date(state.source().map(|source| source.updates), now)
-        };
         let selected = selection.and_then(|row| row_of(row.unit()));
-        let history = selected.map(|PricedUnit { unit, state }| {
+        let history = selected.map(|PricedUnit { unit, status }| {
             price_history(
                 &HistoryInput {
                     units: &units,
-                    state,
+                    status,
                     base,
                     open_chord: self.keymap.hint_chord(OPEN),
                     today: self.clock.today(),
-                    out_of_date: out_of_date(unit, state),
-                    fetch_failed: unit.id != base
-                        && state.fetched().is_some()
-                        && pricing.unit_fetch(unit).failed(),
-                    not_priced: not_priced(unit, state).is_some(),
-                    backfill: state.fetched().and_then(|source| {
-                        no_history_text(source, unit.id == base)
-                            .or_else(|| backfill_text(&pricing.unit_backfill(unit), now))
-                    }),
+                    backfill: status
+                        .no_history()
+                        .map(|source| msg::units_history_no_request(&source.name))
+                        .or_else(|| {
+                            status
+                                .backfill()
+                                .and_then(|backfill| backfill_text(backfill, now))
+                        }),
                 },
                 unit,
             )
@@ -644,20 +620,12 @@ impl UnitsPagePresenter {
 
         let unit_lines = rows
             .iter()
-            .map(|PricedUnit { unit, state }| {
-                // Read once per row: only a fetched Unit has fetch facts to build.
-                let source = state.source();
-                let fetch = if state.fetched().is_some() {
-                    pricing.unit_fetch(unit)
-                } else {
-                    UnitFetch::default()
-                };
+            .map(|PricedUnit { unit, status }| {
+                let source = status.state().source();
                 let base_flag = (unit.id == base).then(msg::units_flag_base);
                 let inactive_tag = (!unit.is_active).then(msg::units_inactive);
-                let fetch_failed_tag =
-                    (unit.id != base && state.fetched().is_some() && fetch.failed())
-                        .then(msg::units_flag_fetch_failed);
-                let not_priced_tag = not_priced(unit, state);
+                let fetch_failed_tag = status.fetch_failed().then(msg::units_flag_fetch_failed);
+                let not_priced_tag = status.price_due().then(msg::units_flag_price_due);
                 let flags = [
                     base_flag.clone(),
                     inactive_tag.clone(),
@@ -676,15 +644,15 @@ impl UnitsPagePresenter {
                         (Some(_), Some(source)) => source.name.clone(),
                         (Some(link), None) => msg::units_source_not_on_device(&link.source),
                     },
-                    not_on_device: state.not_on_device(),
+                    not_on_device: status.state().not_on_device(),
                     last_price: last
                         .map_or_else(msg::units_none, |price| amount(&price.close, quote)),
-                    last_age: if fetch.asked {
+                    last_age: if status.fetch_asked() {
                         Some(msg::units_fetching())
                     } else {
                         last.map(|price| ago(now.since(price.written_at)))
                     },
-                    out_of_date: out_of_date(unit, state),
+                    out_of_date: status.out_of_date(),
                     is_base: unit.id == base,
                     kind_meta: joined(
                         std::iter::once(unit.kind.label())
@@ -699,10 +667,7 @@ impl UnitsPagePresenter {
                 }
             })
             .collect();
-        let fetching_on = pricing.fetches();
-        let actions_of = |row: &PricedUnit<'_>| {
-            MenuAction::for_unit(row.unit, &row.state, fetching_on, row.unit.id == base)
-        };
+        let actions_of = |row: &PricedUnit<'_>| MenuAction::for_unit(row.unit, &row.status);
         let entries = |row: &PricedUnit<'_>| {
             actions_of(row)
                 .iter()
@@ -724,7 +689,7 @@ impl UnitsPagePresenter {
             base_legend: msg::units_legend_base(),
             hints: self.hints(
                 selected.map(actions_of).unwrap_or_default(),
-                selected.is_some_and(|row| row.state.not_on_device()),
+                selected.is_some_and(|row| row.status.state().not_on_device()),
             ),
             selected_actions: selected.map(entries).unwrap_or_default(),
             menu: self.menu.and_then(|row| {
@@ -748,7 +713,6 @@ impl UnitsPagePresenter {
                         activity: &self.activity,
                         now,
                         history: history.as_ref(),
-                        pricing,
                     },
                     selected,
                 )
@@ -842,11 +806,10 @@ impl UnitsPagePresenter {
     fn actions(&self, row: UnitsRow) -> Option<Vec<MenuAction>> {
         let ports = self.ports.borrow();
         let unit = ports.units().unit(row.unit())?;
+        let base = ports.base_unit().base_unit();
         Some(MenuAction::for_unit(
             &unit,
-            &self.pricing.state(&unit),
-            self.pricing.fetches(),
-            unit.id == ports.base_unit().base_unit(),
+            &self.pricing.status(&unit, base, self.clock.now()),
         ))
     }
 
@@ -984,14 +947,6 @@ impl UnitsPagePresenter {
     }
 }
 
-/// What PRICE HISTORY says of a Unit on `source` that never backfills because its source has no
-/// history request (ADR-0043's amendment "a Custom source's history request"); `None` for the
-/// base Unit and a source with one. The caller asks it only of a source with a request: a Unit on
-/// one with none is priced by hand, every week alike.
-fn no_history_text(source: &PricingSource, is_base: bool) -> Option<String> {
-    (!is_base && !source.has_history).then(|| msg::units_history_no_request(&source.name))
-}
-
 /// What PRICE HISTORY says of a Unit's `backfill` at `now`: *Fetching history…* while its history
 /// request is out, *History failed · Offline · tries again in 8 minutes* after one failed, else
 /// nothing.
@@ -1015,10 +970,10 @@ mod tests {
 
     use super::super::test_support::{self, clock, sourced};
     use super::*;
-    use crate::PriceLink;
     use crate::fake::{FakeUnitPricing, InMemoryPorts, RecordingRouter, RouterCall};
     use crate::presenter::{PaneButton, PaneGroup, PriceGroup, SourceGroup, Trend};
     use crate::protocols::UnitRepository as _;
+    use crate::{PriceLink, PricingSource};
 
     struct Page {
         ports: Rc<std::cell::RefCell<InMemoryPorts>>,

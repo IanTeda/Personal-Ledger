@@ -259,7 +259,7 @@ impl Presenter for UnitPricesPresenter {
                 }
             }
             UnitPricesEvent::SetPrice => {
-                if self.state().is_some_and(|state| state.priced_by_hand()) {
+                if self.offers_set_price() {
                     router.open_dialog(UnitsDialog::SetPrice(self.unit));
                 }
             }
@@ -371,10 +371,7 @@ impl Presenter for UnitPricesPresenter {
             columns: PriceColumns::of(self.grain),
             rows,
             empty,
-            hints: self.hints(
-                unit.is_some_and(|unit| self.pricing.state(unit).priced_by_hand()),
-                offered.len() > 1,
-            ),
+            hints: self.hints(self.offers_set_price(), offered.len() > 1),
             back: msg::units_prices_hint_back(),
         }
     }
@@ -420,6 +417,16 @@ impl UnitPricesPresenter {
 
     fn unit_row(&self) -> Option<UnitRow> {
         self.ports.borrow().units().unit(self.unit)
+    }
+
+    /// Whether the Unit's status offers Set price; not once it is gone.
+    fn offers_set_price(&self) -> bool {
+        let base = self.ports.borrow().base_unit().base_unit();
+        self.unit_row().is_some_and(|unit| {
+            self.pricing
+                .status(&unit, base, self.now())
+                .offers_set_price()
+        })
     }
 
     /// How the Unit is priced, `None` once it is gone.

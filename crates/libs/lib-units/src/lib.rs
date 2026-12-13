@@ -27,10 +27,10 @@ pub mod presenter;
 pub mod protocols;
 
 pub use entity::{
-    BUILT_IN_KEYS, FinePrice, FineState, Grain, LastFetched, Precision, PrecisionStep, PriceLink,
-    PricingSource, PricingState, UnitBackfill, UnitFetch, UnitRow, Updates, WeeklyPrice, add_unit,
-    edit_unit, is_fixed_key, link_names, remove_unit, same_name, sample_units, seed_weekly_prices,
-    seed_written_at, set_unit_active, units_by_code, window,
+    BUILT_IN_KEYS, FetchFacts, FinePrice, FineState, Grain, LastFetched, Precision, PrecisionStep,
+    PriceLink, PricingSource, PricingState, PricingStatus, UnitBackfill, UnitFetch, UnitRow,
+    Updates, WeeklyPrice, add_unit, edit_unit, is_fixed_key, link_names, remove_unit, same_name,
+    sample_units, seed_weekly_prices, seed_written_at, set_unit_active, units_by_code, window,
 };
 pub use error::{Error, Result};
 pub use lib_core::{Money, PriceSourceId, UnitId, UnitKind};

@@ -14,8 +14,8 @@ use super::price_history::PriceHistory;
 use super::unit_prices::price_figures;
 use super::units_page::{ActivityLine, MenuAction, PricedUnit, UnitsPageEvent, UnitsRow};
 use super::updates_label;
-use crate::protocols::{UnitPricing, UnitsPorts};
-use crate::{PriceLink, PricingState, UnitRow, msg};
+use crate::protocols::UnitsPorts;
+use crate::{PriceLink, PricingStatus, UnitRow, msg};
 
 /// The ✗ before LAST UPDATED for a source that hasn't fetched yet. A glyph, not a Message; both
 /// Clients draw it from here.
@@ -191,22 +191,20 @@ pub(super) struct PaneInput<'a> {
     pub now: Timestamp,
     /// The selected Unit's PRICE HISTORY, which the page builds for its own section too.
     pub history: Option<&'a PriceHistory>,
-    /// What the pane shows of pricing: the Last fetch facts, and whether fetching is offered.
-    pub pricing: &'a dyn UnitPricing,
 }
 
 /// The Units table's pane for its selected `unit`, with how the page found it priced.
 pub(super) fn unit_pane(input: &PaneInput<'_>, unit: Option<&PricedUnit<'_>>) -> DetailPane {
     let groups = match unit {
-        Some(PricedUnit { unit, state }) => {
-            std::iter::once(PaneGroup::Unit(unit_group(input, unit, state)))
+        Some(PricedUnit { unit, status }) => {
+            std::iter::once(PaneGroup::Unit(unit_group(input, unit, status)))
                 .chain(
                     input
                         .history
                         .map(|history| PaneGroup::History(Box::new(history.clone()))),
                 )
                 .chain([
-                    PaneGroup::Source(linked_source(input, unit, state)),
+                    PaneGroup::Source(linked_source(input, unit, status)),
                     PaneGroup::Price(price_group(input, unit)),
                     PaneGroup::Accounts(accounts_group(input, unit)),
                 ])
@@ -275,7 +273,7 @@ pub fn buttons<E>(actions: &[MenuAction], event: impl Fn(MenuAction) -> E) -> Ve
         .collect()
 }
 
-fn unit_group(input: &PaneInput<'_>, unit: &UnitRow, state: &PricingState) -> UnitGroup {
+fn unit_group(input: &PaneInput<'_>, unit: &UnitRow, status: &PricingStatus) -> UnitGroup {
     let holdings = input.ports.holdings().unit_holdings(unit.id);
     let transactions: u32 = holdings.iter().map(|holding| holding.transactions).sum();
     let flags = if unit.id == input.base {
@@ -300,17 +298,16 @@ fn unit_group(input: &PaneInput<'_>, unit: &UnitRow, state: &PricingState) -> Un
             ),
             Fact::plain(msg::units_field_precision(), unit.precision.to_string()),
         ],
-        buttons: buttons(
-            &MenuAction::for_unit(unit, state, input.pricing.fetches(), unit.id == input.base),
-            |action| UnitsPageEvent::Action(action, UnitsRow::Unit(unit.id)),
-        ),
+        buttons: buttons(&MenuAction::for_unit(unit, status), |action| {
+            UnitsPageEvent::Action(action, UnitsRow::Unit(unit.id))
+        }),
     }
 }
 
 /// A selected Unit's PRICE SOURCE: the source its link names with the Unit's own last price and
 /// Open source, which shows that source in the Price Sources table, or while it has no source the
 /// last price set by hand and Add price source.
-fn linked_source(input: &PaneInput<'_>, unit: &UnitRow, state: &PricingState) -> SourceGroup {
+fn linked_source(input: &PaneInput<'_>, unit: &UnitRow, status: &PricingStatus) -> SourceGroup {
     let heading = msg::units_price_sources_heading();
     let quote = unit_of(input.units, unit.quote);
     let last_price = Fact::plain(
@@ -342,7 +339,7 @@ fn linked_source(input: &PaneInput<'_>, unit: &UnitRow, state: &PricingState) ->
             }],
         };
     };
-    let Some(source) = state.source() else {
+    let Some(source) = status.state().source() else {
         return not_on_device(input, unit, link, heading, last_price);
     };
     let is_base = unit.id == input.base;
@@ -372,10 +369,10 @@ fn linked_source(input: &PaneInput<'_>, unit: &UnitRow, state: &PricingState) ->
         unit.last_price()
             .map_or_else(not_fetched, |price| ago(input.now.since(price.written_at))),
     ));
-    if let Some(last) = input.pricing.unit_fetch(unit).last.filter(|_| !is_base) {
+    if let Some(last) = status.last_fetch() {
         facts.push(Fact::plain(
             msg::units_pane_last_fetch(),
-            last_fetch_text(&last, input.now),
+            last_fetch_text(last, input.now),
         ));
     }
     SourceGroup {

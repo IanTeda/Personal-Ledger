@@ -8,11 +8,11 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use lib_core::{AccountType, Date, Money, UnitId};
+use lib_core::{AccountType, Date, Money, Timestamp, UnitId};
 use lib_toast::Notify;
 
 use crate::{
-    FineState, Grain, PriceLink, PricingSource, PricingState, UnitBackfill, UnitFetch, UnitRow,
+    FetchFacts, FineState, Grain, PriceLink, PricingSource, PricingState, PricingStatus, UnitRow,
 };
 
 /// The Units on the Ledger.
@@ -209,11 +209,19 @@ pub trait UnitPricing {
         PricingState::resolve(unit, |link| self.linked(link))
     }
 
-    /// `unit`'s fetch on this Client.
-    fn unit_fetch(&self, unit: &UnitRow) -> UnitFetch;
+    /// `unit`'s status, with `base` the base Unit at `now`: its state, the actions it offers,
+    /// whether it is Out of date and how its fetching went, resolved once. The caller passes
+    /// `base` and `now`, so an adapter holds no Clock.
+    fn status(&self, unit: &UnitRow, base: UnitId, now: Timestamp) -> PricingStatus {
+        PricingStatus::resolve(unit, base, now, self.state(unit), || {
+            self.fetch_facts(unit, base)
+        })
+    }
 
-    /// `unit`'s backfill on this Client.
-    fn unit_backfill(&self, unit: &UnitRow) -> UnitBackfill;
+    /// What this Client knows of `unit`'s fetching, with `base` the base Unit: whether it can be
+    /// fetched, and its fetch and backfill. Read only by [`Self::status`], and only for a fetched
+    /// Unit that isn't the base.
+    fn fetch_facts(&self, unit: &UnitRow, base: UnitId) -> FetchFacts;
 
     /// What the Unit prices view has of `unit`'s prices at the finer `grain` in the window
     /// `range`, its first and last days.

@@ -9,7 +9,7 @@ use lib_locale::format::{format_amount, format_date};
 use lib_viper::view::count;
 
 use super::unit_prices::{PriceColumns, change, number, percent, quoted};
-use crate::{PricingState, UnitRow, WeeklyPrice, msg};
+use crate::{PricingStatus, UnitRow, WeeklyPrice, msg};
 
 /// How many of the newest weeks the history lists; the prices view holds the rest.
 pub const HISTORY_WEEKS: usize = 12;
@@ -75,20 +75,14 @@ pub struct HistoryRow {
 /// What the history reads, gathered once per view model.
 pub(super) struct HistoryInput<'a> {
     pub units: &'a [UnitRow],
-    /// How the Unit is priced: its subtitle names the source, and a Unit priced by hand shows no
-    /// open, high or low.
-    pub state: &'a PricingState,
+    /// The Unit's pricing status: its subtitle names the source, a Unit priced by hand shows no
+    /// open, high or low, and its heading warns of an Out of date price, a failed fetch or a
+    /// price due.
+    pub status: &'a PricingStatus,
     pub base: UnitId,
     /// The chord that opens the prices view, `enter`.
     pub open_chord: &'a str,
     pub today: Date,
-    /// Whether the Unit is Out of date on a request-less source, which no fetch fails on: its price
-    /// is due.
-    pub not_priced: bool,
-    /// Whether the Unit's last price is Out of date.
-    pub out_of_date: bool,
-    /// Whether this Client's last fetch of the Unit failed.
-    pub fetch_failed: bool,
     /// The Unit's backfill line.
     pub backfill: Option<String>,
 }
@@ -96,7 +90,7 @@ pub(super) struct HistoryInput<'a> {
 pub(super) fn price_history(input: &HistoryInput<'_>, unit: &UnitRow) -> PriceHistory {
     let quote = input.units.iter().find(|quote| quote.id == unit.quote);
     let is_base = unit.id == input.base;
-    let hand_priced = input.state.priced_by_hand();
+    let hand_priced = input.status.state().priced_by_hand();
     let current = WeeklyPrice::week_of(input.today);
     let style = quoted(quote);
     let places = |money: &Money| format_amount(money, style).text;
@@ -134,7 +128,7 @@ pub(super) fn price_history(input: &HistoryInput<'_>, unit: &UnitRow) -> PriceHi
         .collect();
     let weeks = count(unit.prices.len());
     let priced = !rows.is_empty();
-    let subtitle = match input.state.source() {
+    let subtitle = match input.status.state().source() {
         Some(source) if !is_base => msg::units_history_subtitle(&unit.code, &source.name),
         _ => unit.code.clone(),
     };
@@ -148,9 +142,15 @@ pub(super) fn price_history(input: &HistoryInput<'_>, unit: &UnitRow) -> PriceHi
             .then(msg::units_history_flag_provisional),
         warning: Some(super::joined(
             [
-                input.out_of_date.then(msg::units_history_out_of_date),
-                input.fetch_failed.then(msg::units_flag_fetch_failed),
-                input.not_priced.then(msg::units_history_price_due),
+                input
+                    .status
+                    .out_of_date()
+                    .then(msg::units_history_out_of_date),
+                input
+                    .status
+                    .fetch_failed()
+                    .then(msg::units_flag_fetch_failed),
+                input.status.price_due().then(msg::units_history_price_due),
             ]
             .into_iter()
             .flatten(),
@@ -185,6 +185,12 @@ mod tests {
 
     use super::*;
     use crate::entity::sample_units;
+    use crate::{FetchFacts, PricingState};
+
+    /// `unit`'s status in `state` at `now`, with AUD the base Unit and nothing fetched.
+    fn status_of(unit: &UnitRow, state: PricingState, now: Timestamp) -> PricingStatus {
+        PricingStatus::resolve(unit, UnitId::SEED_AUD, now, state, FetchFacts::default)
+    }
 
     #[test]
     fn a_price_due_unit_out_of_date_reads_price_due_in_its_heading() {
@@ -194,16 +200,18 @@ mod tests {
             .iter()
             .find(|unit| unit.id == UnitId::SEED_BTC)
             .expect("BTC is on the sample");
+        let status = status_of(
+            unit,
+            PricingState::ByHand(crate::fake::request_less_source("By hand")),
+            Timestamp::at(Date::ymd(2026, 12, 12), lib_core::TimeOfDay::MIDNIGHT),
+        );
         let history = price_history(
             &HistoryInput {
                 units: &units,
-                state: &PricingState::ByHand(crate::fake::request_less_source("By hand")),
+                status: &status,
                 base: UnitId::SEED_AUD,
                 open_chord: "enter",
                 today: Date::ymd(2026, 12, 12),
-                not_priced: true,
-                out_of_date: true,
-                fetch_failed: false,
                 backfill: None,
             },
             unit,
@@ -215,7 +223,7 @@ mod tests {
         );
     }
 
-    fn history_of_btc(state: &PricingState) -> PriceHistory {
+    fn history_of_btc(state: PricingState) -> PriceHistory {
         let units =
             sample_units(Timestamp::from_unix_seconds(1_700_000_000).expect("a valid time"));
         let mut btc = units
@@ -236,13 +244,10 @@ mod tests {
         price_history(
             &HistoryInput {
                 units: &units,
-                state,
+                status: &status_of(&btc, state, at),
                 base: UnitId::SEED_AUD,
                 open_chord: "enter",
                 today: Date::ymd(2026, 12, 12),
-                not_priced: false,
-                out_of_date: false,
-                fetch_failed: false,
                 backfill: None,
             },
             &btc,
@@ -251,7 +256,7 @@ mod tests {
 
     #[test]
     fn a_unit_priced_by_hand_shows_its_close_but_no_open_high_or_low() {
-        let row = &history_of_btc(&PricingState::ByHand(crate::fake::request_less_source(
+        let row = &history_of_btc(PricingState::ByHand(crate::fake::request_less_source(
             "By hand",
         )))
         .rows[0];
@@ -261,7 +266,7 @@ mod tests {
 
     #[test]
     fn a_unit_on_a_source_with_a_request_shows_its_stored_open_high_and_low() {
-        let row = &history_of_btc(&PricingState::Fetched(crate::fake::custom_source(
+        let row = &history_of_btc(PricingState::Fetched(crate::fake::custom_source(
             "My broker",
             "https://broker.example",
         )))

@@ -659,9 +659,12 @@ mod tests {
             ledger.urls()
         );
         assert!(!ledger.fetching().borrow().history_fetching(nzd.id));
-        let catalogue = ledger.sources().catalogue();
-        let updates = catalogue.linked_unit(&nzd).map(|source| source.updates);
-        assert!(!nzd.is_out_of_date(updates, now()));
+        assert!(
+            !ledger
+                .pricing()
+                .status(&nzd, UnitId::SEED_AUD, now())
+                .out_of_date()
+        );
     }
 
     #[test]

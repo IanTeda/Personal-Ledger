@@ -5,8 +5,8 @@
 
 use lib_core::{Clock, Date, UnitId};
 use lib_units::{
-    FineState, Grain, PriceLink, PricingSource, SharedPorts, UnitBackfill, UnitFetch, UnitPricing,
-    UnitRow,
+    FetchFacts, FineState, Grain, PriceLink, PricingSource, SharedPorts, UnitBackfill, UnitFetch,
+    UnitPricing, UnitRow,
 };
 
 use super::fetch_text::{Asked, failure_detail, failure_name, last_fetched};
@@ -74,33 +74,38 @@ impl UnitPricing for LedgerPricing {
         linked_pricing_source(&self.fetching.borrow().catalogue(), link)
     }
 
-    fn unit_fetch(&self, unit: &UnitRow) -> UnitFetch {
+    /// Fetchable by `lib-prices`' one rule, `SourceCatalogue::fetching`, with the Unit's
+    /// source found once for its fetch and backfill.
+    fn fetch_facts(&self, unit: &UnitRow, base: UnitId) -> FetchFacts {
         let quote = self.quote_code(unit);
         let fetching = self.fetching.borrow();
-        UnitFetch {
-            asked: fetching.unit_asked_for(unit.id),
-            last: self.on_source(unit, |source| {
-                let last = fetching.unit_fetch(unit, source)?;
-                Some(last_fetched(
-                    last,
-                    source.name,
-                    Some(Asked {
-                        symbol: unit.link_symbol(),
-                        quote: &quote,
-                    }),
-                ))
-            }),
-        }
-    }
-
-    fn unit_backfill(&self, unit: &UnitRow) -> UnitBackfill {
-        let fetching = self.fetching.borrow();
-        UnitBackfill {
-            asked: fetching.history_fetching(unit.id),
-            failed: self.on_source(unit, |source| {
-                let (reason, retry_at) = fetching.history_failure(unit, source)?;
-                Some((failure_name(reason), retry_at))
-            }),
+        let catalogue = fetching.catalogue();
+        let source = catalogue.linked_unit(unit);
+        let last = source.as_ref().and_then(|source| {
+            let last = fetching.unit_fetch(unit, source)?;
+            Some(last_fetched(
+                last,
+                source.name,
+                Some(Asked {
+                    symbol: unit.link_symbol(),
+                    quote: &quote,
+                }),
+            ))
+        });
+        let failed = source.as_ref().and_then(|source| {
+            let (reason, retry_at) = fetching.history_failure(unit, source)?;
+            Some((failure_name(reason), retry_at))
+        });
+        FetchFacts {
+            fetchable: catalogue.fetching(unit, base).source().is_some(),
+            fetch: UnitFetch {
+                asked: fetching.unit_asked_for(unit.id),
+                last,
+            },
+            backfill: UnitBackfill {
+                asked: fetching.history_fetching(unit.id),
+                failed,
+            },
         }
     }
 
@@ -164,12 +169,9 @@ impl UnitPricing for DevicePricing {
         linked_pricing_source(&self.sources.catalogue(), link)
     }
 
-    fn unit_fetch(&self, _: &UnitRow) -> UnitFetch {
-        UnitFetch::default()
-    }
-
-    fn unit_backfill(&self, _: &UnitRow) -> UnitBackfill {
-        UnitBackfill::default()
+    /// Nothing fetches with no price feed.
+    fn fetch_facts(&self, _: &UnitRow, _: UnitId) -> FetchFacts {
+        FetchFacts::default()
     }
 
     fn fine_prices(&self, _: &UnitRow, _: Grain, _: (Date, Date)) -> FineState {
@@ -202,8 +204,11 @@ mod tests {
 
         assert_eq!(pricing.sources(), lib_units::fake::sample_sources());
         assert!(!pricing.fetches());
-        assert_eq!(pricing.unit_fetch(&btc), Default::default());
-        assert_eq!(pricing.unit_backfill(&btc), Default::default());
+        let status = pricing.status(&btc, UnitId::SEED_AUD, now());
+        assert!(!status.offers_fetch());
+        assert!(!status.fetch_asked());
+        assert_eq!(status.last_fetch(), None);
+        assert_eq!(status.backfill(), Some(&Default::default()));
         pricing.ask_fine(btc.id, Grain::Day, (today(), today()));
         assert_eq!(
             pricing.fine_prices(&btc, Grain::Day, (today(), today())),
@@ -220,11 +225,38 @@ mod tests {
         fixture.fetch_now("EUR");
         fixture.answer_last(answered(404, r#"{"message":"not found"}"#, None));
 
-        let fetch = pricing.unit_fetch(&fixture.unit("EUR"));
-        let Some(LastFetched::Failed { reason, .. }) = fetch.last else {
-            panic!("EUR failed, not {fetch:?}");
+        let status = pricing.status(&fixture.unit("EUR"), UnitId::SEED_AUD, now());
+        assert!(status.offers_fetch());
+        assert!(status.fetch_failed());
+        let Some(LastFetched::Failed { reason, .. }) = status.last_fetch() else {
+            panic!("EUR failed, not {status:?}");
         };
         assert_eq!(reason, "Not found: Frankfurter has no EUR in AUD");
+    }
+
+    #[test]
+    fn ledger_pricings_status_for_a_unit_priced_by_hand_carries_no_fetch_facts() {
+        crate::presenter::test_support::locale();
+        let mut fixture = LedgerPricesFixture::with_units(vec![currency("EUR")], now());
+        let pricing = fixture.pricing();
+        fixture.fetch_now("EUR");
+        fixture.answer_last(answered(404, r#"{"message":"not found"}"#, None));
+        fixture.fetch_now("EUR");
+        let fetched = pricing.status(&fixture.unit("EUR"), UnitId::SEED_AUD, now());
+        assert!(
+            fetched.fetch_failed() && fetched.fetch_asked(),
+            "the contrast: {fetched:?}"
+        );
+
+        fixture.edit_unit("EUR", |eur| eur.link = None);
+        let status = pricing.status(&fixture.unit("EUR"), UnitId::SEED_AUD, now());
+
+        assert!(status.offers_set_price());
+        assert!(!status.offers_fetch());
+        assert!(!status.fetch_failed());
+        assert!(!status.fetch_asked());
+        assert_eq!(status.last_fetch(), None);
+        assert_eq!(status.backfill(), None);
     }
 }
 

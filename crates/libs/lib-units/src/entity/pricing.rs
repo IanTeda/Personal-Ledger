@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use lib_core::{Date, LocalDateTime, Money, PriceSourceId, Timestamp, UnitKind};
+use lib_core::{Date, LocalDateTime, Money, PriceSourceId, Timestamp, UnitId, UnitKind};
 
 use super::{PriceLink, UnitRow};
 
@@ -237,6 +237,117 @@ impl PricingState {
     }
 }
 
+/// What a [`UnitPricing`](crate::UnitPricing) adapter knows of a Unit's fetching on this Client,
+/// read only by [`PricingStatus`]'s constructor: whether its one fetchable rule fetches the Unit,
+/// and its fetch and backfill.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FetchFacts {
+    /// Whether the Unit can be fetched now: Fetch price now is offered on it.
+    pub fetchable: bool,
+    pub fetch: UnitFetch,
+    pub backfill: UnitBackfill,
+}
+
+/// A Unit's pricing on this device, resolved once for every check a Units Presenter makes: which
+/// actions it offers, whether its price is Out of date or due, and how its last fetch and backfill
+/// went. Only `lib-units` builds it, through [`UnitPricing::status`](crate::UnitPricing::status),
+/// and it holds fetch facts only for a fetched Unit that isn't the base Unit, which has no price.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PricingStatus {
+    state: PricingState,
+    is_base: bool,
+    out_of_date: bool,
+    fetchable: bool,
+    facts: Option<(UnitFetch, UnitBackfill)>,
+}
+
+impl PricingStatus {
+    /// `unit`'s status in `state`, with `base` the base Unit at `now`. `facts` is asked only of a
+    /// fetched Unit that isn't the base, since no other Unit is ever fetched.
+    pub(crate) fn resolve(
+        unit: &UnitRow,
+        base: UnitId,
+        now: Timestamp,
+        state: PricingState,
+        facts: impl FnOnce() -> FetchFacts,
+    ) -> Self {
+        let is_base = unit.id == base;
+        let out_of_date =
+            !is_base && unit.is_out_of_date(state.source().map(|source| source.updates), now);
+        let facts = (!is_base && state.fetched().is_some()).then(facts);
+        Self {
+            state,
+            is_base,
+            out_of_date,
+            fetchable: facts.as_ref().is_some_and(|facts| facts.fetchable),
+            facts: facts.map(|facts| (facts.fetch, facts.backfill)),
+        }
+    }
+
+    /// How the Unit is priced on this device.
+    pub fn state(&self) -> &PricingState {
+        &self.state
+    }
+
+    /// Whether Set price is offered: nothing but a person prices it, and it isn't the base Unit,
+    /// which has no price since everything is valued in it.
+    pub fn offers_set_price(&self) -> bool {
+        self.state.priced_by_hand() && !self.is_base
+    }
+
+    /// Whether Fetch price now is offered: the adapter's fetchable rule fetches it.
+    pub fn offers_fetch(&self) -> bool {
+        self.fetchable
+    }
+
+    /// Whether its last price is Out of date (`GLOSSARY.md`) on the source its link names; never
+    /// for the base Unit, a Unit with no source or no price.
+    pub fn out_of_date(&self) -> bool {
+        self.out_of_date
+    }
+
+    /// Whether it is Out of date on a request-less source, which no fetch fails on: its price is
+    /// due by hand.
+    pub fn price_due(&self) -> bool {
+        self.out_of_date && matches!(self.state, PricingState::ByHand(_))
+    }
+
+    /// Whether this Client's last fetch of it failed.
+    pub fn fetch_failed(&self) -> bool {
+        self.fetch().is_some_and(UnitFetch::failed)
+    }
+
+    /// Whether a fetch of it is asked for now.
+    pub fn fetch_asked(&self) -> bool {
+        self.fetch().is_some_and(|fetch| fetch.asked)
+    }
+
+    /// How this Client's last fetch of it went.
+    pub fn last_fetch(&self) -> Option<&LastFetched> {
+        self.fetch().and_then(|fetch| fetch.last.as_ref())
+    }
+
+    /// Its backfill on this Client, `None` when it is never fetched.
+    pub fn backfill(&self) -> Option<&UnitBackfill> {
+        self.facts.as_ref().map(|(_, backfill)| backfill)
+    }
+
+    /// The source fetching it when that source has no history request, so it never backfills
+    /// (ADR-0043's amendment "a Custom source's history request"); `None` for the base Unit and a
+    /// Unit on a source with one. A Unit on a source with no request is priced by hand, every week
+    /// alike, so it has none to name.
+    pub fn no_history(&self) -> Option<&PricingSource> {
+        self.facts
+            .as_ref()
+            .and(self.state.fetched())
+            .filter(|source| !source.has_history)
+    }
+
+    fn fetch(&self) -> Option<&UnitFetch> {
+        self.facts.as_ref().map(|(fetch, _)| fetch)
+    }
+}
+
 /// How this Client's last fetch of a Unit went, with times, so the Units Presenters render "… ago"
 /// and "tries again in …" at each redraw.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -362,5 +473,229 @@ mod tests {
         assert!(source("coingecko").is_named_by("coingecko"));
         assert!(!source("coingecko").is_named_by(" CoinGecko"));
         assert!(source("My broker").is_named_by(" my BROKER "));
+    }
+
+    mod status {
+        //! A Unit's pricing status, one case each, through the port's provided `status`.
+
+        use lib_core::{Money, TimeOfDay};
+
+        use super::*;
+        use crate::fake::{FakeUnitPricing, custom_source, request_less_source};
+        use crate::{Precision, UnitPricing as _};
+
+        fn now() -> Timestamp {
+            Timestamp::at(Date::ymd(2026, 12, 9), TimeOfDay::hms(12, 0, 0))
+        }
+
+        fn hours_ago(hours: u64) -> Timestamp {
+            now() - Duration::from_hours(hours)
+        }
+
+        /// The device's sources: a request-less one updating `updates`, and one with a request.
+        fn pricing(updates: Updates) -> FakeUnitPricing {
+            FakeUnitPricing::holding(vec![
+                PricingSource {
+                    updates,
+                    ..request_less_source("Ledger book")
+                },
+                custom_source("My broker", "https://broker.example"),
+            ])
+            .fetching()
+        }
+
+        /// A Unit on the source `source` names, last priced at `priced`, or never.
+        fn unit(source: Option<&str>, priced: Option<Timestamp>) -> UnitRow {
+            let mut unit = UnitRow::new(
+                "XYZ".into(),
+                "Xyz".into(),
+                UnitKind::Equity,
+                Precision::of_kind(UnitKind::Equity),
+                UnitId::SEED_AUD,
+                source.map(|source| PriceLink {
+                    source: source.to_string(),
+                    symbol: "XYZ".to_string(),
+                }),
+            );
+            if let Some(at) = priced {
+                unit.record_price(
+                    Money("1".parse().expect("a decimal")),
+                    Date::ymd(2026, 12, 9),
+                    at,
+                );
+            }
+            unit
+        }
+
+        /// What the status says, in one tuple a case compares whole.
+        fn reads(status: &PricingStatus) -> (bool, bool, bool, bool, bool) {
+            (
+                status.offers_set_price(),
+                status.offers_fetch(),
+                status.out_of_date(),
+                status.price_due(),
+                status.fetch_failed(),
+            )
+        }
+
+        #[test]
+        fn a_unit_with_no_source_offers_set_price_and_is_never_out_of_date() {
+            let status = pricing(Updates::Daily).status(
+                &unit(None, Some(hours_ago(24 * 365))),
+                UnitId::SEED_AUD,
+                now(),
+            );
+            assert_eq!(status.state(), &PricingState::NoSource);
+            assert_eq!(reads(&status), (true, false, false, false, false));
+            assert_eq!(status.backfill(), None);
+        }
+
+        #[test]
+        fn a_unit_not_on_this_device_offers_neither_set_price_nor_fetch() {
+            let status = pricing(Updates::Daily).status(
+                &unit(Some("Gone broker"), Some(hours_ago(24 * 365))),
+                UnitId::SEED_AUD,
+                now(),
+            );
+            assert!(status.state().not_on_device());
+            assert_eq!(reads(&status), (false, false, false, false, false));
+        }
+
+        #[test]
+        fn a_request_less_source_fresh_offers_set_price_with_no_reminder() {
+            let status = pricing(Updates::Daily).status(
+                &unit(Some("Ledger book"), Some(hours_ago(47))),
+                UnitId::SEED_AUD,
+                now(),
+            );
+            assert_eq!(reads(&status), (true, false, false, false, false));
+        }
+
+        #[test]
+        fn a_request_less_source_past_twice_its_interval_is_out_of_date_and_its_price_due() {
+            let status = pricing(Updates::Daily).status(
+                &unit(Some("Ledger book"), Some(hours_ago(49))),
+                UnitId::SEED_AUD,
+                now(),
+            );
+            assert_eq!(reads(&status), (true, false, true, true, false));
+        }
+
+        #[test]
+        fn a_request_less_source_updating_manual_only_is_never_due() {
+            let status = pricing(Updates::ManualOnly).status(
+                &unit(Some("Ledger book"), Some(hours_ago(24 * 365))),
+                UnitId::SEED_AUD,
+                now(),
+            );
+            assert_eq!(reads(&status), (true, false, false, false, false));
+        }
+
+        #[test]
+        fn a_fetched_source_fresh_offers_fetch_now_with_its_last_fetch() {
+            let pricing = pricing(Updates::Daily);
+            let unit = unit(Some("My broker"), Some(hours_ago(47)));
+            let fetched = UnitFetch {
+                asked: false,
+                last: Some(LastFetched::Fetched { at: hours_ago(47) }),
+            };
+            pricing.set_fetch(unit.id, fetched.clone());
+
+            let status = pricing.status(&unit, UnitId::SEED_AUD, now());
+
+            assert_eq!(reads(&status), (false, true, false, false, false));
+            assert_eq!(status.last_fetch(), fetched.last.as_ref());
+            assert_eq!(status.backfill(), Some(&UnitBackfill::default()));
+        }
+
+        #[test]
+        fn a_fetched_source_past_twice_its_interval_is_out_of_date_but_no_price_is_due() {
+            let status = pricing(Updates::Daily).status(
+                &unit(Some("My broker"), Some(hours_ago(49))),
+                UnitId::SEED_AUD,
+                now(),
+            );
+            assert_eq!(reads(&status), (false, true, true, false, false));
+        }
+
+        #[test]
+        fn a_fetched_source_whose_last_fetch_failed_says_so() {
+            let pricing = pricing(Updates::Daily);
+            let unit = unit(Some("My broker"), Some(hours_ago(1)));
+            pricing.set_fetch(
+                unit.id,
+                UnitFetch {
+                    asked: false,
+                    last: Some(LastFetched::Failed {
+                        at: hours_ago(1),
+                        reason: "Offline".to_string(),
+                        retry_at: now(),
+                    }),
+                },
+            );
+
+            let status = pricing.status(&unit, UnitId::SEED_AUD, now());
+
+            assert_eq!(reads(&status), (false, true, false, false, true));
+        }
+
+        #[test]
+        fn a_unit_never_priced_is_never_reminded() {
+            let pricing = pricing(Updates::Every15Minutes);
+            for source in [None, Some("Ledger book"), Some("My broker")] {
+                let status = pricing.status(&unit(source, None), UnitId::SEED_AUD, now());
+                assert!(!status.out_of_date(), "{source:?}");
+                assert!(!status.price_due(), "{source:?}");
+            }
+        }
+
+        #[test]
+        fn the_base_unit_offers_no_price_and_carries_no_fetch_facts() {
+            let pricing = pricing(Updates::Daily);
+            for source in [None, Some("Ledger book"), Some("My broker")] {
+                let base = unit(source, Some(hours_ago(24 * 365)));
+                pricing.set_fetch(
+                    base.id,
+                    UnitFetch {
+                        asked: true,
+                        last: Some(LastFetched::Failed {
+                            at: hours_ago(1),
+                            reason: "Offline".to_string(),
+                            retry_at: now(),
+                        }),
+                    },
+                );
+
+                let status = pricing.status(&base, base.id, now());
+
+                assert_eq!(
+                    reads(&status),
+                    (false, false, false, false, false),
+                    "{source:?}"
+                );
+                assert!(!status.fetch_asked(), "{source:?}");
+                assert_eq!(status.last_fetch(), None, "{source:?}");
+                assert_eq!(status.backfill(), None, "{source:?}");
+            }
+        }
+
+        #[test]
+        fn a_unit_off_its_fetched_source_carries_no_fetch_facts() {
+            let pricing = pricing(Updates::Daily);
+            let unit = unit(Some("Ledger book"), Some(hours_ago(1)));
+            pricing.set_fetch(
+                unit.id,
+                UnitFetch {
+                    asked: true,
+                    last: Some(LastFetched::Fetched { at: hours_ago(1) }),
+                },
+            );
+
+            let status = pricing.status(&unit, UnitId::SEED_AUD, now());
+
+            assert!(!status.fetch_asked());
+            assert_eq!(status.last_fetch(), None);
+            assert_eq!(pricing.fetch_asks(), Vec::<UnitId>::new());
+        }
     }
 }

@@ -93,7 +93,8 @@ impl SetPricePresenter {
         let (code, quote) = {
             let ports = ports.borrow();
             let unit = ports.units().unit(id)?;
-            if unit.id == ports.base_unit().base_unit() || !pricing.state(&unit).priced_by_hand() {
+            let base = ports.base_unit().base_unit();
+            if !pricing.status(&unit, base, clock.now()).offers_set_price() {
                 return None;
             }
             let quote = ports

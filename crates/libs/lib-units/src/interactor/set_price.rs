@@ -45,10 +45,11 @@ impl SetPrice {
         at: Timestamp,
     ) -> Result<UnitRow> {
         let mut unit = units.unit(self.id).ok_or(Error::UnitGone)?;
-        if unit.id == base_unit.base_unit() {
+        let base = base_unit.base_unit();
+        if unit.id == base {
             return Err(Error::BaseUnitPrice);
         }
-        if !pricing.state(&unit).priced_by_hand() {
+        if !pricing.status(&unit, base, at).offers_set_price() {
             return Err(Error::PricedBySource);
         }
         if WeeklyPrice::week_of(self.day) > WeeklyPrice::week_of(today) {

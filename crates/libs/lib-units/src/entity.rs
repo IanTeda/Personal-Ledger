@@ -10,8 +10,9 @@ use std::time::Duration;
 use lib_core::{Date, Money, TimeOfDay, Timestamp, UnitId, UnitKind};
 pub use precision::{Precision, PrecisionStep};
 pub use pricing::{
-    BUILT_IN_KEYS, FinePrice, FineState, Grain, LastFetched, PricingSource, PricingState,
-    UnitBackfill, UnitFetch, Updates, is_fixed_key, link_names, same_name, window,
+    BUILT_IN_KEYS, FetchFacts, FinePrice, FineState, Grain, LastFetched, PricingSource,
+    PricingState, PricingStatus, UnitBackfill, UnitFetch, Updates, is_fixed_key, link_names,
+    same_name, window,
 };
 
 /// One Unit. Owned `String` fields, since the Add unit dialog stores what a person typed. `kind` is
@@ -148,7 +149,7 @@ impl UnitRow {
     /// `now` (`GLOSSARY.md`): written more than twice the interval ago. Never for Manual only, a
     /// Unit with no price or (with no `updates`) one priced by hand. Worked out from the Ledger,
     /// so every Client agrees.
-    pub fn is_out_of_date(&self, updates: Option<Updates>, now: Timestamp) -> bool {
+    pub(crate) fn is_out_of_date(&self, updates: Option<Updates>, now: Timestamp) -> bool {
         let Some(interval) = updates.and_then(Updates::interval) else {
             return false;
         };

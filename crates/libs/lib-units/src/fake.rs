@@ -17,9 +17,9 @@ use crate::protocols::{
     PortsMut, SharedPorts, UnitPricing, UnitsDialog, UnitsOutcome, UnitsPorts, UnitsRouter,
 };
 use crate::{
-    BaseUnitRepository, FineState, Grain, Holding, PriceLink, PricingSource, UnitBackfill,
-    UnitFetch, UnitHoldings, UnitOpenings, UnitRepository, UnitRow, UnitUsage, UnitUse, Updates,
-    sample_units,
+    BaseUnitRepository, FetchFacts, FineState, Grain, Holding, PriceLink, PricingSource,
+    UnitBackfill, UnitFetch, UnitHoldings, UnitOpenings, UnitRepository, UnitRow, UnitUsage,
+    UnitUse, Updates, sample_units,
 };
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -338,7 +338,7 @@ impl FakeUnitPricing {
         self.fine_asks.borrow().clone()
     }
 
-    /// The Unit of every `unit_fetch` call, in order.
+    /// The Unit of every `fetch_facts` call, in order.
     pub fn fetch_asks(&self) -> Vec<UnitId> {
         self.fetch_asks.borrow().clone()
     }
@@ -349,21 +349,28 @@ impl UnitPricing for FakeUnitPricing {
         self.sources.borrow().clone().unwrap_or_else(sample_sources)
     }
 
-    fn unit_fetch(&self, unit: &UnitRow) -> UnitFetch {
+    /// Fetchable as `lib-prices`' rule says: on a source with a request, active, not the base
+    /// Unit, and this Client fetching.
+    fn fetch_facts(&self, unit: &UnitRow, base: UnitId) -> FetchFacts {
         self.fetch_asks.borrow_mut().push(unit.id);
-        self.fetch
-            .borrow()
-            .get(&unit.id)
-            .cloned()
-            .unwrap_or_default()
-    }
-
-    fn unit_backfill(&self, unit: &UnitRow) -> UnitBackfill {
-        self.backfill
-            .borrow()
-            .get(&unit.id)
-            .cloned()
-            .unwrap_or_default()
+        FetchFacts {
+            fetchable: self.fetches()
+                && unit.is_active
+                && unit.id != base
+                && self.state(unit).fetched().is_some(),
+            fetch: self
+                .fetch
+                .borrow()
+                .get(&unit.id)
+                .cloned()
+                .unwrap_or_default(),
+            backfill: self
+                .backfill
+                .borrow()
+                .get(&unit.id)
+                .cloned()
+                .unwrap_or_default(),
+        }
     }
 
     fn fine_prices(&self, unit: &UnitRow, grain: Grain, (first, _): (Date, Date)) -> FineState {
@@ -527,17 +534,20 @@ mod tests {
                 .map(|source| source.name),
             Some("CoinGecko".to_string())
         );
-        assert_eq!(pricing.unit_fetch(&btc), UnitFetch::default());
+        let now = crate::presenter::test_support::now();
+        let status = |pricing: &dyn UnitPricing| pricing.status(&btc, UnitId::SEED_AUD, now);
+        assert!(!status(&*pricing).fetch_asked());
+        assert!(status(&*pricing).offers_fetch());
 
-        let failed = UnitFetch {
+        let asked = UnitFetch {
             asked: true,
             last: None,
         };
-        fake.set_fetch(UnitId::SEED_BTC, failed.clone());
+        fake.set_fetch(UnitId::SEED_BTC, asked);
         let window = (Date::ymd(2026, 10, 15), Date::ymd(2026, 10, 21));
         pricing.ask_fine(UnitId::SEED_BTC, Grain::Hour, window);
 
-        assert_eq!(pricing.unit_fetch(&btc), failed);
+        assert!(status(&*pricing).fetch_asked());
         assert_eq!(fake.fine_asks(), [(UnitId::SEED_BTC, Grain::Hour, window)]);
         assert_eq!(
             pricing.fine_prices(&btc, Grain::Hour, window),
