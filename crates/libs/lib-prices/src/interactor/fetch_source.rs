@@ -9,17 +9,17 @@ use crate::{Error, Result, units_by_code};
 /// commit when the round's last response comes back, through
 /// [`crate::interactor::RecordFetchedPrices`].
 ///
-/// Ignores due-ness, back-off and Manual only, so it sends for every active Unit linked to the
-/// source but the base Unit, which is never priced. A deactivated Unit is never
-/// fetched.
+/// Ignores due-ness, back-off and Manual only, so it sends for every Unit the source fetches, as
+/// the catalogue's one fetching rule says: never a deactivated Unit or the base
+/// Unit, and nothing for a source with no request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FetchSource {
     pub id: PriceSourceId,
 }
 
 impl FetchSource {
-    /// Returns how many requests were queued, one per Unit or per batch, `0` for a source no
-    /// active Unit uses. Refused for a
+    /// Returns how many requests were queued, one per Unit or per batch, `0` for a source that
+    /// fetches no Unit. Refused for a
     /// source that is gone, and while the source has a round in flight, which
     /// sends nothing. A source needing a key this Client doesn't have sends nothing: its round
     /// and its Units fail Key missing at `now`, and the refusal says so.
@@ -49,9 +49,6 @@ impl FetchSource {
     ) -> Result<usize> {
         let catalogue = fetching.catalogue();
         let source = catalogue.source(self.id).ok_or(Error::PriceSourceGone)?;
-        if !source.has_request() {
-            return Err(Error::NotFetched);
-        }
         if fetching.source_in_flight(self.id) {
             return Err(Error::AlreadyFetching);
         }
@@ -59,7 +56,11 @@ impl FetchSource {
         let units = ports.units().units();
         let mut asked = Vec::new();
         for unit in units_by_code(&units) {
-            if !unit.is_active || unit.id == base || !source.links(unit) {
+            let fetched_here = catalogue
+                .fetching(unit, base)
+                .source()
+                .is_some_and(|fetcher| fetcher.id == self.id);
+            if !fetched_here {
                 continue;
             }
             match Wanted::of(unit, &units) {

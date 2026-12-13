@@ -1,7 +1,7 @@
 use lib_core::{Timestamp, UnitId};
 
 use crate::fetching::{PriceFetching, RequestId, Wanted};
-use crate::protocols::UnitsPorts;
+use crate::protocols::{Fetching, UnitsPorts};
 use crate::{Error, Result};
 
 /// Ask a Unit's Price Source for its price straight away, whatever the schedule says (`GLOSSARY.md`'s
@@ -43,17 +43,12 @@ impl FetchNow {
         now: Timestamp,
     ) -> Result<RequestId> {
         let unit = ports.units().unit(self.id).ok_or(Error::UnitGone)?;
-        // The base Unit has no price, since everything is valued in it; its link stays dormant.
-        if !unit.is_active || unit.id == ports.base_unit().base_unit() {
-            return Err(Error::NotFetched);
-        }
         let catalogue = fetching.catalogue();
-        // A Unit with no link is priced by hand, which nothing fetches.
+        let source = match catalogue.fetching(&unit, ports.base_unit().base_unit()) {
+            Fetching::By { source, .. } => source,
+            Fetching::Not(reason) => return Err(reason.refusal()),
+        };
         let link = unit.link.ok_or(Error::NotFetched)?;
-        let source = catalogue.linked(&link).ok_or(Error::PriceSourceGone)?;
-        if !source.has_request() {
-            return Err(Error::NotFetched);
-        }
         let quote = ports.units().unit(unit.quote).ok_or(Error::QuoteGone)?;
         let wanted = [Wanted {
             unit: unit.id,

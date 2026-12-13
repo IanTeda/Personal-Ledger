@@ -11,7 +11,7 @@ use lib_core::{Date, PriceSourceId, Timestamp, UnitId};
 use super::history::{floor, gaps, history_request, wanted_weeks};
 use super::request::is_due;
 use super::{FetchFailure, HistoryCall, PriceFetching, SourceSettings, Wanted};
-use crate::protocols::UnitsPorts;
+use crate::protocols::{Fetching, UnitsPorts};
 use crate::{Error, PriceSource, UnitRow, Updates, WeeklyPrice, units_by_code};
 
 /// Which Units a backfill asks history for.
@@ -110,11 +110,10 @@ impl PriceFetching {
         let units = ports.units().units();
         let mut rounds: Vec<(PriceSourceId, Vec<Wanted>)> = Vec::new();
         for unit in units_by_code(&units) {
-            // A Unit with no link, or on a source with no request, is priced by hand: never fetched.
-            let Some(source) = catalogue.fetching_source(unit) else {
+            let Some(source) = catalogue.fetching(unit, base).source() else {
                 continue;
             };
-            if !self.due(unit, &source, base, today, now) {
+            if !self.due(unit, &source, today, now) {
                 continue;
             }
             let Some(wanted) = Wanted::of(unit, &units) else {
@@ -129,21 +128,12 @@ impl PriceFetching {
         rounds
     }
 
-    /// Whether `unit` on `source` is due a scheduled fetch on `today` at `now`: it isn't
-    /// deactivated or the `base` Unit, has no round or finer prices request
-    /// in flight and isn't backing off, the Unit isn't backing off, and it was fetched on another
-    /// link than it has now or is due by its source's Updates.
-    fn due(
-        &self,
-        unit: &UnitRow,
-        source: &PriceSource<'_>,
-        base: UnitId,
-        today: Date,
-        now: Timestamp,
-    ) -> bool {
-        unit.is_active
-            && unit.id != base
-            && !self.source_in_flight(source.id)
+    /// Whether `unit`, which `source` fetches, is due a scheduled fetch on `today` at `now`: the
+    /// source has no round or finer prices request in flight and isn't backing off, the Unit
+    /// isn't backing off, and it was fetched on another link than it has now or is due by its
+    /// source's Updates.
+    fn due(&self, unit: &UnitRow, source: &PriceSource<'_>, today: Date, now: Timestamp) -> bool {
+        !self.source_in_flight(source.id)
             && !self.fine_in_flight(source.id)
             && !self.last.source_backing_off(source, now)
             && !self.unit_backing_off(unit, source, now)
@@ -203,17 +193,12 @@ impl PriceFetching {
                 // Tried again or not, the failure is spent: one that fails again is noted anew.
                 self.backfill.clear_failure(unit.id);
             }
-            if !unit.is_active || unit.id == base || self.backfill.wanted(unit.id) {
+            if self.backfill.wanted(unit.id) {
                 continue;
             }
-            // A Unit with no link is priced by hand: never backfilled.
-            let Some(link) = &unit.link else {
-                continue;
-            };
-            let Some(source) = catalogue.linked(link) else {
-                continue;
-            };
-            let Some(endpoint) = source.endpoint() else {
+            let (Fetching::By { source, endpoint }, Some(link)) =
+                (catalogue.fetching(unit, base), &unit.link)
+            else {
                 continue;
             };
             let Some(history) = endpoint.history.as_deref() else {
@@ -365,26 +350,43 @@ mod tests {
     }
 
     #[test]
-    fn fetching_source_is_the_linked_source_only_when_it_has_a_request() {
+    fn a_unit_is_fetched_by_its_linked_source_only_when_nothing_rules_it_out() {
+        use crate::protocols::Unfetched;
+
         let ledger = ledger(Vec::new());
         ledger
             .sources()
             .add_custom("House".into(), None, Updates::Daily);
         let catalogue = ledger.sources().catalogue();
+        let base = UnitId::SEED_AUD;
 
+        let mut inactive = currency("EUR");
+        inactive.is_active = false;
+        let mut based = currency("EUR");
+        based.id = base;
         let mut unlinked = currency("NZD");
         unlinked.link = None;
-        let missing = on("Nowhere", "GBP", "GBP");
-        let by_hand = on("House", "BTC", "BTC");
-        let fetching = currency("EUR");
+        let cases = [
+            (inactive, Some(Unfetched::Inactive)),
+            (based, Some(Unfetched::BaseUnit)),
+            (unlinked, Some(Unfetched::NoLink)),
+            (on("Nowhere", "GBP", "GBP"), Some(Unfetched::NotOnDevice)),
+            (on("House", "BTC", "BTC"), Some(Unfetched::NoRequest)),
+            (currency("EUR"), None),
+        ];
 
-        assert!(catalogue.fetching_source(&unlinked).is_none());
-        assert!(catalogue.fetching_source(&missing).is_none());
-        assert!(catalogue.fetching_source(&by_hand).is_none());
-        let source = catalogue
-            .fetching_source(&fetching)
-            .expect("it has a request");
-        assert!(source.links(&fetching));
+        for (unit, reason) in cases {
+            match (catalogue.fetching(&unit, base), reason) {
+                (Fetching::Not(answered), Some(reason)) => {
+                    assert_eq!(answered, reason, "{}", unit.code);
+                }
+                (Fetching::By { source, endpoint }, None) => {
+                    assert_eq!(source.id, crate::FRANKFURTER);
+                    assert_eq!(endpoint.address, "https://api.frankfurter.dev");
+                }
+                (answered, reason) => panic!("{}: {answered:?}, wanted {reason:?}", unit.code),
+            }
+        }
     }
 
     #[test]

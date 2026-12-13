@@ -12,7 +12,10 @@ use lib_toast::Notify;
 use lib_units::{PriceLink, UnitRow};
 use secrecy::{ExposeSecret, SecretString};
 
-use crate::{PriceSource, PriceSourceRecord, Result, linked_source, price_source, price_sources};
+use crate::{
+    Endpoint, Error, PriceSource, PriceSourceRecord, Result, linked_source, price_source,
+    price_sources,
+};
 
 // `lib-units`' ports the moved rules name, in scope as `crate::protocols::` paths.
 pub(crate) use lib_units::{SharedPorts, UnitRepository, UnitsPorts};
@@ -262,15 +265,74 @@ impl SourceCatalogue {
         self.linked(unit.link.as_ref()?)
     }
 
-    /// The source `unit`'s link names when it has a request to send; `None` with no link, a source
-    /// this device lacks, or one with no request (priced only by hand).
-    pub fn fetching_source(&self, unit: &UnitRow) -> Option<PriceSource<'_>> {
-        self.linked_unit(unit).filter(|source| source.has_request())
+    /// Whether `unit` can be fetched, with `base` the Ledger's base Unit: the one rule every
+    /// fetch, scheduled, asked for or backfilled, reads. A deactivated Unit, the base Unit (which
+    /// has no price, since everything is valued in it), a Unit with no link (priced by hand), one
+    /// whose source this device lacks and one on a source with no request are never fetched.
+    pub(crate) fn fetching(&self, unit: &UnitRow, base: UnitId) -> Fetching<'_> {
+        if !unit.is_active {
+            return Fetching::Not(Unfetched::Inactive);
+        }
+        if unit.id == base {
+            return Fetching::Not(Unfetched::BaseUnit);
+        }
+        let Some(link) = &unit.link else {
+            return Fetching::Not(Unfetched::NoLink);
+        };
+        let Some(source) = self.linked(link) else {
+            return Fetching::Not(Unfetched::NotOnDevice);
+        };
+        match source.endpoint() {
+            Some(endpoint) => Fetching::By { source, endpoint },
+            None => Fetching::Not(Unfetched::NoRequest),
+        }
     }
 
     /// The stored records, for a rule that reads them beside the sources.
     pub fn records(&self) -> &[PriceSourceRecord] {
         &self.records
+    }
+}
+
+/// What [`SourceCatalogue::fetching`] answers for a Unit: the source that fetches it and the
+/// request it is asked with, or why it isn't fetched.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Fetching<'a> {
+    By {
+        source: PriceSource<'a>,
+        endpoint: &'a Endpoint,
+    },
+    Not(Unfetched),
+}
+
+impl<'a> Fetching<'a> {
+    /// The source fetching the Unit; `None` when it isn't fetched.
+    pub(crate) fn source(self) -> Option<PriceSource<'a>> {
+        match self {
+            Self::By { source, .. } => Some(source),
+            Self::Not(_) => None,
+        }
+    }
+}
+
+/// Why a Unit isn't fetched.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Unfetched {
+    Inactive,
+    BaseUnit,
+    NoLink,
+    NotOnDevice,
+    NoRequest,
+}
+
+impl Unfetched {
+    /// The refusal a person's fetch of the Unit meets: a source this device lacks is gone, which
+    /// a person can add back; every other reason is a Unit that is never fetched.
+    pub(crate) fn refusal(self) -> Error {
+        match self {
+            Self::NotOnDevice => Error::PriceSourceGone,
+            Self::Inactive | Self::BaseUnit | Self::NoLink | Self::NoRequest => Error::NotFetched,
+        }
     }
 }
 
