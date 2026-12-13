@@ -52,7 +52,7 @@ fn an_added_category_is_there_after_a_restart_and_a_payee_may_default_to_it(
     let config = new_ledger(&dir.path().join("ledger.pldb"));
 
     let names = {
-        let storage = bin_desktop::start_on(&config, common::today())
+        let storage = bin_desktop::start_on(&config, None, common::today())
             .storage()
             .expect("a new Ledger starts");
         let writer = storage.writer.clone();
@@ -66,7 +66,7 @@ fn an_added_category_is_there_after_a_restart_and_a_payee_may_default_to_it(
         names
     };
 
-    let storage = bin_desktop::start_on(&config, common::today())
+    let storage = bin_desktop::start_on(&config, None, common::today())
         .storage()
         .expect("the Ledger starts again");
     let mut ui = Harness::with_storage(app, storage);
@@ -191,7 +191,7 @@ fn a_leafs_first_child_keeps_its_splits_bill_plans_and_payee_defaults_after_a_re
     let config = new_ledger(&dir.path().join("ledger.pldb"));
 
     let (groceries, splits, split_cells, plan_rows, payees_before) = {
-        let mut storage = bin_desktop::start_on(&config, common::today())
+        let mut storage = bin_desktop::start_on(&config, None, common::today())
             .storage()
             .expect("a new Ledger starts");
         let writer = storage.writer.clone();
@@ -234,7 +234,7 @@ fn a_leafs_first_child_keeps_its_splits_bill_plans_and_payee_defaults_after_a_re
         (groceries, splits, split_rows, plan_rows, payees_before)
     };
 
-    let storage = bin_desktop::start_on(&config, common::today())
+    let storage = bin_desktop::start_on(&config, None, common::today())
         .storage()
         .expect("the Ledger starts again");
     let supermarket = category_id(&storage, "Supermarket");

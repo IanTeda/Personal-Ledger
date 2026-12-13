@@ -51,7 +51,10 @@ pub(super) struct RootRouter<'a, 'b> {
     state: &'a mut ShellState,
     view_x_scroll_handle: &'a ScrollHandle,
     documents_state: &'a mut Option<DocumentsState>,
-    last_ledger_forgotten: &'a mut bool,
+    /// The Ledger file the state file remembers, which `:open`, `:new` and `:close` change.
+    last_ledger: &'a mut Option<std::path::PathBuf>,
+    /// Where the state file lives, `None` for nowhere to save.
+    state_file: Option<&'a Path>,
     /// Set when a Ledger is installed or closed, so `with_router` rebuilds the palette's Commands
     /// once after the input rather than after every one.
     ledger_swapped: &'a mut bool,
@@ -233,14 +236,13 @@ impl ShellRouter for RootRouter<'_, '_> {
         crate::input::close_ledger(self.cx);
         // Dropped here, once the failures are read: the writer flushes again, which finds nothing.
         drop(open);
-        *self.last_ledger_forgotten = true;
         self.settings
             .update(self.cx, |view, cx| view.close_ledger(cx));
         self.settings.update(self.cx, |view, cx| {
             view.assistants_ledger(lib_assistant::presenter::LedgerState::Closed, None, cx);
             view.price_sources_ledger(None, cx);
         });
-        self.set_last_ledger(None);
+        self.remember_last_ledger(None);
     }
 
     /// Runs `run`'s effect on its destination, which the Shell has shown: one exhaustive match over
@@ -423,7 +425,7 @@ impl RootRouter<'_, '_> {
     /// next start. The Shell lands on its Dashboard.
     fn swap_in_ledger(&mut self, path: &Path, storage: Storage) {
         self.install_ledger(LedgerFile::opened(path.to_path_buf(), storage));
-        self.set_last_ledger(Some(path.to_path_buf()));
+        self.remember_last_ledger(Some(path.to_path_buf()));
     }
 
     /// Opens `ledger` as the Open Ledger, building everything on it under the `[keybindings]` in
@@ -455,7 +457,6 @@ impl RootRouter<'_, '_> {
                 );
             });
         }
-        *self.last_ledger_forgotten = false;
         *self.ledger_swapped = true;
         // The Views that read their keys and Display Preferences after construction take
         // `[keybindings]` and the Preferences here, so the Open Ledger comes up under them whoever
@@ -499,10 +500,23 @@ impl RootRouter<'_, '_> {
         }
     }
 
-    /// Tells the General page which Ledger file the state file will remember at quit.
-    fn set_last_ledger(&mut self, last_ledger: Option<std::path::PathBuf>) {
-        self.settings
-            .update(self.cx, |view, cx| view.set_last_ledger(last_ledger, cx));
+    /// Remembers `last_ledger` as the Ledger file On start reopens: written into the state file
+    /// now, not only at quit, so a crash or a kill still reopens it (#1928), and shown on the
+    /// General page. Nothing is written when it is the one already remembered. A failed write is
+    /// logged; the quit save tries again.
+    pub(super) fn remember_last_ledger(&mut self, last_ledger: Option<std::path::PathBuf>) {
+        self.settings.update(self.cx, |view, cx| {
+            view.set_last_ledger(last_ledger.clone(), cx);
+        });
+        if *self.last_ledger == last_ledger {
+            return;
+        }
+        if let Err(error) =
+            crate::persistence::remember_last_ledger(self.state_file, last_ledger.as_deref())
+        {
+            tracing::warn!(%error, "Failed to remember the last Ledger in the state file");
+        }
+        *self.last_ledger = last_ledger;
     }
 
     /// A module Command on its page, which the Shell has shown (Settings' page, opened here with
@@ -705,7 +719,8 @@ impl Root {
             state,
             view_x_scroll_handle,
             documents_state,
-            last_ledger_forgotten,
+            last_ledger,
+            state_file,
             keybindings,
             price_sources,
             creation,
@@ -718,7 +733,8 @@ impl Root {
             state,
             view_x_scroll_handle,
             documents_state,
-            last_ledger_forgotten,
+            last_ledger,
+            state_file: state_file.as_deref(),
             ledger_swapped: &mut ledger_swapped,
             keybindings,
             price_sources,

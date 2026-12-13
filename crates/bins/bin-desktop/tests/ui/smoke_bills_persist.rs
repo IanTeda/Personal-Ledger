@@ -64,7 +64,7 @@ fn a_skipped_bill_is_still_skipped_after_a_restart(app: &mut TestAppContext) {
     let config = new_ledger(&dir.path().join("ledger.pldb"));
 
     let (rows, skipped_before) = {
-        let storage = bin_desktop::start_on(&config, common::today())
+        let storage = bin_desktop::start_on(&config, None, common::today())
             .storage()
             .expect("a new Ledger starts");
         let writer = storage.writer.clone();
@@ -81,7 +81,7 @@ fn a_skipped_bill_is_still_skipped_after_a_restart(app: &mut TestAppContext) {
         (rows, after)
     };
 
-    let storage = bin_desktop::start_on(&config, common::today())
+    let storage = bin_desktop::start_on(&config, None, common::today())
         .storage()
         .expect("the Ledger starts again");
     let mut ui = Harness::with_storage(app, storage);
@@ -98,7 +98,7 @@ fn a_bill_paid_directly_is_still_paid_with_its_transaction_after_a_restart(
     let config = new_ledger(&dir.path().join("ledger.pldb"));
 
     let (rows, telstra_paid) = {
-        let storage = bin_desktop::start_on(&config, common::today())
+        let storage = bin_desktop::start_on(&config, None, common::today())
             .storage()
             .expect("a new Ledger starts");
         let writer = storage.writer.clone();
@@ -127,7 +127,7 @@ fn a_bill_paid_directly_is_still_paid_with_its_transaction_after_a_restart(
         (rows, telstra_paid)
     };
 
-    let storage = bin_desktop::start_on(&config, common::today())
+    let storage = bin_desktop::start_on(&config, None, common::today())
         .storage()
         .expect("the Ledger starts again");
     let mut ui = Harness::with_storage(app, storage);

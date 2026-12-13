@@ -26,3 +26,15 @@ fn the_close_button_quits_with_no_ledger_open(app: &mut TestAppContext) {
 
     assert_eq!(quits.get(), 1);
 }
+
+/// A desktop's own close button, outside the window's drawing, reaches the Desktop as the window
+/// manager's close request: the same one `Quit`, the window kept for the quit save (#1928).
+#[gpui::test]
+fn the_desktops_close_button_quits_once(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    let quits = ui.count_quits();
+
+    assert!(!ui.close_window());
+
+    assert_eq!(quits.get(), 1);
+}

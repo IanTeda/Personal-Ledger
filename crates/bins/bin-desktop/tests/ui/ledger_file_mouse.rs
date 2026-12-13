@@ -79,7 +79,7 @@ impl Folder {
 
 /// The Shell as start-up leaves it on `path`, browsing `folder`.
 fn started_on<'a>(app: &'a mut TestAppContext, folder: &Folder, path: &Path) -> Harness<'a> {
-    let started = bin_desktop::start_on(&config_for(path), common::today());
+    let started = bin_desktop::start_on(&config_for(path), None, common::today());
     assert!(matches!(started, Started::Opened { .. }));
     let mut ui = Harness::starting(app, started, PersistedState::default());
     ui.browse_from(folder.path());
@@ -124,7 +124,7 @@ fn a_file_opened_by_click_lands_on_the_dashboard_whatever_start_view_says(
     app: &mut TestAppContext,
 ) {
     let folder = Folder::new();
-    let started = bin_desktop::start_on(&config_for(&folder.household()), common::today());
+    let started = bin_desktop::start_on(&config_for(&folder.household()), None, common::today());
     let mut config = lib_config::Config::default();
     config.general.start_view = lib_core::StartView::Noun("bills".into());
     let mut ui = Harness::starting_with(app, started, PersistedState::default(), &config);
@@ -564,14 +564,20 @@ fn a_ledger_opened_by_click_after_close_is_remembered_again(app: &mut TestAppCon
     let folder = Folder::new();
     let mut ui = started_on(app, &folder, &folder.household());
     ui.press(": c l o s e enter");
-    assert!(ui.read(|shell| shell.last_ledger_forgotten()));
+    assert_eq!(
+        ui.read(|shell| shell.last_ledger().map(Path::to_path_buf)),
+        None
+    );
 
     ui.click("no-ledger-open");
     ui.click("explorer-row-1");
     ui.click("explorer-open");
 
     assert_eq!(ui.ledger_path(), Some(folder.business()));
-    assert!(!ui.read(|shell| shell.last_ledger_forgotten()));
+    assert_eq!(
+        ui.read(|shell| shell.last_ledger().map(Path::to_path_buf)),
+        Some(folder.business())
+    );
 }
 
 #[gpui::test]
@@ -723,7 +729,7 @@ fn clicking_the_ledger_fields_creates_with_them(app: &mut TestAppContext) {
     assert_eq!(ui.ledger_path(), Some(path.clone()));
     ui.press(": c l o s e enter");
     drop(ui);
-    let storage = bin_desktop::start_on(&config_for(&path), common::today())
+    let storage = bin_desktop::start_on(&config_for(&path), None, common::today())
         .storage()
         .expect("the created Ledger opens");
     let ledger = storage.ledger.row();

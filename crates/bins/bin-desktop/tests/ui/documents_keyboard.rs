@@ -352,7 +352,7 @@ fn a_skip_is_gone_after_a_restart(app: &mut TestAppContext) {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let config = common::new_ledger(&dir.path().join("ledger.pldb"));
     {
-        let storage = bin_desktop::start_on(&config, common::today())
+        let storage = bin_desktop::start_on(&config, None, common::today())
             .storage()
             .expect("a new Ledger starts");
         let writer = storage.writer.clone();
@@ -371,7 +371,7 @@ fn a_skip_is_gone_after_a_restart(app: &mut TestAppContext) {
         bin_desktop::quit(&writer);
     }
 
-    let storage = bin_desktop::start_on(&config, common::today())
+    let storage = bin_desktop::start_on(&config, None, common::today())
         .storage()
         .expect("the Ledger starts again");
     let mut ui = Harness::with_storage(app, storage);
@@ -812,7 +812,7 @@ fn question_mark_lists_the_documents_keys_under_their_own_heading(app: &mut Test
 fn deleting_a_linked_payee_drops_its_link_and_keeps_the_document(app: &mut TestAppContext) {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let config = common::new_ledger(&dir.path().join("ledger.pldb"));
-    let storage = bin_desktop::start_on(&config, common::today())
+    let storage = bin_desktop::start_on(&config, None, common::today())
         .storage()
         .expect("a new Ledger starts");
     let writer = storage.writer.clone();

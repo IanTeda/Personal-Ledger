@@ -84,6 +84,7 @@ mod smoke_documents_persist;
 mod smoke_institutions_persist;
 mod smoke_inventory_persist;
 mod smoke_ledger_create_persist;
+mod smoke_ledger_reopen;
 mod smoke_payees_persist;
 mod smoke_tags_persist;
 mod smoke_units_persist;

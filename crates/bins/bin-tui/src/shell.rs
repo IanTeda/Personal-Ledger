@@ -233,9 +233,16 @@ pub struct Shell {
     ledger_file: Option<PathBuf>,
     /// How each Open Ledger builds its price feed; `None` fetches nothing (ADR-0062).
     price_feeds: Option<crate::price_feed::Feeds>,
-    /// The Open Ledger's file as the Shell quit, which `main` remembers for On start (ADR-0051).
-    /// `None` until then, and when no Ledger was open.
-    quit_ledger: Option<PathBuf>,
+    /// The Ledger file the state file remembers for On start (ADR-0051): the Open Ledger's, else
+    /// the one remembered at start (kept when it failed to open), `None` after `:close`. Written
+    /// into the state file each time it changes, so a crash still reopens it (#1928).
+    last_ledger: Option<PathBuf>,
+    /// Where `tui-state.json` lives, `None` for nowhere to save: `main` hands it the platform's, a
+    /// test one in a tempdir.
+    state_file: Option<PathBuf>,
+    /// Whether the terminal hung up or the TUI was asked to end ([`Action::HangUp`]), so `main`
+    /// logs an error the gone terminal can't show.
+    hung_up: bool,
     /// The View showing as the Shell quit, by the word Start view's `last` reads back (ADR-0053).
     /// `None` until then, and for a View Start view can't name.
     quit_view: Option<&'static str>,
@@ -328,7 +335,9 @@ impl Shell {
             ledger: None,
             ledger_file: None,
             price_feeds: None,
-            quit_ledger: None,
+            last_ledger: None,
+            state_file: None,
+            hung_up: false,
             quit_view: None,
             keybindings,
         };
@@ -342,11 +351,19 @@ impl Shell {
         self
     }
 
+    /// Keeps the TUI's state in the file at `path` (`main`'s is [`crate::state::state_file_path`]),
+    /// or nowhere with `None`, as a Shell built without one: the last Ledger is written there as a
+    /// Ledger opens or closes, and the quit saves the View too.
+    pub fn with_state_file(mut self, path: Option<PathBuf>) -> Self {
+        self.state_file = path;
+        self
+    }
+
     /// Starts with a Ledger open on `stores`, named `path`, with no writer to flush: for a test that
     /// needs an Open Ledger but not a Ledger file.
     pub fn with_open_ledger(mut self, path: impl Into<PathBuf>, stores: Stores) -> Self {
         let ledger = self.open_ledger_on(path.into(), stores, None);
-        self.settings_values.borrow_mut().last_ledger = Some(ledger.path.clone());
+        self.remember_ledger(Some(ledger.path.clone()));
         self.ledger = Some(ledger);
         self.refresh_palette_entries();
         self.tell_assistants();
@@ -355,8 +372,12 @@ impl Shell {
 
     /// Opens the Ledger file On start names, as `:open <path>` would: the configured `file` if
     /// there is one, else, under Reopen last Ledger, `remembered`, the one open at the last quit.
-    /// A file that won't open raises the Error Toast and leaves no Ledger open.
+    /// A file that won't open raises the Error Toast and leaves no Ledger open, and `remembered`
+    /// stays remembered, so the next start tries it again.
     pub fn open_on_start(&mut self, remembered: Option<&Path>) {
+        // Already in the state file, so only shown, not written again.
+        self.last_ledger = remembered.map(Path::to_path_buf);
+        self.settings_values.borrow_mut().last_ledger = self.last_ledger.clone();
         let on_start = self.settings_values.borrow().configuration.on_start;
         if let Some(path) =
             lib_core::ledger_to_open(on_start, self.ledger_file.as_deref(), remembered)
@@ -365,9 +386,31 @@ impl Shell {
         }
     }
 
-    /// The Ledger file open as the Shell quit, or `None` when none was.
-    pub fn quit_ledger(&self) -> Option<&Path> {
-        self.quit_ledger.as_deref()
+    /// The Ledger file the state file remembers for On start: the Open Ledger's, else the one
+    /// remembered at start, `None` after `:close`.
+    pub fn last_ledger(&self) -> Option<&Path> {
+        self.last_ledger.as_deref()
+    }
+
+    /// Whether the terminal hung up or the TUI was asked to end.
+    pub fn hung_up(&self) -> bool {
+        self.hung_up
+    }
+
+    /// Remembers `ledger` as the Ledger file On start reopens, writing it into the state file now,
+    /// not only at quit (#1928), and shows it on Settings › General. Nothing is written when it is
+    /// the one already remembered. A failed write is logged; the quit save tries again.
+    fn remember_ledger(&mut self, ledger: Option<PathBuf>) {
+        self.settings_values.borrow_mut().last_ledger = ledger.clone();
+        if self.last_ledger == ledger {
+            return;
+        }
+        if let Err(error) =
+            crate::state::remember_ledger(self.state_file.as_deref(), ledger.as_deref())
+        {
+            tracing::warn!(%error, "Failed to remember the last Ledger in the TUI's state file");
+        }
+        self.last_ledger = ledger;
     }
 
     /// Lands on the View Start view names, after [`Self::open_on_start`]: `last` reads
@@ -717,7 +760,7 @@ impl Shell {
                 // The palette's entries are set once, below, once the new Ledger is in place.
                 self.end_ledger();
                 tracing::info!(path = %ledger.path.display(), "Opened the Ledger file");
-                self.settings_values.borrow_mut().last_ledger = Some(ledger.path.clone());
+                self.remember_ledger(Some(ledger.path.clone()));
                 self.ledger = Some(ledger);
                 self.refresh_palette_entries();
                 self.tell_assistants();
@@ -762,7 +805,6 @@ impl Shell {
             self.report_last_failed_writes(&ledger);
             tracing::info!(path = %ledger.path.display(), "Closed the Ledger file");
         }
-        self.settings_values.borrow_mut().last_ledger = None;
         self.tell_assistants();
     }
 
@@ -864,20 +906,50 @@ impl Shell {
         ran
     }
 
-    /// Remembers the View showing for Start view and the Open Ledger's file for On start, then
-    /// closes it: the writer's thread dies
-    /// with the process, so the last writes land before it does.
-    fn quit(&mut self) {
+    /// The quit: closes the Open Ledger, so its last writes land before the writer's thread dies
+    /// with the process, then saves the View showing for Start view and the last Ledger for On
+    /// start to the state file, from the one value the Ledger's opening and closing kept. `run`
+    /// calls it however the event loop ended, a hang-up or an error included; a test calls it in
+    /// place of `run`. A write that failed since the last tick is reported in the log alone.
+    #[doc(hidden)]
+    pub fn quit(&mut self) {
         self.quit_view = crate::start_view::noun(self.view.id());
-        self.quit_ledger = self.ledger.as_ref().map(|ledger| ledger.path.clone());
         self.close_ledger();
         // Cancels the Assistants' server, giving in-flight responses its grace (ADR-0068).
         self.assistants.borrow().stop();
+        let state = crate::state::TuiState {
+            last_ledger: self.last_ledger.clone(),
+            last_view: self.quit_view.map(str::to_string),
+        };
+        if let Err(error) = crate::state::save(self.state_file.as_deref(), &state) {
+            tracing::error!(%error, "Failed to save the TUI's state at quit");
+        }
+    }
+
+    /// Sends [`Action::HangUp`] through the Shell's action channel, as the event loop's signal
+    /// listener does on `SIGHUP` or `SIGTERM`.
+    #[doc(hidden)]
+    pub fn hang_up(&self) {
+        // The receiver is the Shell's own, so this fails only on a bug; the quit then never runs,
+        // which the log must say.
+        if let Err(error) = self.action_tx.send(Action::HangUp) {
+            tracing::error!(%error, "The hang-up couldn't reach the Shell; it won't quit cleanly");
+        }
+    }
+
+    /// Runs every Action waiting on the Shell's action channel, as the event loop takes them, for
+    /// a test that sent one without a terminal.
+    #[doc(hidden)]
+    pub fn handle_pending_actions(&mut self) {
+        while let Ok(action) = self.action_rx.try_recv() {
+            self.update(action);
+        }
     }
 
     async fn event_loop(&mut self) -> crate::Result<()> {
         let mut tui = Tui::new()?;
         let mut events = EventHandler::new(TICK_RATE);
+        let mut hang_ups = HangUps::listen();
 
         tui.draw(|frame| self.draw(frame))?;
 
@@ -897,6 +969,14 @@ impl Shell {
                     },
                     None => continue,
                 },
+                () = hang_ups.next() => {
+                    // Noted now, not when the Action is taken: a draw on the gone terminal can end
+                    // the loop first, and `main` must still log that error rather than show it.
+                    self.hung_up = true;
+                    // Through the action channel, as every other quit reaches `update`.
+                    self.hang_up();
+                    continue;
+                }
                 Some(action) = self.action_rx.recv() => action,
                 Some(call) = next_write(self.assistant_writes.as_mut()) => {
                     self.run_assistant_write(call);
@@ -1630,6 +1710,8 @@ impl Shell {
         match action {
             Action::Quit => self.should_quit = true,
             Action::GracefulQuit => self.should_quit = true,
+            // `hung_up` is noted as the signal arrives, before this is taken (`event_loop`).
+            Action::HangUp => self.should_quit = true,
             Action::Tick => {
                 if self.popup_open() {
                     self.toasts.pause();
@@ -1761,7 +1843,11 @@ impl Shell {
             // Ledger, so no view shows a Ledger that has closed.
             Action::OpenLedger(path) => self.open_ledger(path),
             Action::NewLedger(path) => self.new_ledger(path),
-            Action::CloseLedger => self.close_ledger(),
+            // `:close` leaves no Ledger to remember, so the next start opens none.
+            Action::CloseLedger => {
+                self.close_ledger();
+                self.remember_ledger(None);
+            }
             Action::NoLedgerOpen => {
                 self.status_message = Some(crate::msg::tui_status_no_ledger_open(
                     OPEN_COMMAND,
@@ -2992,6 +3078,58 @@ pub(crate) enum TuiRun {
     Kept,
 }
 
+/// The event loop's signal listener: `SIGHUP`, which the terminal sends as its window closes or
+/// its session logs out, and `SIGTERM`, which a shutdown or `kill` sends. Either ends the TUI as
+/// `:exit` does (#1928); without it the default action ends the process before the quit runs.
+struct HangUps {
+    #[cfg(unix)]
+    hangup: Option<tokio::signal::unix::Signal>,
+    #[cfg(unix)]
+    terminate: Option<tokio::signal::unix::Signal>,
+}
+
+impl HangUps {
+    /// Listens for both signals. One that can't be listened for is logged and left to its default.
+    fn listen() -> Self {
+        #[cfg(unix)]
+        {
+            use tokio::signal::unix::{SignalKind, signal};
+            let listen = |kind: SignalKind| {
+                signal(kind)
+                    .inspect_err(|error| {
+                        tracing::warn!(%error, ?kind, "Can't listen for a signal; it ends the TUI unsaved");
+                    })
+                    .ok()
+            };
+            Self {
+                hangup: listen(SignalKind::hangup()),
+                terminate: listen(SignalKind::terminate()),
+            }
+        }
+        #[cfg(not(unix))]
+        Self {}
+    }
+
+    /// Waits for the next hang-up or termination; never, with nothing listened for.
+    async fn next(&mut self) {
+        #[cfg(unix)]
+        {
+            async fn received(signal: Option<&mut tokio::signal::unix::Signal>) -> Option<()> {
+                match signal {
+                    Some(signal) => signal.recv().await,
+                    None => std::future::pending().await,
+                }
+            }
+            tokio::select! {
+                Some(()) = received(self.hangup.as_mut()) => return,
+                Some(()) = received(self.terminate.as_mut()) => return,
+                else => {}
+            }
+        }
+        std::future::pending::<()>().await;
+    }
+}
+
 /// What `effect` runs, with the palette's `arguments` and under `config`: the one table both the
 /// palette's run ([`Shell::run_effect`], after its gate) and its "not yet built" answer
 /// (`crate::palette::not_yet_built`) read, so what the palette lists can't drift from what runs.
@@ -3836,16 +3974,29 @@ mod tests {
     }
 
     #[test]
+    fn a_hang_up_quits_through_the_action_channel() {
+        crate::locale::init_for_tests();
+        let mut shell = opened();
+        shell.hang_up();
+        assert!(
+            !shell.should_quit,
+            "nothing runs until the event loop takes it"
+        );
+        shell.handle_pending_actions();
+        assert!(shell.should_quit);
+    }
+
+    #[test]
     fn quitting_remembers_the_open_ledger_and_close_then_quit_forgets_it() {
         crate::locale::init_for_tests();
         let mut shell = opened();
         shell.quit();
-        assert_eq!(shell.quit_ledger(), Some(Path::new("test.pldb")));
+        assert_eq!(shell.last_ledger(), Some(Path::new("test.pldb")));
 
         let mut shell = opened();
         shell.update(Action::CloseLedger);
         shell.quit();
-        assert_eq!(shell.quit_ledger(), None);
+        assert_eq!(shell.last_ledger(), None);
     }
 
     #[test]

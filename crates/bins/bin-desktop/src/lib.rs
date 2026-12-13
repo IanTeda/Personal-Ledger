@@ -142,13 +142,22 @@ pub fn start(config: &lib_config::Config, clock: lib_core::Clock) -> Started {
     let general = config.general_config();
     let (requested_locale, locale_source) = general.resolved_locale();
     locale::init(requested_locale, locale_source, general.system_locale());
-    start_on(config, clock.today())
+    start_on(
+        config,
+        persistence::state_file_path().as_deref(),
+        clock.today(),
+    )
 }
 
-/// [`start`] as of `today`, on the Locale already set, so a smoke test generates on the date its
-/// Shell is built for.
-pub fn start_on(config: &lib_config::Config, today: lib_core::Date) -> Started {
-    start_with(config, &persistence::load(), today)
+/// [`start`] as of `today`, on the Locale already set and the state file at `state_file` (`None`
+/// for none), so a smoke test generates on the date its Shell is built for and never reads the
+/// real state file.
+pub fn start_on(
+    config: &lib_config::Config,
+    state_file: Option<&std::path::Path>,
+    today: lib_core::Date,
+) -> Started {
+    start_with(config, &persistence::load(state_file), today)
 }
 
 /// [`start_on`] given the state file's `persisted` state, so a test needn't read the real one.
@@ -259,7 +268,7 @@ fn unopenable(path: &std::path::Path) -> Result<()> {
 /// The Settings page the state file remembers at quit: the one on show, unless no Ledger is open
 /// and the remembered one is a This Ledger page, which start-up swapped for General and a later
 /// start with a Ledger open should still restore.
-fn settings_page_at_quit(
+pub(crate) fn settings_page_at_quit(
     ledger_open: bool,
     showing: settings::SettingsPage,
     remembered: Option<&str>,
@@ -272,13 +281,37 @@ fn settings_page_at_quit(
     }
 }
 
-/// The Ledger file the state file remembers at quit: the one open, else the one remembered before,
-/// so a Ledger that failed to open is tried again at the next start.
-pub fn last_ledger_at_quit(
-    open: Option<&std::path::Path>,
-    remembered: Option<&std::path::Path>,
-) -> Option<std::path::PathBuf> {
-    open.or(remembered).map(std::path::Path::to_path_buf)
+/// Makes the window's close request, from the window manager or a desktop's close button, the
+/// same quit as `:exit`: it dispatches [`shell::Quit`] and keeps the window, so the window is still
+/// alive when the quit save runs (#1928). `gpui` otherwise removes the window first, and the quit
+/// hook then finds no window to save from. `run` registers it as the main window opens, and the
+/// Harness on its own window.
+pub fn close_quits(window: &gpui::Window, cx: &App) {
+    window.on_window_should_close(cx, |window, cx| {
+        window.dispatch_action(Box::new(shell::Quit), cx);
+        false
+    });
+}
+
+/// The Desktop's quit save, on the main window `window`: flushes the Open Ledger's writes and saves
+/// the state file with the window's geometry ([`shell::router::Root::save_at_quit`]). `run` calls it
+/// as the app quits; a window already gone is logged, never dropped.
+pub fn save_at_quit(window: gpui::WindowHandle<shell::router::Root>, cx: &mut App) {
+    let saved = window.update(cx, |shell, window, cx| {
+        let bounds = window.bounds();
+        shell.save_at_quit(
+            WindowGeometry {
+                x: f32::from(bounds.origin.x),
+                y: f32::from(bounds.origin.y),
+                width: f32::from(bounds.size.width),
+                height: f32::from(bounds.size.height),
+            },
+            cx,
+        );
+    });
+    if let Err(error) = saved {
+        tracing::error!(%error, "The main window was gone at quit: no flush, no state saved");
+    }
 }
 
 /// The Desktop's quit: commits the writes still queued, since the writer thread dies with the
@@ -300,7 +333,6 @@ pub fn run(
     started: Started,
     clock: lib_core::Clock,
 ) {
-    let opened = started.path().map(std::path::Path::to_path_buf);
     let (ledger, failure) = match started {
         Started::Opened { path, storage } => (
             Some(shell::router::LedgerFile::opened(path, *storage)),
@@ -316,21 +348,10 @@ pub fn run(
     // `noun`/window geometry survive restart (`docs/ux/desktop-mockups/README.md`'s "State
     // machine"), the noun for Start view's `last`; everything else in `NavState` starts fresh every
     // launch, so there's nothing else to seed here. A device's settings are Configuration (ADR-0053), not state.
-    let persisted = persistence::load();
+    let state_file = persistence::state_file_path();
+    let persisted = persistence::load(state_file.as_deref());
     let device_settings = config.clone();
     let device_writer = config.writer().clone();
-    // The file `start` opened, else the one remembered before, which the General page shows. The
-    // state file keeps the one open at quit, which `:open` may have changed, for On start.
-    let last_ledger = last_ledger_at_quit(opened.as_deref(), persisted.last_ledger.as_deref());
-    let remembered_ledger = persisted.last_ledger.clone();
-    // What the state file holds that only a Ledger open at quit replaces.
-    let remembered_settings_page = persisted.settings_page.clone();
-    let remembered = (
-        persisted.noun,
-        persisted.documents_mode.clone(),
-        persisted.documents_scope.clone(),
-        persisted.documents_sort.clone(),
-    );
 
     // Set once by `start`; the Locale never changes at runtime.
     let locale = locale::info().effective;
@@ -422,6 +443,8 @@ pub fn run(
                     // as soon as the window opens -- nothing else in the window competes
                     // for it yet.
                     window.focus(&focus_handle);
+                    // The window manager's close quits as `:exit` does, so the quit save runs.
+                    close_quits(window, cx);
                     // System follows the OS light/dark setting live. Held for the window's
                     // life, which is the app's, hence `detach()`.
                     window
@@ -436,6 +459,7 @@ pub fn run(
                         ));
                         let mut shell = shell::router::build(
                             persisted,
+                            state_file,
                             device_settings.general.start_view(),
                             device,
                             shell::router::ShellBindings { keybindings },
@@ -453,7 +477,6 @@ pub fn run(
                             focus_handle,
                             cx,
                         );
-                        shell.set_last_ledger(last_ledger, cx);
                         if let Some((path, error)) = &failure {
                             shell.ledger_open_failed(path, error);
                         }
@@ -471,69 +494,13 @@ pub fn run(
                 }
             };
 
-            // No action mutates `NavState` yet (the keybinding/rail-toggle tickets do), so this
-            // currently ever only re-saves whatever `persistence::load` produced -- registered now
-            // anyway so the mechanism is real and exercised, rather than added later as an
-            // afterthought. `on_app_quit`'s `Subscription` must outlive this closure to stay
-            // registered, hence `detach()` (mirroring `cx.spawn(..).detach()` elsewhere in this
-            // crate) rather than binding and dropping it.
+            // The one quit save, which `:exit`, the close button and the window manager's close
+            // all reach through `Quit` (`close_quits`). `on_app_quit`'s `Subscription` must outlive
+            // this closure to stay registered, hence `detach()`.
             cx.on_app_quit(move |cx| {
                 // Cancels the Assistants' server, giving in-flight responses its grace (ADR-0068).
                 assistant::stop(cx);
-                let _ = window_handle.update(cx, |shell, window, cx| {
-                    // The writer thread dies with the process, so the Open Ledger's writes land first.
-                    shell.flush_ledger();
-                    let bounds = window.bounds();
-                    // With no Ledger open the Shell has no Documents page, so the Documents state
-                    // the state file remembers stays, and so does its noun unless Settings is
-                    // showing (`start_view::noun_at_quit`), for Start view's `last`.
-                    let (noun, documents_mode, documents_scope, documents_sort) =
-                        match shell.documents_persisted(cx) {
-                            Some((mode, scope, sort)) => (
-                                shell.nav().noun(),
-                                Some(mode.id().to_string()),
-                                Some(scope.id()),
-                                Some(sort.id().to_string()),
-                            ),
-                            None => {
-                                let (noun, mode, scope, sort) = remembered.clone();
-                                (
-                                    start_view::noun_at_quit(
-                                        shell.ledger_open(),
-                                        shell.nav().noun(),
-                                        noun,
-                                    ),
-                                    mode,
-                                    scope,
-                                    sort,
-                                )
-                            }
-                        };
-                    let state = PersistedState {
-                        noun,
-                        settings_page: Some(settings_page_at_quit(
-                            shell.ledger_open(),
-                            shell.settings_page(cx),
-                            remembered_settings_page.as_deref(),
-                        )),
-                        explorer_filters: shell.explorer_filters(),
-                        documents_mode,
-                        documents_scope,
-                        documents_sort,
-                        window: Some(WindowGeometry {
-                            x: f32::from(bounds.origin.x),
-                            y: f32::from(bounds.origin.y),
-                            width: f32::from(bounds.size.width),
-                            height: f32::from(bounds.size.height),
-                        }),
-                        last_ledger: if shell.last_ledger_forgotten() {
-                            None
-                        } else {
-                            last_ledger_at_quit(shell.ledger_path(), remembered_ledger.as_deref())
-                        },
-                    };
-                    let _ = persistence::save(&state);
-                });
+                save_at_quit(window_handle, cx);
                 async {}
             })
             .detach();
@@ -752,20 +719,6 @@ mod tests {
             settings_page_at_quit(true, SettingsPage::General, Some("units")),
             "general"
         );
-    }
-
-    #[test]
-    fn a_ledger_that_failed_to_open_is_still_remembered_at_quit() {
-        let remembered = Path::new("/x/last.pldb");
-        assert_eq!(
-            last_ledger_at_quit(None, Some(remembered)).as_deref(),
-            Some(remembered)
-        );
-        assert_eq!(
-            last_ledger_at_quit(Some(Path::new("/x/open.pldb")), Some(remembered)).as_deref(),
-            Some(Path::new("/x/open.pldb"))
-        );
-        assert_eq!(last_ledger_at_quit(None, None), None);
     }
 
     /// A Ledger `:new` created but that then won't open is removed, so no file is left behind

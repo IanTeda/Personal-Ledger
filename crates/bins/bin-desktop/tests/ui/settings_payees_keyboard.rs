@@ -199,7 +199,7 @@ fn a_delete_the_files_foreign_keys_refuse_puts_the_payee_back_with_an_error_toas
 ) {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let config = common::new_ledger(&dir.path().join("ledger.pldb"));
-    let mut storage = bin_desktop::start_on(&config, common::today())
+    let mut storage = bin_desktop::start_on(&config, None, common::today())
         .storage()
         .expect("a new Ledger starts");
     let writer = storage.writer.clone();

@@ -175,6 +175,10 @@ pub enum Action {
     /// `Quit` today, but through its own variant so a future confirm-before-quit check (once
     /// any view holds dirty/unsaved state) can be inserted without re-plumbing the keybinding.
     GracefulQuit,
+    /// The terminal hung up (`SIGHUP`, as closing its window or logging out sends) or the TUI was
+    /// asked to end (`SIGTERM`): the same quit as `:exit`, so the Open Ledger's writes land and the
+    /// state file is saved (#1928). The event loop's signal listener sends it.
+    HangUp,
     /// A key a `View` (or `Shell`, for the Category popup's own text-editing keys) handled
     /// entirely by mutating local state directly, with nothing further to relay — distinct
     /// from returning `None`, which `Shell::run`'s event loop treats as "nothing happened" and

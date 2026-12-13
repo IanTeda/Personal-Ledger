@@ -21,7 +21,8 @@ use lib_shell::ExplorerFilters;
 /// `APPLICATION_NAME` convention (`crates/libs/lib-config/src/ledger.rs`).
 const APPLICATION_NAME: &str = "personal-ledger";
 
-const STATE_FILE_NAME: &str = "desktop-state.json";
+/// The state file's name in its directory.
+pub const STATE_FILE_NAME: &str = "desktop-state.json";
 
 /// A window's position and size, in logical pixels. Not `gpui::Bounds<Pixels>` directly --
 /// that type isn't `serde`-serializable, and decoupling the persisted format from `gpui`'s
@@ -60,8 +61,9 @@ pub struct PersistedState {
     #[serde(default)]
     pub documents_sort: Option<String>,
     pub window: Option<WindowGeometry>,
-    /// The Ledger file open when the Desktop last quit, which On start's Reopen last Ledger
-    /// opens. `None` when none was.
+    /// The Ledger file open last, which On start's Reopen last Ledger opens: written as a Ledger
+    /// opens and cleared as `:close` leaves none (#1928), and again at quit. A remembered file
+    /// that failed to open at start stays. `None` when none is.
     #[serde(default)]
     pub last_ledger: Option<PathBuf>,
 }
@@ -117,12 +119,10 @@ fn migrate_removed_noun(mut state: serde_json::Value) -> serde_json::Value {
     state
 }
 
-/// Loads from the real platform state file (see [`state_file_path`]), or the default state if
-/// the platform has no usable directory.
-pub fn load() -> PersistedState {
-    state_file_path()
-        .map(|path| load_from(&path))
-        .unwrap_or_default()
+/// Loads from the state file at `path` (the app's is [`state_file_path`]), or the default state
+/// when there is none: `None`, a platform with no usable directory.
+pub fn load(path: Option<&Path>) -> PersistedState {
+    path.map(load_from).unwrap_or_default()
 }
 
 /// Saves `state` to `path`, creating its parent directory if needed.
@@ -135,14 +135,29 @@ pub fn save_to(path: &Path, state: &PersistedState) -> crate::Result<()> {
     Ok(())
 }
 
-/// Saves to the real platform state file (see [`state_file_path`]). A no-op (not an error) if
-/// the platform has no usable directory -- there's nowhere to put it, and losing restart
-/// persistence isn't worth failing shutdown over.
-pub fn save(state: &PersistedState) -> crate::Result<()> {
-    match state_file_path() {
-        Some(path) => save_to(&path, state),
+/// Saves to the state file at `path` (the app's is [`state_file_path`]). A no-op (not an error)
+/// with no `path`, a platform with no usable directory -- there's nowhere to put it, and losing
+/// restart persistence isn't worth failing shutdown over.
+pub fn save(path: Option<&Path>, state: &PersistedState) -> crate::Result<()> {
+    match path {
+        Some(path) => save_to(path, state),
         None => Ok(()),
     }
+}
+
+/// Writes `last_ledger` into the state file at `path`, keeping the rest of what it holds, as a
+/// Ledger opens or `:close` leaves none: a crash or a kill then still reopens the right Ledger at
+/// the next start. A no-op with no `path`, as [`save`] is.
+pub fn remember_last_ledger(path: Option<&Path>, last_ledger: Option<&Path>) -> crate::Result<()> {
+    let Some(path) = path else {
+        return Ok(());
+    };
+    let mut state = load_from(path);
+    if state.last_ledger.as_deref() == last_ledger {
+        return Ok(());
+    }
+    state.last_ledger = last_ledger.map(Path::to_path_buf);
+    save_to(path, &state)
 }
 
 #[cfg(test)]
@@ -294,5 +309,27 @@ mod tests {
         assert_eq!(loaded.noun, Noun::Settings);
         assert_eq!(loaded.settings_page.as_deref(), Some("payees"));
         assert!(loaded.window.is_some());
+    }
+
+    #[test]
+    fn remembering_the_last_ledger_keeps_the_rest_of_the_state_file() {
+        let dir = tempfile::tempdir().expect("tempdir should be creatable");
+        let path = dir.path().join(STATE_FILE_NAME);
+        std::fs::write(&path, r#"{"noun":"Bills","window":null}"#).expect("write should succeed");
+
+        remember_last_ledger(Some(&path), Some(Path::new("/x/a.pldb"))).expect("written");
+        let loaded = load_from(&path);
+        assert_eq!(loaded.noun, Noun::Bills);
+        assert_eq!(loaded.last_ledger.as_deref(), Some(Path::new("/x/a.pldb")));
+
+        remember_last_ledger(Some(&path), None).expect("written");
+        assert_eq!(load_from(&path).last_ledger, None);
+        assert_eq!(load_from(&path).noun, Noun::Bills);
+    }
+
+    #[test]
+    fn with_no_state_file_nothing_is_remembered_or_written() {
+        assert!(remember_last_ledger(None, Some(Path::new("/x/a.pldb"))).is_ok());
+        assert_eq!(load(None), PersistedState::default());
     }
 }

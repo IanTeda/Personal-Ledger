@@ -4,7 +4,8 @@
 mod common;
 
 use common::{
-    cold_shell, new_file, open_file, press, run_command, screen, shell_with_failures, type_text,
+    cold_shell, new_file, open_file, press, remembered, restarted, run_command, screen,
+    shell_with_failures, type_text,
 };
 use lib_database::{
     AccountsStore as _, CategoriesStore as _, Domain, InstitutionsStore as _, PayeesStore as _,
@@ -433,6 +434,64 @@ fn a_remembered_file_that_won_t_open_raises_an_error_toast_and_starts_with_none_
     );
     assert!(frame.contains("No Ledger open."), "{frame}");
     assert!(!path.exists(), "a failed open created the file");
+
+    let state = directory.path().join("tui-state.json");
+    let mut shell = cold_shell(None).with_state_file(Some(state.clone()));
+    shell.open_on_start(Some(&path));
+    shell.quit();
+    assert_eq!(
+        remembered(&state),
+        Some(path),
+        "still remembered, so the next start tries it again"
+    );
+}
+
+#[test]
+fn a_file_opened_is_remembered_before_any_quit() {
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let path = directory.path().join("household.pldb");
+    let state = directory.path().join("tui-state.json");
+    ledger_file(&path);
+    let mut shell = restarted(&state);
+
+    open_file(&mut shell, &path);
+
+    assert_eq!(remembered(&state), Some(path));
+}
+
+#[test]
+fn a_file_created_is_remembered_before_any_quit() {
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let path = directory.path().join("business.pldb");
+    let state = directory.path().join("tui-state.json");
+    let mut shell = restarted(&state);
+
+    new_file(&mut shell, &path);
+
+    assert_eq!(remembered(&state), Some(path.clone()));
+    let mut shell = restarted(&state);
+    let frame = screen(&mut shell);
+    assert!(
+        hint_bar(&frame).trim_end().ends_with("business.pldb"),
+        "a restart opens it:\n{frame}"
+    );
+}
+
+#[test]
+fn close_clears_the_remembered_file_so_a_restart_opens_none() {
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let path = directory.path().join("household.pldb");
+    let state = directory.path().join("tui-state.json");
+    ledger_file(&path);
+    let mut shell = restarted(&state);
+    open_file(&mut shell, &path);
+
+    run_command(&mut shell, "close");
+
+    assert_eq!(remembered(&state), None);
+    let mut shell = restarted(&state);
+    let frame = screen(&mut shell);
+    assert!(frame.contains("No Ledger open."), "{frame}");
 }
 
 #[test]

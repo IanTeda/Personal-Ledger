@@ -94,6 +94,21 @@ pub fn cold_shell(file: Option<&Path>) -> Shell {
     )
 }
 
+/// A `Shell` as `main` starts it, keeping its state in the file at `state` (never the real
+/// `tui-state.json`), then opening the Ledger On start names from what that file remembers: a
+/// restart, as [`cold_shell`] is a first start.
+pub fn restarted(state: &Path) -> Shell {
+    let mut shell = cold_shell(None).with_state_file(Some(state.to_path_buf()));
+    let kept = bin_tui::state::load_from(state);
+    shell.open_on_start(kept.last_ledger.as_deref());
+    shell
+}
+
+/// The Ledger file the state file at `state` remembers, as the next start reads it.
+pub fn remembered(state: &Path) -> Option<std::path::PathBuf> {
+    bin_tui::state::load_from(state).last_ledger
+}
+
 /// `shell`, its Settings writing Configuration to `personal-ledger.conf` in `dir` under the
 /// `env` given, as the user's own file and environment, so a test reads back what was saved.
 pub fn writing_config(

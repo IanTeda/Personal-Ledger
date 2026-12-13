@@ -3,7 +3,8 @@
 //! `personal-ledger.conf` (ADR-0053). The Desktop remembers its own in `desktop-state.json`.
 //!
 //! A small JSON file in the state directory, not `lib_config`'s INI: that is Configuration a
-//! person edits by hand, and this is state the TUI writes for itself at every quit. A file from a
+//! person edits by hand, and this is state the TUI writes for itself: the Ledger as it opens and
+//! closes, and both at every quit. A file from a
 //! release that kept Preferences here still loads; they are not migrated.
 
 use std::path::{Path, PathBuf};
@@ -22,8 +23,9 @@ const STATE_FILE_NAME: &str = "tui-state.json";
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TuiState {
-    /// The Ledger file open when the TUI last quit, which On start's Reopen last Ledger opens.
-    /// `None` when none was, so `:close` then quit forgets it.
+    /// The Ledger file open last, which On start's Reopen last Ledger opens: written as a Ledger
+    /// opens and cleared by `:close`, so `:close` then quit forgets it. A remembered file that
+    /// failed to open at start stays. `None` when none is.
     pub last_ledger: Option<PathBuf>,
     /// The View showing when the TUI last quit, by the word `start_view` spells it, which Start
     /// view's `last` lands on. `None` when it was one Start view can't name.
@@ -47,11 +49,10 @@ pub fn load_from(path: &Path) -> TuiState {
         .unwrap_or_default()
 }
 
-/// Loads from the platform's state file, or nothing kept when there is no state directory.
-pub fn load() -> TuiState {
-    state_file_path()
-        .map(|path| load_from(&path))
-        .unwrap_or_default()
+/// Loads from the state file at `path` (the TUI's is [`state_file_path`]), or nothing kept with
+/// no `path`, a platform with no state directory.
+pub fn load(path: Option<&Path>) -> TuiState {
+    path.map(load_from).unwrap_or_default()
 }
 
 /// Saves `state` to `path`, creating its directory if needed.
@@ -64,13 +65,28 @@ pub fn save_to(path: &Path, state: &TuiState) -> Result<()> {
     Ok(())
 }
 
-/// Saves to the platform's state file; with no state directory there is nowhere to keep it, which
-/// isn't worth failing the quit over.
-pub fn save(state: &TuiState) -> Result<()> {
-    match state_file_path() {
-        Some(path) => save_to(&path, state),
+/// Saves to the state file at `path`; with no `path` there is nowhere to keep it, which isn't
+/// worth failing the quit over.
+pub fn save(path: Option<&Path>, state: &TuiState) -> Result<()> {
+    match path {
+        Some(path) => save_to(path, state),
         None => Ok(()),
     }
+}
+
+/// Writes `last_ledger` into the state file at `path`, keeping the View it holds, as a Ledger opens
+/// or `:close` leaves none, so a crash or a kill still reopens the right Ledger (#1928). A no-op
+/// with no `path`, as [`save`] is.
+pub fn remember_ledger(path: Option<&Path>, last_ledger: Option<&Path>) -> Result<()> {
+    let Some(path) = path else {
+        return Ok(());
+    };
+    let mut state = load_from(path);
+    if state.last_ledger.as_deref() == last_ledger {
+        return Ok(());
+    }
+    state.last_ledger = last_ledger.map(Path::to_path_buf);
+    save_to(path, &state)
 }
 
 #[cfg(test)]
@@ -117,5 +133,24 @@ mod tests {
             load_from(&path).last_ledger,
             Some(PathBuf::from("/ledgers/a.pldb"))
         );
+    }
+
+    #[test]
+    fn remembering_the_ledger_keeps_the_view() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let path = dir.path().join(STATE_FILE_NAME);
+        std::fs::write(&path, r#"{ "last_view": "units" }"#).expect("write");
+
+        remember_ledger(Some(&path), Some(Path::new("/ledgers/a.pldb"))).expect("written");
+        assert_eq!(
+            load_from(&path),
+            TuiState {
+                last_ledger: Some(PathBuf::from("/ledgers/a.pldb")),
+                last_view: Some("units".into()),
+            }
+        );
+        remember_ledger(Some(&path), None).expect("written");
+        assert_eq!(load_from(&path).last_ledger, None);
+        assert!(remember_ledger(None, None).is_ok(), "nowhere to keep it");
     }
 }

@@ -65,3 +65,29 @@ fn quit_is_not_a_command(app: &mut TestAppContext) {
         "no `quit` row is listed"
     );
 }
+
+#[gpui::test]
+fn the_windows_close_request_quits_once_with_a_ledger_open(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    let quits = ui.count_quits();
+
+    let closed = ui.close_window();
+
+    assert!(!closed, "the window stays until the quit runs");
+    assert_eq!(
+        quits.get(),
+        1,
+        "the close request is the same quit as :exit"
+    );
+}
+
+#[gpui::test]
+fn the_windows_close_request_quits_once_with_no_ledger_open(app: &mut TestAppContext) {
+    let mut ui = Harness::without_ledger(app);
+    let quits = ui.count_quits();
+
+    let closed = ui.close_window();
+
+    assert!(!closed, "the window stays until the quit runs");
+    assert_eq!(quits.get(), 1);
+}

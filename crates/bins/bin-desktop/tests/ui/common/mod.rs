@@ -1,7 +1,8 @@
 //! Headless harness for the Desktop UI: repeats `lib::run`'s app-level setup, builds `Root`
 //! through the lib's `shell::router::build` with a fixed date and the Sample Ledger (`FakeStores::sample`), and offers
-//! key presses, selector clicks and read helpers. Nothing here opens a real window or touches
-//! `persistence`, so it runs in a sandbox with no GPU.
+//! key presses, selector clicks and read helpers. Nothing here opens a real window or touches the
+//! real state file (a Shell's is in its tempdir, or one a smoke test names), so it runs in a
+//! sandbox with no GPU.
 
 #![expect(
     clippy::expect_used,
@@ -189,6 +190,9 @@ pub struct Device<'c> {
     pub above: &'c str,
     /// Price Sources the user's file holds as start-up reads it, written there first (#1855).
     pub sources: Vec<lib_prices::PriceSourceRecord>,
+    /// The state file the Shell writes, for a smoke test that restarts on it; `None` for one in
+    /// the Harness's own tempdir. Never the real one.
+    pub state_file: Option<std::path::PathBuf>,
 }
 
 /// `text` written as `personal-ledger.conf` in `folder`, the folder `0700` and the file `0600`, as
@@ -619,6 +623,26 @@ impl<'a> Harness<'a> {
         )
     }
 
+    /// The Shell as `run` builds it on a restart: on what start-up made of the Ledger file
+    /// (`bin_desktop::start_on` on `state_file`), from the state file at `state_file`, which the
+    /// Shell then writes.
+    pub fn starting_from(
+        app: &'a mut TestAppContext,
+        started: bin_desktop::Started,
+        state_file: &std::path::Path,
+    ) -> Self {
+        let persisted = bin_desktop::persistence::load_from(state_file);
+        Self::starting_on(
+            app,
+            started,
+            persisted,
+            Device {
+                state_file: Some(state_file.to_path_buf()),
+                ..Device::default()
+            },
+        )
+    }
+
     /// As [`Harness::starting`], on `device`.
     pub fn starting_on(
         app: &'a mut TestAppContext,
@@ -680,6 +704,7 @@ impl<'a> Harness<'a> {
             file,
             above,
             sources,
+            state_file,
         } = device;
         let conf_dir = tempfile::tempdir().expect("a temporary directory");
         // Restricted as a configuration folder is, so the Price Sources written there are read.
@@ -724,11 +749,20 @@ impl<'a> Harness<'a> {
             lib_core::Clock::east_of_utc(move || *now.lock().expect("the test's clock lock"), 0)
         };
         let (stores, shared) = ledger.unzip();
+        let state_file = state_file.unwrap_or_else(|| {
+            conf_dir
+                .path()
+                .join(bin_desktop::persistence::STATE_FILE_NAME)
+        });
+        let window_handle = Rc::new(Cell::new(None));
         let (shell, cx) = app.add_window_view(|window, cx| {
             let focus_handle = cx.focus_handle();
             window.focus(&focus_handle);
+            bin_desktop::close_quits(window, cx);
+            window_handle.set(window.window_handle().downcast::<Root>());
             router::build(
                 persisted,
+                Some(state_file),
                 config.general.start_view(),
                 Rc::new(ConfiguredDevice::new(&config, writer)),
                 ShellBindings { keybindings },
@@ -743,6 +777,14 @@ impl<'a> Harness<'a> {
                 focus_handle,
                 cx,
             )
+        });
+        // A test platform's `quit` does nothing, so this stands in for `run`'s: the quit save, as
+        // the app's quit hook runs it. Deferred, since an action is dispatched inside the window.
+        let window_handle = window_handle.get().expect("the window's root is the Shell");
+        cx.update(|_, cx| {
+            cx.on_action(move |_: &bin_desktop::shell::Quit, cx| {
+                cx.defer(move |cx| bin_desktop::save_at_quit(window_handle, cx));
+            });
         });
         cx.run_until_parked();
         Self {
@@ -1258,14 +1300,36 @@ impl<'a> Harness<'a> {
         self.cx.debug_bounds(key).is_some()
     }
 
-    /// Reads from the Shell without mutating it.
+    /// Closes the window as the window manager would (`xdg_toplevel.close`), not through `:exit`,
+    /// then lets the `Quit` it asks for run the quit save. Whether the platform closed the window.
+    pub fn close_window(&mut self) -> bool {
+        let closed = self.cx.simulate_close();
+        self.cx.run_until_parked();
+        closed
+    }
+
+    /// The state file this Shell writes.
+    pub fn state_file(&mut self) -> std::path::PathBuf {
+        self.read(|shell| shell.state_file().map(std::path::Path::to_path_buf))
+            .expect("a Harness's Shell always has a state file")
+    }
+
+    /// What the state file holds now, as the next start would read it.
+    pub fn persisted(&mut self) -> PersistedState {
+        bin_desktop::persistence::load_from(&self.state_file())
+    }
+
     /// Counts each `Quit` the app is asked to quit with from now on. A test platform's `quit` does
     /// nothing, so this listener stands in for `run`'s, which quits; read it after the input.
     pub fn count_quits(&mut self) -> Rc<Cell<usize>> {
         let quits = Rc::new(Cell::new(0));
         let counted = quits.clone();
         self.cx.update(|_, cx| {
-            cx.on_action(move |_: &bin_desktop::shell::Quit, _| counted.set(counted.get() + 1));
+            cx.on_action(move |_: &bin_desktop::shell::Quit, cx| {
+                counted.set(counted.get() + 1);
+                // The quit save the Harness stands in for `run`'s quit still runs.
+                cx.propagate();
+            });
         });
         quits
     }

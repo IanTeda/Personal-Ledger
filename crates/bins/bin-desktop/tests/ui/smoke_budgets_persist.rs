@@ -30,7 +30,7 @@ fn an_added_budget_is_there_after_a_restart(app: &mut TestAppContext) {
     let config = new_ledger(&dir.path().join("ledger.pldb"));
 
     let names = {
-        let storage = bin_desktop::start_on(&config, common::today())
+        let storage = bin_desktop::start_on(&config, None, common::today())
             .storage()
             .expect("a new Ledger starts");
         let writer = storage.writer.clone();
@@ -44,7 +44,7 @@ fn an_added_budget_is_there_after_a_restart(app: &mut TestAppContext) {
         names
     };
 
-    let storage = bin_desktop::start_on(&config, common::today())
+    let storage = bin_desktop::start_on(&config, None, common::today())
         .storage()
         .expect("the Ledger starts again");
     let mut ui = Harness::with_storage(app, storage);

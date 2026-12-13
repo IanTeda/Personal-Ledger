@@ -40,7 +40,7 @@ fn a_location_with_items_and_an_added_one_are_there_after_a_restart(app: &mut Te
     let config = new_ledger(&dir.path().join("ledger.pldb"));
 
     let before = {
-        let storage = bin_desktop::start_on(&config, common::today())
+        let storage = bin_desktop::start_on(&config, None, common::today())
             .storage()
             .expect("a new Ledger starts");
         let writer = storage.writer.clone();
@@ -72,7 +72,7 @@ fn a_location_with_items_and_an_added_one_are_there_after_a_restart(app: &mut Te
         before
     };
 
-    let storage = bin_desktop::start_on(&config, common::today())
+    let storage = bin_desktop::start_on(&config, None, common::today())
         .storage()
         .expect("the Ledger starts again");
     let mut ui = Harness::with_storage(app, storage);
