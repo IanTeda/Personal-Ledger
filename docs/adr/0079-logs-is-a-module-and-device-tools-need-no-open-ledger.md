@@ -10,7 +10,7 @@ Settings › Logs's Presenters, its `LogLine` and its `TracingLog` port live in 
 - **`lib-logs` declares one Assistant tool, `read_log`,** in its `assistant.rs` (ADR-0069's rule): the newest `limit` entries (default 200, at most the capture's 1000) at `level` or more serious (`error`, `warn`, `info` or `debug`, default `info`), oldest first, each with its local time, level, target, message and fields, unfiltered.
 - **Device tools sit beside the Ledger's.** A Client hands `lib-mcp` a device toolbox beside `lib_database::AssistantTools`. A device tool answers with no Ledger open, touches no Ledger's Last used, and is gated by a device setting kept with the Assistant, never by a Ledger's Assistant Permission.
 - **Log Access gates `read_log`:** `log_access` in the Assistant's `[AI-Assistant-<slug>]` section of `personal-ledger.conf`, off by default, set on the AI assistants page. With it off, `read_log` is left out of that Assistant's tool list, as an Off domain's tools are.
-- **Desktop only for now.** The TUI captures no log, so it hands `lib-mcp` no device toolbox and shows no Log Access.
+- **Desktop only for now.** The TUI captures no log, so it hands `lib-mcp` no device toolbox and shows no Log Access: the AI assistants page's Presenters are given the device domains their Client serves, read once from that toolbox as the Ledger domains are, and with no `logs` among them show no Log access row and no `· log`, and ignore the Log Access events. The keymap stays one for both Clients, so the TUI lists `:assistants log` not yet built (#1983).
 
 ## Considered Options
 
