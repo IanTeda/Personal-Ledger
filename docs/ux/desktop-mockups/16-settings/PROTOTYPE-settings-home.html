@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<!-- PROTOTYPE, throwaway (#1943): three Settings home controls, switchable with ?variant=A|B|C and
+     ?size=M|L|XL, or the bottom bar and the arrow keys. Not production; lives on the
+     prototype/settings-home branch only. Already decided (#1942): Settings resumes what it was left
+     on, a second rail click goes to the index, and the index is a Back/Forward stop. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PROTOTYPE: Settings home control</title>
+<link rel="stylesheet" href="../styles.css">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px 16px 120px; font: 13px/1.35 var(--font-body); background: #d7d3d3; }
+  .frame { margin: 0 auto; height: 640px; display: flex; flex-direction: column; background: var(--color-bg); box-shadow: var(--shadow-lg); overflow: hidden; }
+  .chrome { height: 48px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 12px; border-bottom: 2px solid rgba(32,30,29,.38); }
+  .chrome button { width: 30px; height: 28px; border: 1px solid rgba(32,30,29,.30); background: #eae9e9; font: 800 14px var(--font-body); cursor: pointer; }
+  .chrome button:disabled { opacity: .35; cursor: default; }
+  .brand { font: 800 15px var(--font-heading); margin-left: 10px; }
+  .body { flex: 1; display: flex; min-height: 0; }
+  .rail { flex: none; border-right: 2px solid rgba(32,30,29,.38); padding: 12px 0; display: flex; flex-direction: column; }
+  .rail .item { padding: 8px 14px; cursor: pointer; white-space: nowrap; overflow: hidden; }
+  .rail .item:hover { background: rgba(32,30,29,.08); }
+  .rail .item.on { background: #201e1d; color: #f3f2f2; font-weight: 800; }
+  .rail .spacer { flex: 1; }
+  .dock { flex: none; width: 232px; border-right: 2px solid rgba(32,30,29,.38); overflow: auto; padding-bottom: 10px; }
+  .label { padding: 24px 14px 8px; font: 800 10px/1 var(--font-body); letter-spacing: .11em; color: #9b9797; }
+  .group { padding: 12px 14px 6px; font: 800 9.5px/1 var(--font-body); letter-spacing: .11em; color: #9b9797; }
+  .row { padding: 6px 14px; cursor: pointer; }
+  .row:hover { background: rgba(32,30,29,.08); }
+  .row.on { background: #201e1d; color: #f3f2f2; font-weight: 800; }
+  .row.cursor { background: rgba(32,30,29,.14); }
+  .homerow { margin: 14px 8px 4px; padding: 8px 10px; border: 1px solid rgba(32,30,29,.30); background: #eae9e9; font-weight: 800; cursor: pointer; display: flex; gap: 8px; align-items: center; }
+  .homerow:hover { background: #d7d3d3; }
+  .homerow.on { background: #201e1d; color: #f3f2f2; border-color: #201e1d; }
+  .view { flex: 1; min-width: 0; padding: 22px 28px; overflow: auto; }
+  .head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; border-bottom: 2px solid rgba(32,30,29,.38); padding-bottom: 10px; margin-bottom: 24px; }
+  .head h2 { margin: 0; font-size: 28px; }
+  .note { font-size: 11.5px; color: #9b9797; }
+  .crumb { color: #ae1800; cursor: pointer; text-decoration: underline; text-underline-offset: 4px; }
+  .crumb:hover { color: #dd2b0f; }
+  .caret { font-size: 16px; color: #605d5d; cursor: pointer; margin-left: 6px; }
+  .backlink { display: inline-flex; gap: 6px; align-items: center; margin-bottom: 10px; font-weight: 800; color: #ae1800; cursor: pointer; }
+  .backlink:hover { text-decoration: underline; }
+  .idx { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 4px 24px; }
+  .idx .gh { grid-column: 1 / -1; display: flex; justify-content: space-between; margin-top: 14px; padding-bottom: 6px; border-bottom: 1px solid #d7d3d3; font: 800 10px/1 var(--font-body); letter-spacing: .11em; color: #605d5d; }
+  .idx .entry { padding: 8px 10px; cursor: pointer; }
+  .idx .entry:hover { background: rgba(32,30,29,.08); }
+  .idx .entry.cursor { background: rgba(32,30,29,.14); }
+  .idx .entry b { display: block; }
+  .idx .entry span { color: #7d7979; font-size: 11.5px; }
+  .field { margin-bottom: 18px; max-width: 420px; }
+  .field b { display: block; margin-bottom: 4px; }
+  .fake { height: 30px; background: #eae9e9; border: 1px solid #d7d3d3; }
+  .pane { flex: none; width: 400px; border-left: 2px solid rgba(32,30,29,.38); padding: 22px 20px; background: #eae9e9; }
+  .status { height: 28px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; border-top: 2px solid rgba(32,30,29,.38); font-size: 11.5px; color: #605d5d; }
+  .other { padding: 40px; color: #7d7979; }
+  .state { margin: 14px auto 0; max-width: 960px; font: 12px/1.5 ui-monospace, monospace; background: #f8f4f4; padding: 10px 14px; border: 1px solid #bab6b6; white-space: pre-wrap; }
+  .switcher { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; align-items: center; background: #2d2b2b; color: #fff; padding: 8px 14px; border-radius: 999px; box-shadow: 0 6px 20px rgba(0,0,0,.35); font: 600 13px system-ui; z-index: 9; }
+  .switcher button { background: #605d5d; color: #fff; border: 0; border-radius: 999px; padding: 4px 10px; cursor: pointer; font: inherit; }
+  .switcher button.on { background: #ec3013; }
+  .switcher .sep { width: 1px; height: 18px; background: #7d7979; }
+</style>
+</head>
+<body>
+<div id="frame" class="frame"></div>
+<div id="state" class="state"></div>
+<div class="switcher">
+  <button id="prev">←</button><span id="vlabel"></span><button id="next">→</button>
+  <span class="sep"></span>
+  <button data-size="M">Medium</button><button data-size="L">Large</button><button data-size="XL">X-Large</button>
+</div>
+<script>
+const VARIANTS = {
+  A: 'Home row on the docked index',
+  B: 'Breadcrumb at every size',
+  C: '← All settings link above the heading',
+};
+const SIZES = { M: 960, L: 1280, XL: 1680 };
+const DEVICE = ['General', 'Display', 'AI Assistants', 'Price Sources', 'Logs', 'About'];
+const LEDGER = ['Ledger', 'Units', 'Institutions', 'Accounts', 'Categories', 'Tags', 'Payees', 'Documents', 'Inventory', 'Permissions', 'Sync Server', 'Backups', 'History'];
+const NOUNS = ['Dashboard', 'Transactions', 'Documents', 'Bills', 'Budgets'];
+const params = new URLSearchParams(location.search);
+let variant = VARIANTS[params.get('variant')] ? params.get('variant') : 'A';
+let size = SIZES[params.get('size')] ? params.get('size') : 'L';
+
+// The decided (#1942) model: Settings remembers what it shows, index or a page; each change is a
+// Back/Forward stop.
+let here = { noun: 'Settings', settings: { index: false, page: 'Display' } };
+let cursor = 'Display';
+let back = [], fwd = [];
+let picker = false;
+
+const clone = (p) => JSON.parse(JSON.stringify(p));
+function go(next) { back.push(clone(here)); fwd = []; here = next; picker = false; render(); }
+function showIndex() {
+  if (here.noun === 'Settings' && here.settings.index) return;
+  cursor = here.settings.page;
+  go({ noun: 'Settings', settings: { index: true, page: here.settings.page } });
+}
+function openPage(p) {
+  if (here.noun === 'Settings' && !here.settings.index && here.settings.page === p) return;
+  cursor = p;
+  go({ noun: 'Settings', settings: { index: false, page: p } });
+}
+function rail(noun) {
+  if (noun === 'Settings' && here.noun === 'Settings') return showIndex(); // second entry: home
+  if (noun === here.noun) return;
+  go({ noun, settings: here.settings }); // resume what Settings was left on
+}
+function step(from, to) { if (!from.length) return; to.push(clone(here)); here = from.pop(); cursor = here.settings.page; render(); }
+
+function setParams() {
+  const p = new URLSearchParams({ variant, size });
+  history.replaceState(null, '', '?' + p);
+}
+
+function render() {
+  setParams();
+  const w = SIZES[size];
+  const scale = Math.min(1, (innerWidth - 32) / w);
+  const f = document.getElementById('frame');
+  f.style.width = w + 'px';
+  f.style.zoom = scale;
+  const docked = size !== 'M';
+  const s = here.settings;
+  const onSettings = here.noun === 'Settings';
+
+  let railHtml = `<div class="rail" style="width:${docked ? 206 : 52}px">` +
+    NOUNS.map(n => `<div class="item ${here.noun === n ? 'on' : ''}" data-noun="${n}" title="${n}">${docked ? n : n[0]}</div>`).join('') +
+    `<div class="spacer"></div><div class="item ${onSettings ? 'on' : ''}" data-noun="Settings" title="Settings">${docked ? 'Settings' : '⚙'}</div></div>`;
+
+  let main = '';
+  if (!onSettings) {
+    main = `<div class="view"><div class="other"><h2>${here.noun}</h2>Another View. Click <b>Settings</b> on the rail to resume ${s.index ? 'the index' : s.page}, or Back.</div></div>`;
+  } else {
+    let dock = '';
+    if (docked) {
+      const row = (p) => `<div class="row ${!s.index && s.page === p ? 'on' : ''} ${s.index && cursor === p ? 'cursor' : ''}" data-page="${p}">${p}</div>`;
+      const top = variant === 'A'
+        ? `<div class="homerow ${s.index ? 'on' : ''}" data-home>⌂ All settings</div>`
+        : `<div class="label">SETTINGS</div>`;
+      dock = `<div class="dock">${top}<div class="group">THIS DEVICE</div>${DEVICE.map(row).join('')}<div class="group">THIS LEDGER</div>${LEDGER.map(row).join('')}</div>`;
+    }
+    let view;
+    if (s.index) {
+      const entry = (p) => `<div class="entry ${cursor === p ? 'cursor' : ''}" data-page="${p}"><b>${p}</b><span>What ${p} is for, one line.</span></div>`;
+      view = `<div class="head"><h2>Settings</h2><span class="note">19 pages</span></div>
+        <div class="idx"><div class="gh"><span>THIS DEVICE</span><span>6 pages · never syncs</span></div>${DEVICE.map(entry).join('')}
+        <div class="gh"><span>THIS LEDGER</span><span>13 pages · syncs</span></div>${LEDGER.map(entry).join('')}</div>`;
+    } else {
+      const scope = DEVICE.includes(s.page) ? 'this device' : 'this ledger';
+      let title;
+      if (!docked && variant !== 'C') {
+        // Medium today: the breadcrumb Settings › Page ▾
+        title = `<span class="crumb" data-home>Settings</span> › ${s.page}<span class="caret" data-caret>▾</span>`;
+      } else if (variant === 'B') {
+        title = `<span class="crumb" data-home>Settings</span> › ${s.page}`;
+      } else {
+        title = s.page + (!docked ? `<span class="caret" data-caret>▾</span>` : '');
+      }
+      const link = variant === 'C' ? `<div class="backlink" data-home>← All settings</div>` : '';
+      view = `${link}<div class="head"><h2>${title}</h2><span class="note">${scope}</span></div>
+        ${picker ? `<div class="field"><b>Picker</b>${[...DEVICE, ...LEDGER].map(p => `<span class="crumb" data-page="${p}" style="margin-right:8px">${p}</span>`).join(' ')}</div>` : ''}
+        <div class="field"><b>A field</b><div class="fake"></div></div><div class="field"><b>Another field</b><div class="fake"></div></div><div class="field"><b>And another</b><div class="fake"></div></div>`;
+    }
+    const pane = size === 'XL' && s.index ? `<div class="pane"><div class="label" style="padding:0 0 10px">PAGE</div><h3 style="margin:0">${cursor}</h3><p class="note">Read-only summary of ${cursor}.</p></div>` : '';
+    main = dock + `<div class="view">${view}</div>` + pane;
+  }
+
+  f.innerHTML = `<div class="chrome"><button id="back" ${back.length ? '' : 'disabled'}>‹</button><button id="fwd" ${fwd.length ? '' : 'disabled'}>›</button><span class="brand">Personal Ledger</span></div>
+    <div class="body">${railHtml}${main}</div>
+    <div class="status"><span>${onSettings ? (s.index ? 'j/k page · enter open' : 'esc settings') : ''}</span><span>…/teda.pldb</span></div>`;
+
+  document.getElementById('vlabel').textContent = `${variant} (${VARIANTS[variant]})`;
+  document.querySelectorAll('[data-size]').forEach(b => b.classList.toggle('on', b.dataset.size === size));
+  const place = (p) => p.noun === 'Settings' ? `Settings/${p.settings.index ? 'index' : p.settings.page}` : p.noun;
+  document.getElementById('state').textContent =
+    `variant ${variant} · size ${size}\nshowing: ${place(here)}   (Settings remembers: ${s.index ? 'index' : s.page})\nback:    [${back.map(place).join(', ')}]\nforward: [${fwd.map(place).join(', ')}]`;
+
+  f.querySelectorAll('[data-noun]').forEach(e => e.onclick = () => rail(e.dataset.noun));
+  f.querySelectorAll('[data-page]').forEach(e => e.onclick = () => openPage(e.dataset.page));
+  f.querySelectorAll('[data-home]').forEach(e => e.onclick = showIndex);
+  f.querySelectorAll('[data-caret]').forEach(e => e.onclick = () => { picker = !picker; render(); });
+  document.getElementById('back').onclick = () => step(back, fwd);
+  document.getElementById('fwd').onclick = () => step(fwd, back);
+}
+
+const keys = Object.keys(VARIANTS);
+const cycle = (d) => { variant = keys[(keys.indexOf(variant) + d + keys.length) % keys.length]; render(); };
+document.getElementById('prev').onclick = () => cycle(-1);
+document.getElementById('next').onclick = () => cycle(1);
+document.querySelectorAll('[data-size]').forEach(b => b.onclick = () => { size = b.dataset.size; render(); });
+addEventListener('keydown', (e) => {
+  if (e.target.matches('input,textarea,[contenteditable]')) return;
+  if (e.key === 'ArrowLeft') cycle(-1);
+  if (e.key === 'ArrowRight') cycle(1);
+});
+addEventListener('resize', render);
+render();
+</script>
+</body>
+</html>
