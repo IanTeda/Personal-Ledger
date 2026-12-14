@@ -3207,10 +3207,6 @@ fn module_action(
         lib_settings::SettingsPage::AiAssistants => {
             let event = lib_assistant::keymap::assistants_page_keymap(config)
                 .palette_event(command, arguments)?;
-            // The TUI captures no log, so it has no Log Access to set (ADR-0079).
-            if crate::assistant::is_log_access(&event) {
-                return None;
-            }
             return Some(Action::RunAssistantsCommand(event));
         }
         lib_settings::SettingsPage::Permissions => {
@@ -3696,6 +3692,12 @@ mod tests {
 
     /// `permissions_shell` and the count of the Ledger's commits.
     fn permissions_shell_counted(names: &[&str]) -> (Shell, Rc<Cell<usize>>) {
+        permissions_shell_logging(names, false)
+    }
+
+    /// `permissions_shell_counted` with every Assistant's Log Access set to `log_access`.
+    fn permissions_shell_logging(names: &[&str], log_access: bool) -> (Shell, Rc<Cell<usize>>) {
+        use lib_assistant::AssistantsFile as _;
         use lib_assistant::fake::{FakeServer, FixedMint, InMemoryAssistantsFile, RecordingSwitch};
         crate::locale::init_for_tests();
         let file = Rc::new(InMemoryAssistantsFile::default());
@@ -3706,6 +3708,8 @@ mod tests {
             }
             .run(&*file, &FixedMint([1; 32]), &FakeServer::default())
             .expect("the in-memory file keeps it");
+            file.set_log_access(name, log_access)
+                .expect("the in-memory file keeps it");
         }
         let hosting = AssistantHosting::detached()
             .with_file(file)
@@ -3751,6 +3755,16 @@ mod tests {
         );
         assert!(row_of(&frame, "Desk").contains("no access"), "{frame}");
         assert!(frame.contains("CLAUDE CODE ON THIS LEDGER"), "{frame}");
+    }
+
+    #[test]
+    fn settings_permissions_shows_no_log_suffix_for_log_access_the_tui_cant_serve() {
+        let (mut shell, _) = permissions_shell_logging(&["Desk"], true);
+        on_permissions(&mut shell);
+
+        let frame = drawn(&mut shell);
+        assert!(row_of(&frame, "Desk").contains("no access"), "{frame}");
+        assert!(!frame.contains("· log"), "{frame}");
     }
 
     #[test]
@@ -4115,16 +4129,13 @@ mod tests {
     }
 
     #[test]
-    fn assistants_log_is_not_yet_built_since_the_tui_captures_no_log() {
+    fn assistants_log_reaches_the_page_which_ignores_it_as_the_tui_serves_no_log() {
         let mut shell = opened();
-        assert_eq!(ran(&mut shell, "assistants log"), Some(Action::NoOp));
-        assert_eq!(
-            shell
-                .not_yet_built
-                .as_ref()
-                .map(|dialog| dialog.view_model().title),
-            Some("assistants log".to_string())
-        );
+        assert!(matches!(
+            ran(&mut shell, "assistants log"),
+            Some(Action::RunAssistantsCommand(_))
+        ));
+        assert!(shell.not_yet_built.is_none());
     }
 
     #[test]

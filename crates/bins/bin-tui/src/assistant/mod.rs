@@ -201,7 +201,7 @@ impl AssistantsHost {
     /// Page key, which [`chord`] doesn't name.
     fn page_event(&self, key: KeyEvent) -> Option<AssistantsPageEvent> {
         if let Some(event) = chord(key).and_then(|chord| self.presenter.keymap().event(&chord)) {
-            return (!is_log_access(&event)).then_some(event);
+            return Some(event);
         }
         Some(AssistantsPageEvent::Move(match key.code {
             KeyCode::Home => Step::First,
@@ -218,15 +218,4 @@ impl AssistantsHost {
             dialog.render(frame, area, &self.dialog_keymap, c);
         }
     }
-}
-
-/// Whether `event` sets an Assistant's Log Access, which the TUI neither takes as a key nor runs
-/// as a Command: it captures no log (ADR-0079).
-pub(crate) fn is_log_access(event: &AssistantsPageEvent) -> bool {
-    matches!(
-        event,
-        AssistantsPageEvent::ToggleLogAccess
-            | AssistantsPageEvent::ToggleLogAccessNamed(_)
-            | AssistantsPageEvent::ToggleLogAccessRow(_)
-    )
 }

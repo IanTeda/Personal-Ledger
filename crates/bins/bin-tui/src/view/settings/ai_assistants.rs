@@ -425,6 +425,33 @@ mod tests {
     }
 
     #[test]
+    fn an_assistant_with_log_access_shows_no_log_access_row_in_the_pane() {
+        let logging = Assistant {
+            log_access: true,
+            ..kept("Claude Code")
+        };
+        let fakes = fakes(vec![logging], false);
+
+        let text = render_at(&page(&fakes), 160, 40);
+
+        assert!(text.contains("Claude Code"), "{text}");
+        assert!(!text.contains("Log access"), "{text}");
+    }
+
+    #[test]
+    fn the_tui_hands_the_hosting_no_device_toolbox_so_read_log_is_never_listed() {
+        let ports = AssistantHosting::detached().ports(
+            Rc::new(RecordingClipboard::default()),
+            lib_core::Clock::fixed(day()),
+        );
+        assert!(
+            ports.device_domains.is_empty(),
+            "{:?}",
+            ports.device_domains
+        );
+    }
+
+    #[test]
     fn with_none_kept_the_page_says_how_to_add_one() {
         let text = render_at(&page(&fakes(Vec::new(), false)), 96, 30);
 

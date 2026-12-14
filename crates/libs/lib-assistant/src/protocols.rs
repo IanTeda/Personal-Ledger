@@ -195,6 +195,9 @@ pub struct AssistantPorts {
     /// The domains with Assistant Tools, in the tool list's order (ADR-0071): fixed at start-up,
     /// from [`AssistantDomain::of_tools`] over the bound tool list.
     pub domains: Rc<[AssistantDomain]>,
+    /// The domains of the device tools this Client serves, fixed at start-up (ADR-0079): with no
+    /// `logs` among them the page shows no Log access and takes no event that sets it.
+    pub device_domains: Rc<[String]>,
     pub switch: Rc<dyn ServerSwitch>,
     pub clipboard: Rc<dyn Clipboard>,
     pub clock: Clock,
@@ -213,9 +216,18 @@ pub struct PermissionsPorts {
     /// Read for the names of the device's Assistants, never written.
     pub file: Rc<dyn AssistantsFile>,
     pub domains: Rc<[AssistantDomain]>,
+    /// The device tool domains this Client serves, as [`AssistantPorts::device_domains`].
+    pub device_domains: Rc<[String]>,
     /// The Open Ledger's file name, as Remove from this Ledger names it; `None` for a Ledger with
     /// no file, which is called "this Ledger".
     pub ledger: Option<String>,
+}
+
+/// Whether `device_domains` holds the log's, so Log Access means something on this Client.
+pub(crate) fn serves_log(device_domains: &[String]) -> bool {
+    device_domains
+        .iter()
+        .any(|domain| domain == lib_viper::assistant::LOG_DOMAIN)
 }
 
 impl PermissionsPorts {
@@ -230,6 +242,7 @@ impl PermissionsPorts {
             permissions,
             file: Rc::clone(&device.file),
             domains: Rc::clone(&device.domains),
+            device_domains: Rc::clone(&device.device_domains),
             ledger,
         }
     }

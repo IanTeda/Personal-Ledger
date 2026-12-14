@@ -149,6 +149,7 @@ pub(crate) mod test_support {
             mint: Rc::new(FixedMint([7; 32])),
             server: server.clone(),
             domains: sample_domains(),
+            device_domains: Rc::new([lib_viper::assistant::LOG_DOMAIN.to_owned()]),
             switch: switch.clone(),
             clipboard: clipboard.clone(),
             clock: Clock::fixed(day("2026-12-07")),

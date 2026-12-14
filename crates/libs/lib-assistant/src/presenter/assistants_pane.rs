@@ -61,8 +61,9 @@ pub struct AssistantGroup {
     pub meta: String,
     /// Added, From and Address.
     pub facts: Vec<Fact>,
-    /// Its Log Access, with the toggle that turns it on or off.
-    pub log_access: LogAccessRow,
+    /// Its Log Access, with the toggle that turns it on or off; `None` on a Client that serves no
+    /// device log.
+    pub log_access: Option<LogAccessRow>,
     /// What the Assistant may do is set per Ledger: the line pointing to This Ledger ›
     /// Permissions, naming the Open Ledger.
     pub permissions: String,
@@ -127,6 +128,8 @@ pub(super) struct PaneInput<'a> {
     /// The Open Ledger's name, `None` with none open.
     pub ledger: Option<&'a str>,
     pub activity: &'a [ActivityLine],
+    /// Whether this Client serves the device log, so the Log access row is drawn.
+    pub serves_log: bool,
 }
 
 pub(super) fn assistants_pane(input: &PaneInput<'_>) -> AssistantsPane {
@@ -171,7 +174,7 @@ fn assistant_group(input: &PaneInput<'_>, assistant: &Assistant) -> AssistantGro
             Fact::new(msg::assistant_field_address(), reached),
         ],
         permissions,
-        log_access: log_access_row(assistant),
+        log_access: input.serves_log.then(|| log_access_row(assistant)),
         buttons: match assistant.source {
             AssistantSource::User => MenuAction::ALL
                 .into_iter()

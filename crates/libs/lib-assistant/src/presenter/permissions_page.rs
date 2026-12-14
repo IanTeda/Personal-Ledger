@@ -33,6 +33,7 @@ use crate::keymap::{
     PERMISSIONS_APPROVE, PERMISSIONS_FOCUS, PERMISSIONS_LEVEL_NEXT, PERMISSIONS_LEVEL_PREV,
     PERMISSIONS_REMOVE, permissions_page_keymap,
 };
+use crate::protocols::serves_log;
 use crate::protocols::{PermissionsOutcome, PermissionsPorts, PermissionsRouter};
 use crate::{Access, AccessLevels, Approval, AssistantPermission, Error, msg, name_key};
 
@@ -580,7 +581,7 @@ impl PermissionsPagePresenter {
             }
             _ => msg::assistant_permissions_no_access(),
         };
-        let summary = if row.log_access {
+        let summary = if row.log_access && serves_log(&self.ports.device_domains) {
             msg::assistant_access_log(&summary)
         } else {
             summary
@@ -1015,6 +1016,26 @@ mod tests {
             .map(|row| row.summary)
             .collect();
         assert_eq!(summaries, ["read · 1 of 7 · log", "no access · log"]);
+    }
+
+    #[test]
+    fn access_ends_no_log_without_the_log_device_domain() {
+        let mut fakes = fakes(vec![Assistant {
+            log_access: true,
+            ..kept("Claude Code")
+        }]);
+        fakes.ports.device_domains = Rc::new([]);
+        let permissions = Rc::new(RefCell::new(InMemoryAssistantPermissions::default()));
+        let ports = PermissionsPorts::over(&fakes.ports, permissions, None);
+        let page = PermissionsPagePresenter::new(ports, &KeyBindingConfig::default());
+
+        let summaries: Vec<_> = page
+            .view_model()
+            .rows
+            .into_iter()
+            .map(|row| row.summary)
+            .collect();
+        assert_eq!(summaries, ["no access"]);
     }
 
     #[test]

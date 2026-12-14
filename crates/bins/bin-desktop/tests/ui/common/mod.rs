@@ -287,6 +287,10 @@ impl AssistantFakes {
             .with_mint(Rc::new(FixedMint([7; 32])))
             .with_enabled(enabled)
             .with_writes(calls, tools.clone())
+            .with_device(bin_desktop::assistant::device_tools(
+                lib_tracing::LogBuffer::new(lib_tracing::LOG_CAPACITY),
+                lib_core::Clock::fixed(today()),
+            ))
             .with_used(used);
         app.update(|cx| bin_desktop::assistant::install(hosting, tools, cx));
         Self {

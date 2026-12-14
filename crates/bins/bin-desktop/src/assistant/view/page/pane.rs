@@ -231,7 +231,12 @@ fn assistant_group(
                 ),
         )
         .children(group.facts.iter().map(|row| fact(row, cx)))
-        .child(log_access_row(&group.log_access, clicks, cx))
+        .children(
+            group
+                .log_access
+                .as_ref()
+                .map(|row| log_access_row(row, clicks, cx)),
+        )
         .child(
             div()
                 .debug_selector(|| "settings-assistants-pane-permissions".to_string())

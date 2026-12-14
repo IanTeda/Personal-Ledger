@@ -690,7 +690,8 @@ fn at_x_large_capital_l_shows_in_the_panes_row_and_lands_in_activity(app: &mut T
             PaneGroup::Assistant(assistant) => Some(assistant.log_access.clone()),
             _ => None,
         })
-        .expect("an ASSISTANT group");
+        .expect("an ASSISTANT group")
+        .expect("the Desktop serves the log");
     assert!(row.on);
     assert_eq!(row.value, "On");
     let activity: Vec<_> = groups

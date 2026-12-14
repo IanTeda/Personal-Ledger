@@ -35,6 +35,8 @@ pub struct AssistantHosting {
     /// The domains of the tools served, so the page lists exactly what the server serves
     /// (ADR-0071).
     domains: Rc<[AssistantDomain]>,
+    /// The domains of the device tools served, from `device`'s descriptors (ADR-0079).
+    device_domains: Rc<[String]>,
     switch: Rc<dyn ServerSwitch>,
     /// `[AI-Assistants] enabled`, as start-up read it.
     enabled: bool,
@@ -67,6 +69,7 @@ impl AssistantHosting {
         let toolbox: Arc<dyn AssistantToolbox> = tools.clone();
         let permissions: Arc<dyn PermissionReader> = tools;
         let domains = domains_of(toolbox.as_ref());
+        let device_domains = device_domains_of(device.as_deref());
         let (writes, calls) = write_channel();
         let (used, uses) = use_channel();
         let server: Rc<dyn AssistantServer> = match runtime {
@@ -85,6 +88,7 @@ impl AssistantHosting {
             mint: Rc::new(OsTokenMint),
             server,
             domains,
+            device_domains,
             switch: Rc::new(ConfSwitch::new(config.writer().clone())),
             enabled: section.enabled(),
             port: Rc::new(Cell::new(section.port())),
@@ -98,6 +102,7 @@ impl AssistantHosting {
     pub fn detached() -> Self {
         Self {
             domains: Rc::new([]),
+            device_domains: Rc::new([]),
             file: Rc::new(ConfAssistantsFile::absent()),
             mint: Rc::new(OsTokenMint),
             server: Rc::new(Unserved::default()),
@@ -118,6 +123,7 @@ impl AssistantHosting {
             mint: self.mint.clone(),
             server: self.server.clone(),
             domains: self.domains.clone(),
+            device_domains: self.device_domains.clone(),
             switch: self.switch.clone(),
             clipboard,
             clock,
@@ -136,6 +142,7 @@ impl AssistantHosting {
             permissions,
             file: self.file.clone(),
             domains: self.domains.clone(),
+            device_domains: self.device_domains.clone(),
             ledger,
         }
     }
@@ -213,6 +220,14 @@ impl AssistantHosting {
         self
     }
 
+    /// Lists `toolbox`'s domains as the device's, as [`Self::device`] does, so a test's page
+    /// shows what a Client serving those device tools shows.
+    #[must_use]
+    pub fn with_device(mut self, toolbox: Arc<dyn DeviceToolbox>) -> Self {
+        self.device_domains = device_domains_of(Some(toolbox.as_ref()));
+        self
+    }
+
     /// A fresh use channel end, so this hosting no longer shares its uses with earlier clones.
     #[must_use]
     pub fn with_used(mut self, uses: Uses) -> Self {
@@ -224,6 +239,21 @@ impl AssistantHosting {
 /// The domains of `toolbox`'s tools, in its list's order.
 fn domains_of(toolbox: &dyn AssistantToolbox) -> Rc<[AssistantDomain]> {
     AssistantDomain::of_tools(&toolbox.tools()).into()
+}
+
+/// The domains of `device`'s tools, each once, in its list's order; none without a toolbox.
+fn device_domains_of(device: Option<&dyn DeviceToolbox>) -> Rc<[String]> {
+    let mut domains: Vec<String> = Vec::new();
+    for tool in device
+        .map(DeviceToolbox::tools)
+        .iter()
+        .flat_map(|tools| tools.iter())
+    {
+        if !domains.iter().any(|domain| domain == tool.domain) {
+            domains.push(tool.domain.to_owned());
+        }
+    }
+    domains.into()
 }
 
 /// The server where there is no Tokio runtime to serve on: a start is Not running, since nothing
@@ -278,9 +308,39 @@ mod tests {
     }
 
     #[test]
+    fn the_device_domains_are_those_of_the_device_toolbox_each_once() {
+        struct Device;
+        impl DeviceToolbox for Device {
+            fn tools(&self) -> Arc<[lib_viper::assistant::ToolDescriptor]> {
+                use lib_viper::assistant::ToolAccess::Read;
+                Arc::new([
+                    crate::test_support::descriptor("read_log", "logs", Read),
+                    crate::test_support::descriptor("read_more", "logs", Read),
+                ])
+            }
+
+            fn call(
+                &self,
+                _name: &str,
+                _arguments: serde_json::Value,
+            ) -> lib_viper::assistant::ToolCall {
+                lib_viper::assistant::ToolCall::new(async {
+                    Err(lib_viper::assistant::ToolFailure::UnknownTool)
+                })
+            }
+        }
+
+        assert_eq!(*device_domains_of(Some(&Device)), ["logs".to_owned()]);
+        assert!(device_domains_of(None).is_empty());
+        let hosting = AssistantHosting::detached().with_device(Arc::new(Device));
+        assert_eq!(*hosting.device_domains, ["logs".to_owned()]);
+    }
+
+    #[test]
     fn detached_hosting_binds_no_tools_and_keeps_no_file() {
         let hosting = AssistantHosting::detached();
         assert!(hosting.domains.is_empty(), "no tools, so no domains");
+        assert!(hosting.device_domains.is_empty(), "no device tools");
         assert_eq!(hosting.file.read(), Err(lib_assistant::Error::NoFile));
         assert!(hosting.switch.write_enabled(true).is_err());
         assert!(!hosting.enabled());

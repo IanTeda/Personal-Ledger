@@ -50,6 +50,7 @@ use super::token_step::mcp_address;
 use super::{refusal_text, refused_file_text};
 use crate::interactor::{SetLogAccess, StartServer, Started, SwitchServer, Switched};
 use crate::keymap::{REVOKE, ROTATE, SERVER, assistants_page_keymap};
+use crate::protocols::serves_log;
 use crate::protocols::{
     AssistantChange, AssistantPorts, AssistantsDialog, AssistantsOutcome, AssistantsRouter,
 };
@@ -420,6 +421,10 @@ impl Presenter for AssistantsPagePresenter {
                 }
             }
             AssistantsPageEvent::ToggleServer => self.toggle_server(router),
+            AssistantsPageEvent::ToggleLogAccess
+            | AssistantsPageEvent::ToggleLogAccessNamed(_)
+            | AssistantsPageEvent::ToggleLogAccessRow(_)
+                if !serves_log(&self.ports.device_domains) => {}
             AssistantsPageEvent::ToggleLogAccess => {
                 if let Some(assistant) = self.selected_assistant() {
                     self.toggle_log_access(&assistant, router);
@@ -477,6 +482,7 @@ impl Presenter for AssistantsPagePresenter {
                     .unwrap_or_default(),
                 ledger: self.ledger_name.as_deref(),
                 activity: &self.activity,
+                serves_log: serves_log(&self.ports.device_domains),
             })
         });
         AssistantsPageViewModel {
@@ -1899,7 +1905,10 @@ mod tests {
     fn the_panes_log_access_row_toggles_and_lands_in_activity_while_docked() {
         let mut page = docked(vec![kept("Claude Code"), overriding("Team bot")], false);
         let row = |page: &Page| match &pane(page)[0] {
-            PaneGroup::Assistant(assistant) => assistant.log_access.clone(),
+            PaneGroup::Assistant(assistant) => assistant
+                .log_access
+                .clone()
+                .expect("the fixture serves the log"),
             other => panic!("ASSISTANT first: {other:?}"),
         };
 
@@ -1940,6 +1949,31 @@ mod tests {
             overridden.control,
             LogAccessControl::Overridden("Set by an Override: change it in that file.".into())
         );
+    }
+
+    #[test]
+    fn with_no_log_device_domain_the_row_is_absent_and_the_events_write_nothing() {
+        let mut fakes = fakes(vec![kept("Claude Code")]);
+        fakes.ports.device_domains = std::rc::Rc::new([]);
+        let mut page = Page::over(fakes, false);
+        page.send(AssistantsPageEvent::SetDocked(true));
+        let PaneGroup::Assistant(group) = &pane(&page)[0] else {
+            panic!("ASSISTANT first");
+        };
+        assert_eq!(group.log_access, None);
+
+        for event in [
+            AssistantsPageEvent::ToggleLogAccess,
+            AssistantsPageEvent::ToggleLogAccessNamed("Claude Code".into()),
+            AssistantsPageEvent::ToggleLogAccessRow("Claude Code".into()),
+        ] {
+            page.send(event);
+        }
+
+        assert_eq!(page.fakes.file.writes(), 0);
+        assert!(page.router.notices.is_empty());
+        assert!(activity(&page).is_empty());
+        assert_eq!(log_access(&page), [("Claude Code".into(), false)]);
     }
 
     #[test]
