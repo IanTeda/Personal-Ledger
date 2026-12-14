@@ -450,7 +450,7 @@ mod tests {
             lib_core::Clock::fixed(day()),
         );
         assert!(!ports.device.serves_log());
-        assert!(ports.device.domains().is_empty(), "{:?}", ports.device);
+        assert_eq!(ports.device, lib_assistant::DeviceOffering::default());
     }
 
     #[test]

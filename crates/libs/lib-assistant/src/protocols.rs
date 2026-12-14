@@ -257,11 +257,6 @@ impl DeviceOffering {
             .iter()
             .any(|domain| domain == lib_viper::assistant::LOG_DOMAIN)
     }
-
-    /// The domains served, in the tool list's order.
-    pub fn domains(&self) -> &[String] {
-        &self.domains
-    }
 }
 
 impl PermissionsPorts {
@@ -384,5 +379,42 @@ mod tests {
             AssistantDomain::of_tools(&tools),
             [domain("accounts", false), domain("tags", true)]
         );
+    }
+
+    struct Device(Vec<ToolDescriptor>);
+
+    impl DeviceToolbox for Device {
+        fn tools(&self) -> Arc<[ToolDescriptor]> {
+            self.0.clone().into()
+        }
+
+        fn call(&self, _name: &str, _arguments: Value) -> ToolCall {
+            unreachable!("the offering never runs a tool")
+        }
+    }
+
+    #[test]
+    fn the_offering_lists_each_device_domain_once_in_order_and_none_without_a_toolbox() {
+        let device = Device(vec![
+            tool("read_more", "other", ToolAccess::Read),
+            tool("read_log", "logs", ToolAccess::Read),
+            tool("read_again", "other", ToolAccess::Read),
+        ]);
+
+        assert_eq!(
+            DeviceOffering::of(Some(&device)),
+            DeviceOffering::serving(["other".to_owned(), "logs".to_owned()])
+        );
+        assert_eq!(DeviceOffering::of(None), DeviceOffering::default());
+    }
+
+    #[test]
+    fn the_log_is_served_only_with_the_logs_domain() {
+        let with = Device(vec![tool("read_log", "logs", ToolAccess::Read)]);
+        let without = Device(vec![tool("read_x", "other", ToolAccess::Read)]);
+
+        assert!(DeviceOffering::of(Some(&with)).serves_log());
+        assert!(!DeviceOffering::of(Some(&without)).serves_log());
+        assert!(!DeviceOffering::of(None).serves_log());
     }
 }

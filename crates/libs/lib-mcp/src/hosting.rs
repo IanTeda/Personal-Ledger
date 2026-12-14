@@ -279,7 +279,7 @@ impl AssistantServer for Unserved {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{DeviceTools, LedgerTools, descriptor};
+    use crate::test_support::{DeviceTools, LedgerTools};
 
     #[test]
     fn with_no_runtime_a_start_is_not_running_until_stopped() {
@@ -294,26 +294,19 @@ mod tests {
     }
 
     #[test]
-    fn the_device_domains_are_those_of_the_device_toolbox_each_once() {
-        use lib_viper::assistant::ToolAccess::Read;
-        let device = DeviceTools(vec![
-            descriptor("read_log", "logs", Read),
-            descriptor("read_more", "logs", Read),
-        ]);
-
-        let offering = DeviceOffering::of(Some(&device));
-        assert_eq!(offering.domains(), ["logs".to_owned()]);
-        assert!(offering.serves_log());
-        assert!(DeviceOffering::of(None).domains().is_empty());
-        let hosting = AssistantHosting::detached().with_device(Arc::new(device));
+    fn the_hostings_ports_carry_the_offering_of_its_device_toolbox() {
+        let device = Arc::new(DeviceTools::default());
+        let offering = DeviceOffering::of(Some(device.as_ref()));
+        let hosting = AssistantHosting::detached().with_device(device);
         assert_eq!(hosting.device, offering);
+        assert!(hosting.device.serves_log());
     }
 
     #[test]
     fn detached_hosting_binds_no_tools_and_keeps_no_file() {
         let hosting = AssistantHosting::detached();
         assert!(hosting.domains.is_empty(), "no tools, so no domains");
-        assert!(hosting.device.domains().is_empty(), "no device tools");
+        assert_eq!(hosting.device, DeviceOffering::default(), "no device tools");
         assert_eq!(hosting.file.read(), Err(lib_assistant::Error::NoFile));
         assert!(hosting.switch.write_enabled(true).is_err());
         assert!(!hosting.enabled());
