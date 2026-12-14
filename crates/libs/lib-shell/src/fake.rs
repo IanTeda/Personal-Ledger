@@ -30,6 +30,7 @@ pub enum Routed {
     ViewBack(Noun),
     Moved(Noun, Movement),
     ViewScrollReset(Noun),
+    ViewReentered(Noun),
     HelpGroup(Noun),
     Hosted(ShellDialog),
     ClosedLedger,
@@ -167,6 +168,10 @@ impl ShellRouter for RecordingRouter {
 
     fn reset_view_scroll(&mut self, noun: Noun) {
         self.routed.push(Routed::ViewScrollReset(noun));
+    }
+
+    fn reenter_view(&mut self, noun: Noun) {
+        self.routed.push(Routed::ViewReentered(noun));
     }
 
     fn help_group(&mut self, noun: Noun) -> Option<HelpGroup> {

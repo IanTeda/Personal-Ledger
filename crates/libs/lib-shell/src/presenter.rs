@@ -523,12 +523,16 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
     /// A `g` jump onto `noun`. Every way here has passed [`Self::gate`] first, which refuses a
     /// noun needing a Ledger with none open, so a not yet built screen's placeholder shows whatever
     /// the Ledger. A jump key always resets the View's scroll; the palette's only when it lands on
-    /// another noun, or on Settings, which every way in lands on its index (its resting view) even
-    /// from a page.
+    /// another noun, or on Settings. Onto the noun already showing, the View is re-entered too,
+    /// which sends Settings home to its index.
     fn jump<R: ShellRouter + ?Sized>(&mut self, noun: Noun, always_reset: bool, router: &mut R) {
         if always_reset || noun == Noun::Settings {
+            let before = self.nav.noun();
             self.nav.set_noun(noun);
             router.reset_view_scroll(noun);
+            if before == noun {
+                router.reenter_view(noun);
+            }
         } else {
             self.show_noun(noun, router);
         }
@@ -2060,8 +2064,11 @@ mod tests {
         assert_eq!(shell.nav().noun(), Noun::Bills);
         assert_eq!(
             press(&mut shell, &["g", "w"]).1,
-            [Routed::ViewScrollReset(Noun::Bills)],
-            "a jump key resets even onto the noun showing"
+            [
+                Routed::ViewScrollReset(Noun::Bills),
+                Routed::ViewReentered(Noun::Bills)
+            ],
+            "a jump key resets even onto the noun showing, which it re-enters"
         );
     }
 
@@ -2722,7 +2729,7 @@ mod tests {
     }
 
     #[test]
-    fn a_palette_jump_onto_settings_always_enters_it_afresh() {
+    fn a_palette_jump_onto_settings_showing_re_enters_it() {
         let mut shell = palette_on(PaletteEffect::Shell(ShellCommand::Jump(Noun::Settings)));
         shell.navigate(NavInput::Show(Noun::Settings));
         let mut router = RecordingRouter::default();
@@ -2731,7 +2738,10 @@ mod tests {
 
         assert_eq!(
             router.routed,
-            [Routed::ViewScrollReset(Noun::Settings)],
+            [
+                Routed::ViewScrollReset(Noun::Settings),
+                Routed::ViewReentered(Noun::Settings)
+            ],
             "`:settings` on a Settings page lands on the index"
         );
     }

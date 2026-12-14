@@ -108,7 +108,7 @@ impl PageView for BillsPagePresenter {
                 Reveal::Account(_) | Reveal::Payee(_) | Reveal::PriceSource(_) => None,
             },
             PageCue::LedgerChanged => Some(BillsPageEvent::LedgerChanged),
-            PageCue::Framed(_) | PageCue::Focused(_) => None,
+            PageCue::Framed(_) | PageCue::Focused(_) | PageCue::Reentered => None,
         }
     }
 

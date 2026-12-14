@@ -40,6 +40,8 @@ pub struct SettingsSnapshot {
     /// Whether the pane's **Open** opens its page: false for a This Ledger page with no Ledger
     /// open, and with no pane.
     pub pane_open_enabled: bool,
+    /// Whether the page body is scrolled down from its top.
+    pub body_scrolled: bool,
 }
 
 /// The Display page: the focused field above the Colour Theme grid and the focused card, then
@@ -65,6 +67,7 @@ impl SettingsView {
             page: format!("{:?}", self.selected_section()),
             page_focused: self.focus() == SettingsFocus::Page,
             dock_focused: self.focus() == SettingsFocus::Dock,
+            body_scrolled: self.scroll_handle.offset().y != gpui::px(0.0),
             status_message: None,
             picker_chosen: self
                 .view_model()

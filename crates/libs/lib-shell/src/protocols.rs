@@ -94,6 +94,10 @@ pub trait ShellRouter: Notify {
     /// The View showing `noun` has just become the destination: its scroll goes back to the top.
     fn reset_view_scroll(&mut self, noun: Noun);
 
+    /// A jump onto `noun` while it already shows, after its scroll is reset: the View showing it
+    /// goes home (Settings to its index), where coming to it from another View resumes it.
+    fn reenter_view(&mut self, noun: Noun);
+
     /// The keys the View showing `noun` adds to the Help Dialog, if any.
     fn help_group(&mut self, noun: Noun) -> Option<HelpGroup>;
 

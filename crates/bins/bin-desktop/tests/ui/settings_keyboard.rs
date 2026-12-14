@@ -1,6 +1,7 @@
-//! The Settings View driven by keys, across its pages: the Settings index as the resting view at
-//! every Window Size, opening a page and returning to the index, re-entry, Back and Forward, and
-//! the Medium drill-down with its page picker. Each page's own
+//! The Settings View driven by keys, across its pages: the Settings index at every Window Size,
+//! opening a page and returning to the index, coming back to what was left and going home to the
+//! index while Settings shows (#1947), Back and Forward, and the Medium drill-down with its page
+//! picker. Each page's own
 //! keys are in its `settings_<page>_keyboard.rs`. State is read back from `Root`.
 
 use super::common;
@@ -34,7 +35,7 @@ fn in_page<'a>(app: &'a mut TestAppContext, downs: usize, page: &str) -> Harness
 }
 
 #[gpui::test]
-fn opens_on_general_with_focus_on_the_index(app: &mut TestAppContext) {
+fn a_first_visit_opens_on_the_index_on_general(app: &mut TestAppContext) {
     let mut ui = on_settings(app);
 
     let page = ui.settings_frame();
@@ -75,17 +76,96 @@ fn l_steps_into_a_page_and_h_or_escape_steps_back_out(app: &mut TestAppContext) 
 }
 
 #[gpui::test]
-fn the_page_on_show_survives_leaving_and_returning(app: &mut TestAppContext) {
-    let mut ui = on_settings(app);
+fn leaving_the_index_and_returning_shows_the_index_with_its_cursor_where_it_was(
+    app: &mut TestAppContext,
+) {
+    for enter in ["g s", ": s e t t i n g s enter", "rail"] {
+        let mut ui = on_settings(app);
+        ui.press("j j j j j j j j j");
+        assert_eq!(ui.settings_frame().page, "Accounts");
+        ui.press("g d");
+        assert_eq!(ui.noun(), Noun::Dashboard);
 
-    ui.press("j j j j j j j j j");
-    assert_eq!(ui.settings_frame().page, "Accounts");
+        enter_settings(&mut ui, enter);
+
+        let page = ui.settings_frame();
+        assert_eq!(page.page, "Accounts", "{enter}");
+        assert!(!page.page_focused, "{enter}");
+        assert!(ui.is_drawn("settings-index-page"), "{enter}");
+    }
+}
+
+/// `g s`, `:settings` or a click on Settings' rail item, as `enter` names it.
+fn enter_settings(ui: &mut Harness<'_>, enter: &str) {
+    if enter == "rail" {
+        ui.click("primary-rail-Settings");
+    } else {
+        ui.press(enter);
+    }
+}
+
+#[gpui::test]
+fn leaving_a_page_and_returning_shows_it_with_the_keyboard_in_it_scrolled_as_left(
+    app: &mut TestAppContext,
+) {
+    for enter in ["g s", ": s e t t i n g s enter", "rail"] {
+        let mut ui = Harness::new(app);
+        ui.resize_to(WindowSize::Large);
+        ui.press("g s j l ctrl-d");
+        assert!(ui.settings_frame().body_scrolled, "Display scrolls down");
+        ui.press("g d");
+        assert_eq!(ui.noun(), Noun::Dashboard);
+
+        enter_settings(&mut ui, enter);
+
+        let settings = ui.settings_frame();
+        assert_eq!(ui.noun(), Noun::Settings);
+        assert_eq!(settings.page, "Display", "{enter}");
+        assert!(
+            settings.page_focused,
+            "{enter} puts the keyboard in the page"
+        );
+        assert!(ui.is_drawn("settings-page"), "{enter}");
+        assert!(settings.body_scrolled, "{enter} keeps the scroll");
+    }
+}
+
+#[gpui::test]
+fn at_large_and_x_large_a_page_left_with_the_keyboard_on_the_docked_index_returns_with_it_in_the_page(
+    app: &mut TestAppContext,
+) {
+    for window_size in [WindowSize::Large, WindowSize::XLarge] {
+        let mut ui = Harness::new(app);
+        ui.resize_to(window_size);
+        ui.press("g s enter");
+        ui.click("settings-index-Display");
+        assert!(ui.settings_frame().dock_focused, "{window_size:?}");
+        ui.press("g d");
+
+        ui.press("g s");
+
+        let settings = ui.settings_frame();
+        assert_eq!(settings.page, "Display", "{window_size:?}");
+        assert!(!settings.dock_focused, "{window_size:?}");
+        assert!(settings.page_focused, "{window_size:?}");
+    }
+}
+
+#[gpui::test]
+fn a_this_ledger_page_left_open_returns_to_the_index_on_general_once_the_ledger_closes(
+    app: &mut TestAppContext,
+) {
+    let mut ui = in_page(app, 9, "Accounts");
     ui.press("g d");
-    assert_eq!(ui.noun(), Noun::Dashboard);
+    ui.press(": c l o s e enter");
+    assert!(!ui.read(|shell| shell.ledger_open()));
+
     ui.press("g s");
-    let page = ui.settings_frame();
-    assert_eq!(page.page, "Accounts");
-    assert!(!page.page_focused);
+
+    let settings = ui.settings_frame();
+    assert_eq!(settings.page, "General");
+    assert!(!settings.page_focused);
+    assert!(ui.is_drawn("settings-index-page"));
 }
 
 /// Every page in index order: THIS DEVICE, then THIS LEDGER.
@@ -118,7 +198,7 @@ fn hint_keys(ui: &mut Harness<'_>) -> Vec<String> {
 }
 
 #[gpui::test]
-fn at_medium_g_s_lands_on_the_index_page(app: &mut TestAppContext) {
+fn at_medium_a_first_g_s_lands_on_the_index_page(app: &mut TestAppContext) {
     let mut ui = Harness::new(app);
     ui.resize_to(WindowSize::Medium);
     ui.press("g s");
@@ -359,7 +439,9 @@ fn resizing_keeps_the_index_showing(app: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn at_large_and_x_large_g_s_lands_on_the_index_beside_the_docked_index(app: &mut TestAppContext) {
+fn at_large_and_x_large_a_first_g_s_lands_on_the_index_beside_the_docked_index(
+    app: &mut TestAppContext,
+) {
     for window_size in [WindowSize::Large, WindowSize::XLarge] {
         let mut ui = Harness::new(app);
         ui.resize_to(window_size);
@@ -498,17 +580,15 @@ fn at_large_and_x_large_esc_on_the_docked_index_returns_to_the_index(app: &mut T
 }
 
 #[gpui::test]
-fn every_way_into_settings_lands_on_the_index_even_from_a_page(app: &mut TestAppContext) {
+fn every_way_into_settings_while_it_shows_goes_to_the_index_with_its_cursor_on_the_page(
+    app: &mut TestAppContext,
+) {
     for enter in ["g s", ": s e t t i n g s enter", "rail"] {
         let mut ui = Harness::new(app);
         ui.press("g s j enter");
         assert!(ui.settings_frame().page_focused);
 
-        if enter == "rail" {
-            ui.click("primary-rail-Settings");
-        } else {
-            ui.press(enter);
-        }
+        enter_settings(&mut ui, enter);
 
         let settings = ui.settings_frame();
         assert_eq!(ui.noun(), Noun::Settings);

@@ -1,5 +1,5 @@
 //! The Settings destination's Entity (ADR-0032, ADR-0037). [`SettingsView`] holds `lib-settings`'
-//! frame Presenter, which owns whether the index (Settings' resting view) or a page shows, the
+//! frame Presenter, which owns whether the index or a page shows, the
 //! index's cursor, the Medium drill-down and the page picker, and builds its pages
 //! ([`SettingsPages`]). It renders the Presenter's view model (`impl Render` in `super`), sends the
 //! frame its keys and clicks, and reaches `Root` only through [`ViewEvent`], which it re-emits from
@@ -50,8 +50,8 @@ impl EventEmitter<ViewEvent> for SettingsView {}
 
 impl EventEmitter<PageChanged> for SettingsView {}
 
-/// The Settings View's own state. The index's cursor is the last page visited, so it survives
-/// leaving and re-entering Settings, which lands on the index.
+/// The Settings View's own state. The index's cursor is the last page visited, and what shows
+/// survives leaving Settings for another View and coming back.
 pub struct SettingsView {
     /// The configuration file the This device pages write, which Undo and Redo put keys back in.
     device: DevicePorts,
@@ -513,12 +513,18 @@ impl SettingsView {
         }
     }
 
-    /// Settings has just become the destination, by `g s`, `:settings` or the rail item (even with
-    /// a page showing), or at a start on Settings: it lands on the index, its resting view, with
-    /// the cursor on the last-visited page, which starts at its top when opened.
+    /// Settings has just become the destination from another View, by `g s`, `:settings` or the
+    /// rail item: it shows what it showed when left, a page with the keyboard in it and scrolled
+    /// as it was left.
     pub fn on_enter(&mut self, cx: &mut Context<'_, Self>) {
+        self.handle(SettingsFrameEvent::Resumed, cx);
+    }
+
+    /// `g s`, `:settings` or the rail item while Settings already shows: the index, with its
+    /// cursor on the page that showed, which starts at its top when opened again.
+    pub fn go_home(&mut self, cx: &mut Context<'_, Self>) {
         self.scroll_handle.set_offset(gpui::Point::default());
-        self.handle(SettingsFrameEvent::Entered, cx);
+        self.handle(SettingsFrameEvent::Home, cx);
     }
 
     /// Opens the page that owns the record, with focus in it, and has the page show it.
@@ -600,9 +606,8 @@ impl SettingsView {
         self.frame.focus()
     }
 
-    /// Back or Forward onto `page`, which shows the page itself with the keyboard in it, or the
-    /// launch restore, which [`Self::on_enter`] then returns to the index. A This Ledger page with
-    /// no Ledger open restores General instead.
+    /// Back or Forward onto `page`, or the launch restore, which shows the page itself with the
+    /// keyboard in it. A This Ledger page with no Ledger open restores General instead.
     pub fn restore(&mut self, page: SettingsPage, cx: &mut Context<'_, Self>) {
         self.handle(SettingsFrameEvent::Restore(page), cx);
     }
@@ -784,7 +789,8 @@ impl PageHandle for Entity<SettingsView> {
         self.update(cx, |view, cx| view.leftover_key(keystroke, cx))
     }
 
-    /// Entering lands on the index; a reveal opens the page that owns the record; the focus is
+    /// Entering resumes what showed when Settings was left, and re-entering goes home to the
+    /// index; a reveal opens the page that owns the record; the focus is
     /// the View zone's. `Framed`'s Window Size is handed on to every page only as it changes
     /// ([`SettingsView::set_window_size`]), since `Root` frames its active page on every draw. A
     /// Ledger change reaches each page through its own subscription, so the frame has nothing to do
@@ -792,6 +798,7 @@ impl PageHandle for Entity<SettingsView> {
     fn cue(&self, cue: PageCue, cx: &mut App) {
         self.update(cx, |view, cx| match cue {
             PageCue::Entered => view.on_enter(cx),
+            PageCue::Reentered => view.go_home(cx),
             PageCue::Reveal(reveal) => view.reveal(reveal, cx),
             PageCue::Focused(focused) => view.set_zone_focused(focused),
             PageCue::Framed(window_size) => view.set_window_size(window_size, cx),

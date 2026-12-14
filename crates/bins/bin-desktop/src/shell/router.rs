@@ -173,8 +173,7 @@ pub fn build(
     let settings_page = persisted
         .settings_page
         .as_deref()
-        .map(SettingsPage::from_id)
-        .unwrap_or_default();
+        .map(SettingsPage::from_id);
     let explorer_filters = persisted.explorer_filters;
     let documents_mode = DocumentsMode::from_id(persisted.documents_mode.as_deref());
     let documents_sort = LibrarySort::from_id(persisted.documents_sort.as_deref());
@@ -547,12 +546,14 @@ impl Root {
     }
 
     /// Restores the last-visited Settings page at launch, through the frame's Presenter, as the
-    /// index's cursor: a start on Settings lands on the index, its resting view. A This Ledger page
-    /// with no Ledger open restores General instead.
-    fn restore_settings_page(&mut self, section: SettingsPage, cx: &mut App) {
+    /// page on show with the keyboard in it, so a start on Settings, or a later return to it, shows
+    /// that page. With no page saved, or a This Ledger page saved and no Ledger open, Settings
+    /// starts on the index on General.
+    fn restore_settings_page(&mut self, section: Option<SettingsPage>, cx: &mut App) {
         let restored = self.settings.update(cx, |view, cx| {
-            view.restore(section, cx);
-            view.on_enter(cx);
+            if let Some(section) = section.filter(|&section| view.can_show(section)) {
+                view.restore(section, cx);
+            }
             view.selected_section()
         });
         self.navigate(NavInput::RestoreSettingsPage(restored));

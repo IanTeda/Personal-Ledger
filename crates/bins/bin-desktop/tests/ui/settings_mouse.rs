@@ -116,7 +116,7 @@ fn at_large_and_x_large_a_row_of_the_index_on_show_opens_its_page(app: &mut Test
 }
 
 #[gpui::test]
-fn the_rail_item_returns_an_open_page_to_the_index(app: &mut TestAppContext) {
+fn the_rail_item_while_settings_shows_returns_an_open_page_to_the_index(app: &mut TestAppContext) {
     let mut ui = on_settings(app);
     ui.click("settings-index-Tags");
     assert!(ui.settings_frame().page_focused);
@@ -129,7 +129,7 @@ fn the_rail_item_returns_an_open_page_to_the_index(app: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn at_medium_the_rail_item_closes_an_open_picker_and_the_index_takes_the_keys(
+fn at_medium_the_rail_item_while_settings_shows_closes_an_open_picker_and_the_index_takes_the_keys(
     app: &mut TestAppContext,
 ) {
     let mut ui = Harness::new(app);
@@ -152,6 +152,23 @@ fn at_medium_the_rail_item_closes_an_open_picker_and_the_index_takes_the_keys(
         "Display",
         "the index, not a hidden picker, takes the key"
     );
+}
+
+#[gpui::test]
+fn the_rail_item_from_another_view_returns_to_the_page_left_with_the_keyboard_in_it(
+    app: &mut TestAppContext,
+) {
+    let mut ui = on_settings(app);
+    ui.click("settings-index-Tags");
+    ui.press("g d");
+    assert_eq!(ui.noun(), Noun::Dashboard);
+
+    ui.click("primary-rail-Settings");
+
+    let settings = ui.settings_frame();
+    assert_eq!(ui.noun(), Noun::Settings);
+    assert_eq!(settings.page, "Tags");
+    assert!(settings.page_focused, "the page, not the index");
 }
 
 #[gpui::test]

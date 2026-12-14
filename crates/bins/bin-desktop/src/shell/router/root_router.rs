@@ -202,6 +202,11 @@ impl ShellRouter for RootRouter<'_, '_> {
         );
     }
 
+    fn reenter_view(&mut self, noun: Noun) {
+        let view = active_view(noun, self.settings, self.open.as_ref(), self.cx);
+        reenter_view(view, self.settings, self.open.as_ref(), self.cx);
+    }
+
     fn help_group(&mut self, noun: Noun) -> Option<HelpGroup> {
         active_page(noun, self.settings, self.open.as_ref(), self.cx)
             .and_then(|page| page.help_group(self.cx))
@@ -594,6 +599,19 @@ pub(super) fn reset_view_scroll(
     }
     if let (ActiveView::Import, Some(views)) = (view, views) {
         views.transactions.cue(PageCue::Entered, cx);
+    }
+}
+
+/// The View showing `view` was jumped onto while it already showed, after [`reset_view_scroll`]:
+/// it hears [`PageCue::Reentered`], which sends Settings home to its index.
+pub(super) fn reenter_view(
+    view: ActiveView,
+    settings: &Entity<SettingsView>,
+    open: Option<&OpenLedger>,
+    cx: &mut App,
+) {
+    if let Some(page) = active::page(view, open.map(|open| &open.views), settings) {
+        page.cue(PageCue::Reentered, cx);
     }
 }
 

@@ -2,11 +2,14 @@
 //! the Medium drill-down and its page picker. The pages themselves are drawn by their own
 //! Presenters; the frame only chooses among them.
 //!
-//! The index is Settings' resting view at every Window Size (#1102): entering Settings (`g s`,
-//! `:settings`, the rail item, a start on Settings) shows it, with its cursor on the page last
-//! left; `enter`, a click, a command, the picker, a Reveal or Back and Forward show a page, and
-//! `esc`, `h` and `left` on a page return to the index. History records pages only, so moving the
-//! cursor announces nothing; opening a page does.
+//! Settings resumes what it was left on (#1947): coming back from another View (`g s`,
+//! `:settings`, the rail item) shows the index or the page that showed when it was left, a page
+//! with the keyboard in it ([`SettingsFrameEvent::Resumed`]), and a start on Settings shows the
+//! restored page. The same three while Settings already shows go home, to the index with its
+//! cursor on the page that showed ([`SettingsFrameEvent::Home`]). `enter`, a click, a command, the
+//! picker, a Reveal or Back and Forward show a page, and `esc`, `h` and `left` on a page return to
+//! the index. History records pages only, so moving the cursor announces nothing; opening a page
+//! does.
 //!
 //! At Large and X-Large a click on the docked index while a page shows opens the clicked page and
 //! keeps the keyboard on the docked index ([`SettingsFocus::Dock`], #1110): `j` and `k` then show
@@ -16,7 +19,8 @@
 //! With no Ledger open the This Ledger pages stay on the index, drawn muted, and choosing one by a
 //! key, a click or the picker is refused on the status line and leaves the frame as it was
 //! (`docs/settings.md`); the palette lists their Commands Unavailable instead, so none runs. A This Ledger page is never the cursor then: a restore
-//! falls back to General, and a closing Ledger returns a This Ledger page to the index on General.
+//! falls back to General, and a closing Ledger, or coming back to one with no Ledger open, returns
+//! a This Ledger page to the index on General.
 
 use lib_list_cursor::Step;
 use lib_toast::Notice;
@@ -65,12 +69,17 @@ pub enum SettingsFrameEvent {
     /// A command or hand-off (`settings units`, a Reveal) opens a page with the keyboard in it.
     OpenPage(SettingsPage),
     /// Back or Forward onto `page`, which shows the page itself with the keyboard in it, without
-    /// telling the Shell back. The launch restore sends it too, then [`Self::Entered`], so a start
-    /// on Settings shows the index with its cursor on the restored page.
+    /// telling the Shell back. The launch restore sends it too, so a start on Settings shows the
+    /// restored page.
     Restore(SettingsPage),
-    /// Settings has just become the destination (`g s`, `:settings`, the rail item, even with a
-    /// page already showing), which lands on the index with its cursor where it was.
-    Entered,
+    /// Settings has just become the destination from another View (`g s`, `:settings`, the rail
+    /// item): whatever showed when it was left shows again, the index with its cursor where it was
+    /// or the page with the keyboard in it, even one left with the keyboard on the docked index. A
+    /// This Ledger page with no Ledger open gives way to the index on General.
+    Resumed,
+    /// `g s`, `:settings` or the rail item while Settings already shows: the index, with its
+    /// cursor on the page that showed.
+    Home,
     /// A Ledger opened, so the This Ledger pages can show.
     LedgerOpened,
     /// The Ledger closed, so the This Ledger pages can't: one showing gives way to the index,
@@ -100,7 +109,7 @@ impl SettingsFrameEvent {
 /// What Settings shows, at every Window Size, and so where the keyboard sits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SettingsFocus {
-    /// The Settings index shows, Settings' resting view, and no page is open. Its cursor is the
+    /// The Settings index shows, and no page is open. Its cursor is the
     /// frame's selected page.
     #[default]
     Index,
@@ -192,7 +201,7 @@ pub struct SettingsFrameViewModel {
     pub focus: SettingsFocus,
     pub ledger_open: bool,
     pub drill_down: bool,
-    /// The index shows, in the page's place, at every Window Size: Settings' resting view.
+    /// The index shows, in the page's place, at every Window Size.
     pub index_page: bool,
     /// The heading beside the docked index: `Settings - Display`.
     pub heading: String,
@@ -474,12 +483,22 @@ impl SettingsFramePresenter {
             }
             SettingsFrameEvent::PageClicked => self.focus = SettingsFocus::Page,
             SettingsFrameEvent::FocusIndex
-            | SettingsFrameEvent::Entered
+            | SettingsFrameEvent::Home
             | SettingsFrameEvent::Back => {
-                // Settings entered afresh (a rail click while the picker is open) shows the
-                // index, so a picker left open would swallow its keys.
+                // Going home (a rail click while the picker is open) shows the index, so a picker
+                // left open would swallow its keys.
                 self.close_picker(router);
                 self.focus = SettingsFocus::Index;
+            }
+            SettingsFrameEvent::Resumed => {
+                // The picker is a mode of the moment it was opened in, not part of what was left.
+                self.close_picker(router);
+                if !self.can_show(self.selected) {
+                    self.selected = SettingsPage::General;
+                    self.focus = SettingsFocus::Index;
+                } else if self.focus == SettingsFocus::Dock {
+                    self.focus = SettingsFocus::Page;
+                }
             }
             SettingsFrameEvent::StepPage(step) => {
                 let next =
@@ -655,7 +674,12 @@ impl SettingsFramePresenter {
         }
         let refocused = now.focus != before.focus;
         if now.focus == SettingsFocus::Index
-            && (reselected || refocused || event == SettingsFrameEvent::Entered)
+            && (reselected
+                || refocused
+                || matches!(
+                    event,
+                    SettingsFrameEvent::Home | SettingsFrameEvent::Resumed
+                ))
         {
             router.index_revealed(now.selected);
         }
@@ -1207,12 +1231,12 @@ mod tests {
     }
 
     #[test]
-    fn entering_settings_lands_on_the_index_even_from_an_open_page() {
+    fn going_home_on_settings_lands_on_the_index_with_its_cursor_on_the_page_that_showed() {
         let mut frame = frame();
         send(&mut frame, [E::Move(Step::Next), E::Select]);
         assert_eq!(frame.focus(), SettingsFocus::Page);
 
-        let router = send(&mut frame, [E::Entered]);
+        let router = send(&mut frame, [E::Home]);
 
         assert_eq!(frame.focus(), SettingsFocus::Index);
         assert!(frame.view_model().index_page);
@@ -1221,13 +1245,52 @@ mod tests {
     }
 
     #[test]
-    fn a_start_on_settings_lands_on_the_index_with_the_restored_page_under_the_cursor() {
+    fn coming_back_from_another_view_resumes_the_page_with_the_keyboard_in_it() {
+        let mut frame = frame();
+        send(&mut frame, [E::OpenPage(SettingsPage::Tags)]);
+
+        let router = send(&mut frame, [E::Resumed]);
+
+        assert_eq!(frame.selected(), SettingsPage::Tags);
+        assert_eq!(frame.focus(), SettingsFocus::Page);
+        assert!(router.shell().is_empty());
+        assert!(
+            router.keyboard().is_empty(),
+            "the page kept the keyboard and is not reselected, so it keeps its scroll"
+        );
+    }
+
+    #[test]
+    fn coming_back_from_another_view_resumes_the_index_with_its_cursor_where_it_was() {
+        let mut frame = frame();
+        send(&mut frame, [E::Move(Step::Next)]);
+
+        let router = send(&mut frame, [E::Resumed]);
+
+        assert_eq!(frame.selected(), SettingsPage::Display);
+        assert_eq!(frame.focus(), SettingsFocus::Index);
+        assert_eq!(router.keyboard(), [IndexRevealed(SettingsPage::Display)]);
+    }
+
+    #[test]
+    fn coming_back_to_a_page_left_with_the_keyboard_on_the_docked_index_puts_it_in_the_page() {
+        let mut frame = docked_on_payees();
+
+        let router = send(&mut frame, [E::Resumed]);
+
+        assert_eq!(frame.selected(), SettingsPage::Payees);
+        assert_eq!(frame.focus(), SettingsFocus::Page);
+        assert_eq!(router.keyboard(), [KeyboardEntered(SettingsPage::Payees)]);
+    }
+
+    #[test]
+    fn a_start_on_settings_resumes_the_restored_page_with_the_keyboard_in_it() {
         let mut frame = frame();
 
-        let router = send(&mut frame, [E::Restore(SettingsPage::Units), E::Entered]);
+        let router = send(&mut frame, [E::Restore(SettingsPage::Units), E::Resumed]);
 
         assert_eq!(frame.selected(), SettingsPage::Units);
-        assert_eq!(frame.focus(), SettingsFocus::Index);
+        assert_eq!(frame.focus(), SettingsFocus::Page);
         assert!(router.shell().is_empty());
     }
 
@@ -1241,7 +1304,7 @@ mod tests {
     }
 
     #[test]
-    fn a_command_opens_its_page_with_the_keyboard_in_it_and_entering_settings_lands_on_the_index() {
+    fn a_command_opens_its_page_with_the_keyboard_in_it_and_going_home_lands_on_the_index() {
         let mut frame = frame();
 
         let router = send(&mut frame, [E::OpenPage(SettingsPage::Tags)]);
@@ -1249,7 +1312,7 @@ mod tests {
         assert_eq!(frame.focus(), SettingsFocus::Page);
         assert_eq!(router.pages_changed(), [SettingsPage::Tags]);
 
-        send(&mut frame, [E::Entered]);
+        send(&mut frame, [E::Home]);
         assert_eq!(frame.focus(), SettingsFocus::Index);
         assert_eq!(
             frame.selected(),
@@ -1459,15 +1522,28 @@ mod tests {
     }
 
     #[test]
-    fn entering_settings_afresh_closes_the_picker() {
+    fn going_home_closes_the_picker() {
         let mut frame = frame();
         medium(&mut frame);
         send(&mut frame, [E::Select, E::ClickCaret]);
 
-        let router = send(&mut frame, [E::Entered]);
+        let router = send(&mut frame, [E::Home]);
 
         assert!(!frame.picker_open());
         assert_eq!(frame.focus(), SettingsFocus::Index);
+        assert_eq!(router.shell(), [Routed::PickerClosed]);
+    }
+
+    #[test]
+    fn coming_back_closes_the_picker_and_leaves_the_page() {
+        let mut frame = frame();
+        medium(&mut frame);
+        send(&mut frame, [E::Select, E::ClickCaret]);
+
+        let router = send(&mut frame, [E::Resumed]);
+
+        assert!(!frame.picker_open());
+        assert_eq!(frame.focus(), SettingsFocus::Page);
         assert_eq!(router.shell(), [Routed::PickerClosed]);
     }
 
@@ -1710,17 +1786,17 @@ mod tests {
     }
 
     #[test]
-    fn entering_settings_reveals_the_cursor_row_even_on_the_index() {
+    fn going_home_reveals_the_cursor_row_even_on_the_index() {
         let mut frame = frame();
         send(&mut frame, [E::Restore(P::Units)]);
 
-        let router = send(&mut frame, [E::Entered]);
+        let router = send(&mut frame, [E::Home]);
         assert_eq!(
             router.keyboard(),
             [KeyboardLeft(P::Units), IndexRevealed(P::Units)]
         );
 
-        let router = send(&mut frame, [E::Entered]);
+        let router = send(&mut frame, [E::Home]);
         assert_eq!(router.keyboard(), [IndexRevealed(P::Units)]);
     }
 

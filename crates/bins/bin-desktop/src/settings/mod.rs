@@ -1,5 +1,5 @@
 //! The Settings body (`docs/ux/desktop-mockups/16-settings/README.md`'s "2a resting state",
-//! "Body"): the Settings index, Settings' resting view at every Window Size, or one page at a time,
+//! "Body"): the Settings index or one page at a time, at every Window Size,
 //! not a continuous scroll. At Large and X-Large the index is also docked beside it
 //! (`shell::view::rail::settings_index`), at X-Large the index on show docks a detail pane
 //! following its cursor ([`pane`]), and only the selected page is mounted. Each page keeps the same
@@ -129,7 +129,7 @@ impl Render for SettingsView {
         let drill_down = model.drill_down;
         let docked =
             (!drill_down).then(|| SettingsIndexRail::new(model.groups.clone(), clicks.clone()));
-        // The index is Settings' resting view, in the page's place at every Window Size: alone at
+        // The index shows in the page's place at every Window Size: alone at
         // Medium (DESKTOP-119), beside the docked index at Large and X-Large (DESKTOP-181, 182).
         if model.index_page {
             let index = div()

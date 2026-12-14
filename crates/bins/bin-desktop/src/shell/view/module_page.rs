@@ -189,6 +189,9 @@ pub enum PageCue {
     /// entering writes nothing, and the navigation that entered the page is the input, or follows
     /// a hand-off's, whose commit has landed.
     Entered,
+    /// The Shell jumped onto the page while it already showed, after [`Self::Entered`]: only
+    /// Settings acts on it, going home to its index; every other page takes it as nothing.
+    Reentered,
     /// A domain in [`PageView::REPAINTS`] changed, ahead of the page's repaint, for a Presenter
     /// that keeps what it read until told. Sent only by [`ModulePage`]'s own Announcer
     /// subscription, never by a host; a page that translates it to `None` only repaints.
@@ -426,7 +429,7 @@ impl<P: PageView> ModulePage<P> {
                 (false, false)
             }
             PageCue::Reveal(_) => (true, false),
-            PageCue::LedgerChanged | PageCue::Framed(_) => (false, false),
+            PageCue::LedgerChanged | PageCue::Framed(_) | PageCue::Reentered => (false, false),
         };
         match P::cued(cue).filter(|event| self.presenter.takes(event)) {
             Some(event) if input => self.send(event, cx),

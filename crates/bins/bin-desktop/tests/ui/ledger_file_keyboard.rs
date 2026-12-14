@@ -146,21 +146,37 @@ fn start_view_names_a_noun_to_land_on(app: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn start_view_settings_lands_on_the_remembered_settings_page(app: &mut TestAppContext) {
+fn start_view_settings_opens_the_remembered_page_with_the_keyboard_in_it(app: &mut TestAppContext) {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let mut ui = landing_on(app, &dir, StartView::Settings, Noun::Bills, "units");
 
     assert_eq!(ui.noun(), Noun::Settings);
-    assert_eq!(
-        ui.settings_frame().page,
-        "Units",
-        "the cursor on the remembered page"
-    );
-    assert!(!ui.settings_frame().page_focused);
-    assert!(
-        ui.is_drawn("settings-index-page"),
-        "a start lands on the index"
-    );
+    let settings = ui.settings_frame();
+    assert_eq!(settings.page, "Units", "the remembered page");
+    assert!(settings.page_focused, "with the keyboard in it");
+    assert!(!settings.body_scrolled, "from its top");
+    assert!(ui.is_drawn("settings-page"));
+}
+
+#[gpui::test]
+fn start_view_settings_with_no_page_remembered_lands_on_the_index_on_general(
+    app: &mut TestAppContext,
+) {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let started = common::start(&new_ledger(&dir.path().join("ledger.pldb")));
+    let mut config = lib_config::Config::default();
+    config.general.start_view = StartView::Settings;
+    let remembered = PersistedState {
+        noun: Noun::Bills,
+        ..Default::default()
+    };
+    let mut ui = Harness::starting_with(app, started, remembered, &config);
+
+    assert_eq!(ui.noun(), Noun::Settings);
+    let settings = ui.settings_frame();
+    assert_eq!(settings.page, "General");
+    assert!(!settings.page_focused);
+    assert!(ui.is_drawn("settings-index-page"));
 }
 
 #[gpui::test]
@@ -208,7 +224,7 @@ fn with_no_ledger_open_start_view_last_lands_on_the_dashboard_for_a_noun(app: &m
 }
 
 #[gpui::test]
-fn with_no_ledger_open_start_view_settings_lands_on_the_remembered_this_device_page(
+fn with_no_ledger_open_start_view_settings_opens_the_remembered_this_device_page_with_the_keyboard_in_it(
     app: &mut TestAppContext,
 ) {
     let mut ui = starting_on(
@@ -221,10 +237,11 @@ fn with_no_ledger_open_start_view_settings_lands_on_the_remembered_this_device_p
 
     assert_eq!(ui.noun(), Noun::Settings);
     assert_eq!(ui.settings_frame().page, "Display");
+    assert!(ui.settings_frame().page_focused);
 }
 
 #[gpui::test]
-fn with_no_ledger_open_start_view_settings_lands_on_general_for_a_this_ledger_page(
+fn with_no_ledger_open_start_view_settings_lands_on_the_index_on_general_for_a_this_ledger_page(
     app: &mut TestAppContext,
 ) {
     let mut ui = starting_on(
@@ -237,6 +254,8 @@ fn with_no_ledger_open_start_view_settings_lands_on_general_for_a_this_ledger_pa
 
     assert_eq!(ui.noun(), Noun::Settings);
     assert_eq!(ui.settings_frame().page, "General");
+    assert!(!ui.settings_frame().page_focused);
+    assert!(ui.is_drawn("settings-index-page"));
     assert!(!ui.refused_without_ledger(), "landing is not a refusal");
 }
 

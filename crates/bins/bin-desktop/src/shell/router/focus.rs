@@ -1,4 +1,4 @@
-//! The view-scroll reset of `Root`. An `impl Root` block for the concern, not the focus model
+//! The view-scroll reset and re-entry of `Root`. An `impl Root` block for the concern, not the focus model
 //! itself (`navigation::nav`): the Shell's Presenter moves focus and the rails, and the root Router
 //! the View's part of a movement.
 
@@ -16,5 +16,13 @@ impl Root {
             self.open.as_ref(),
             cx,
         );
+    }
+
+    /// The active View was jumped onto while it already showed: its scroll goes back to the top
+    /// and it is re-entered ([`root_router::reenter_view`]), which sends Settings home.
+    pub(super) fn reenter_view(&mut self, cx: &mut gpui::App) {
+        self.reset_view_scroll(cx);
+        let view = self.active_view(cx);
+        root_router::reenter_view(view, &self.settings, self.open.as_ref(), cx);
     }
 }
