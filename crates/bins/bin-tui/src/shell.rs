@@ -3207,6 +3207,15 @@ fn module_action(
         lib_settings::SettingsPage::AiAssistants => {
             let event = lib_assistant::keymap::assistants_page_keymap(config)
                 .palette_event(command, arguments)?;
+            // The TUI captures no log, so Log Access is the Desktop's (ADR-0079).
+            if matches!(
+                event,
+                lib_assistant::presenter::AssistantsPageEvent::ToggleLogAccess
+                    | lib_assistant::presenter::AssistantsPageEvent::ToggleLogAccessNamed(_)
+                    | lib_assistant::presenter::AssistantsPageEvent::ToggleLogAccessRow(_)
+            ) {
+                return None;
+            }
             return Some(Action::RunAssistantsCommand(event));
         }
         lib_settings::SettingsPage::Permissions => {
@@ -4129,13 +4138,16 @@ mod tests {
     }
 
     #[test]
-    fn assistants_log_reaches_the_page_which_ignores_it_as_the_tui_serves_no_log() {
+    fn assistants_log_is_not_yet_built_as_the_tui_serves_no_log() {
         let mut shell = opened();
-        assert!(matches!(
-            ran(&mut shell, "assistants log"),
-            Some(Action::RunAssistantsCommand(_))
-        ));
-        assert!(shell.not_yet_built.is_none());
+        assert_eq!(ran(&mut shell, "assistants log"), Some(Action::NoOp));
+        assert_eq!(
+            shell
+                .not_yet_built
+                .as_ref()
+                .map(|dialog| dialog.view_model().title),
+            Some("assistants log".to_string())
+        );
     }
 
     #[test]

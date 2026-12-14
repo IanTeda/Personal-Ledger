@@ -88,12 +88,10 @@ async fn main() -> Result<()> {
     .with_price_feeds(bin_tui::price_feed::http(tokio::runtime::Handle::current()))
     // The Assistants' loopback MCP server runs on this runtime, over every bound tool (ADR-0068).
     .with_assistants(
-        lib_mcp::AssistantHosting::device(
+        bin_tui::assistant::hosting(
             &config,
             Some(tokio::runtime::Handle::current()),
             assistant_tools.clone(),
-            // The TUI captures no log, so it serves no device tools (ADR-0079).
-            None,
         ),
         assistant_tools,
     );

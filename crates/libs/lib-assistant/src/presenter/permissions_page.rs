@@ -33,7 +33,7 @@ use crate::keymap::{
     PERMISSIONS_APPROVE, PERMISSIONS_FOCUS, PERMISSIONS_LEVEL_NEXT, PERMISSIONS_LEVEL_PREV,
     PERMISSIONS_REMOVE, permissions_page_keymap,
 };
-use crate::protocols::{PermissionsOutcome, PermissionsPorts, PermissionsRouter, serves_log};
+use crate::protocols::{PermissionsOutcome, PermissionsPorts, PermissionsRouter};
 use crate::{Access, AccessLevels, Approval, AssistantPermission, Error, msg, name_key};
 
 /// The levels in segment order.
@@ -580,7 +580,7 @@ impl PermissionsPagePresenter {
             }
             _ => msg::assistant_permissions_no_access(),
         };
-        let summary = if row.log_access && serves_log(&self.ports.device_domains) {
+        let summary = if row.log_access && self.ports.device.serves_log() {
             msg::assistant_access_log(&summary)
         } else {
             summary
@@ -1023,7 +1023,7 @@ mod tests {
             log_access: true,
             ..kept("Claude Code")
         }]);
-        fakes.ports.device_domains = Rc::new([]);
+        fakes.ports.device = crate::DeviceOffering::default();
         let permissions = Rc::new(RefCell::new(InMemoryAssistantPermissions::default()));
         let ports = PermissionsPorts::over(&fakes.ports, permissions, None);
         let page = PermissionsPagePresenter::new(ports, &KeyBindingConfig::default());

@@ -43,6 +43,19 @@ use crate::view::Action;
 use dialog::Dialog;
 pub use permissions::PermissionsHost;
 
+/// The hosting the TUI runs: the Assistants' loopback MCP server on `runtime`, over every bound
+/// tool in `tools` (ADR-0068). The TUI captures no log, so it serves no device tools (ADR-0079).
+pub fn hosting<T>(
+    config: &lib_config::Config,
+    runtime: Option<tokio::runtime::Handle>,
+    tools: std::sync::Arc<T>,
+) -> AssistantHosting
+where
+    T: lib_viper::assistant::AssistantToolbox + lib_assistant::PermissionReader + 'static,
+{
+    AssistantHosting::device(config, runtime, tools, None)
+}
+
 /// The Toast a Notice reads as in the TUI, whose status line has no message slot: a status is an
 /// Info Toast, and a change's label goes nowhere since the TUI keeps no History.
 fn toast_of(notice: Notice) -> Option<(ToastKind, String)> {
@@ -178,6 +191,15 @@ impl AssistantsHost {
             return Some(Action::NoOp);
         }
         let event = self.page_event(key)?;
+        // The TUI captures no log, so Log Access is the Desktop's (ADR-0079).
+        if matches!(
+            event,
+            AssistantsPageEvent::ToggleLogAccess
+                | AssistantsPageEvent::ToggleLogAccessNamed(_)
+                | AssistantsPageEvent::ToggleLogAccessRow(_)
+        ) {
+            return Some(Action::NotYetBuilt("assistants log"));
+        }
         self.send(event);
         Some(Action::NoOp)
     }

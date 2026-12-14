@@ -9,10 +9,11 @@
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use lib_core::{Clock, Date};
 use lib_toast::Notify;
-use lib_viper::assistant::{ToolAccess, ToolCall, ToolDescriptor};
+use lib_viper::assistant::{DeviceToolbox, ToolAccess, ToolCall, ToolDescriptor};
 
 use crate::Result;
 use crate::entity::{Access, Approval, AssistantPermission, DeviceAssistants, Token, TokenHash};
@@ -195,9 +196,9 @@ pub struct AssistantPorts {
     /// The domains with Assistant Tools, in the tool list's order (ADR-0071): fixed at start-up,
     /// from [`AssistantDomain::of_tools`] over the bound tool list.
     pub domains: Rc<[AssistantDomain]>,
-    /// The domains of the device tools this Client serves, fixed at start-up (ADR-0079): with no
-    /// `logs` among them the page shows no Log access and takes no event that sets it.
-    pub device_domains: Rc<[String]>,
+    /// The device tools this Client serves, fixed at start-up (ADR-0079): with no `logs` among
+    /// them the page shows no Log access and takes no event that sets it.
+    pub device: DeviceOffering,
     pub switch: Rc<dyn ServerSwitch>,
     pub clipboard: Rc<dyn Clipboard>,
     pub clock: Clock,
@@ -216,18 +217,51 @@ pub struct PermissionsPorts {
     /// Read for the names of the device's Assistants, never written.
     pub file: Rc<dyn AssistantsFile>,
     pub domains: Rc<[AssistantDomain]>,
-    /// The device tool domains this Client serves, as [`AssistantPorts::device_domains`].
-    pub device_domains: Rc<[String]>,
+    /// The device tools this Client serves, as [`AssistantPorts::device`].
+    pub device: DeviceOffering,
     /// The Open Ledger's file name, as Remove from this Ledger names it; `None` for a Ledger with
     /// no file, which is called "this Ledger".
     pub ledger: Option<String>,
 }
 
-/// Whether `device_domains` holds the log's, so Log Access means something on this Client.
-pub(crate) fn serves_log(device_domains: &[String]) -> bool {
-    device_domains
-        .iter()
-        .any(|domain| domain == lib_viper::assistant::LOG_DOMAIN)
+/// The device tools a Client serves, derived once from its device toolbox (ADR-0079): what the
+/// page and the Permissions page ask, so neither scans domain names. It holds no toolbox, so no
+/// Presenter can reach one that runs tools.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DeviceOffering {
+    domains: Arc<[String]>,
+}
+
+impl DeviceOffering {
+    /// The offering of `device`'s tools, each domain once in its list's order; none without a
+    /// toolbox.
+    pub fn of(device: Option<&dyn DeviceToolbox>) -> Self {
+        Self::serving(
+            device
+                .map(|device| AssistantDomain::of_tools(&device.tools()))
+                .unwrap_or_default()
+                .into_iter()
+                .map(|domain| domain.key),
+        )
+    }
+
+    pub(crate) fn serving(domains: impl IntoIterator<Item = String>) -> Self {
+        Self {
+            domains: domains.into_iter().collect(),
+        }
+    }
+
+    /// Whether the log's domain is served, so Log Access means something on this Client.
+    pub fn serves_log(&self) -> bool {
+        self.domains
+            .iter()
+            .any(|domain| domain == lib_viper::assistant::LOG_DOMAIN)
+    }
+
+    /// The domains served, in the tool list's order.
+    pub fn domains(&self) -> &[String] {
+        &self.domains
+    }
 }
 
 impl PermissionsPorts {
@@ -242,7 +276,7 @@ impl PermissionsPorts {
             permissions,
             file: Rc::clone(&device.file),
             domains: Rc::clone(&device.domains),
-            device_domains: Rc::clone(&device.device_domains),
+            device: device.device.clone(),
             ledger,
         }
     }

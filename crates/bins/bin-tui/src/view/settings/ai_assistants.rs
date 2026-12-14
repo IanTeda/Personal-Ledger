@@ -414,12 +414,13 @@ mod tests {
     }
 
     #[test]
-    fn l_sets_no_log_access_the_tui_captures_no_log() {
+    fn l_is_not_yet_built_and_sets_no_log_access_as_the_tui_captures_no_log() {
         let fakes = fakes(vec![kept("Claude Code")], false);
         let mut view = page(&fakes);
 
-        view.handle_key(KeyEvent::new(KeyCode::Char('L'), KeyModifiers::SHIFT));
+        let action = view.handle_key(KeyEvent::new(KeyCode::Char('L'), KeyModifiers::SHIFT));
 
+        assert_eq!(action, Some(Action::NotYetBuilt("assistants log")));
         assert!(!fakes.file.read().expect("reads").assistants[0].log_access);
         assert_eq!(fakes.file.writes(), 0);
     }
@@ -440,15 +441,16 @@ mod tests {
 
     #[test]
     fn the_tui_hands_the_hosting_no_device_toolbox_so_read_log_is_never_listed() {
-        let ports = AssistantHosting::detached().ports(
+        let config = lib_config::Config::default();
+        let tools = std::sync::Arc::new(lib_database::AssistantTools::bound(
+            lib_core::Clock::fixed(day()),
+        ));
+        let ports = crate::assistant::hosting(&config, None, tools).ports(
             Rc::new(RecordingClipboard::default()),
             lib_core::Clock::fixed(day()),
         );
-        assert!(
-            ports.device_domains.is_empty(),
-            "{:?}",
-            ports.device_domains
-        );
+        assert!(!ports.device.serves_log());
+        assert!(ports.device.domains().is_empty(), "{:?}", ports.device);
     }
 
     #[test]

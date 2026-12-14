@@ -52,7 +52,6 @@ use crate::interactor::{SetLogAccess, StartServer, Started, SwitchServer, Switch
 use crate::keymap::{REVOKE, ROTATE, SERVER, assistants_page_keymap};
 use crate::protocols::{
     AssistantChange, AssistantPorts, AssistantsDialog, AssistantsOutcome, AssistantsRouter,
-    serves_log,
 };
 use crate::server::{Reason, ServerStatus};
 use crate::{Assistant, AssistantSource, DeviceAssistants, Error, Result, msg, name_key};
@@ -424,7 +423,7 @@ impl Presenter for AssistantsPagePresenter {
             AssistantsPageEvent::ToggleLogAccess
             | AssistantsPageEvent::ToggleLogAccessNamed(_)
             | AssistantsPageEvent::ToggleLogAccessRow(_)
-                if !serves_log(&self.ports.device_domains) => {}
+                if !self.ports.device.serves_log() => {}
             AssistantsPageEvent::ToggleLogAccess => {
                 if let Some(assistant) = self.selected_assistant() {
                     self.toggle_log_access(&assistant, router);
@@ -482,7 +481,7 @@ impl Presenter for AssistantsPagePresenter {
                     .unwrap_or_default(),
                 ledger: self.ledger_name.as_deref(),
                 activity: &self.activity,
-                serves_log: serves_log(&self.ports.device_domains),
+                serves_log: self.ports.device.serves_log(),
             })
         });
         AssistantsPageViewModel {
@@ -1954,7 +1953,7 @@ mod tests {
     #[test]
     fn with_no_log_device_domain_the_row_is_absent_and_the_events_write_nothing() {
         let mut fakes = fakes(vec![kept("Claude Code")]);
-        fakes.ports.device_domains = std::rc::Rc::new([]);
+        fakes.ports.device = crate::DeviceOffering::default();
         let mut page = Page::over(fakes, false);
         page.send(AssistantsPageEvent::SetDocked(true));
         let PaneGroup::Assistant(group) = &pane(&page)[0] else {
