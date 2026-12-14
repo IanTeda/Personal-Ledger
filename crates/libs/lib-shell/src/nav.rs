@@ -2,8 +2,8 @@
 //! "State machine"): the [`Noun`] showing, the context selection, which zone has focus, the input
 //! mode, the Back/Forward history and whether a Ledger is open. Moved from the Desktop's
 //! `navigation/` (#826) so the Shell's Presenter holds focus and modes; every rule is a pure state
-//! transition, tested without a window. `P` is the Client's Settings page, which the history steps
-//! between.
+//! transition, tested without a window. `P` is the Client's place in Settings, which the history
+//! steps between: a page, or a stop that isn't one, such as the Desktop's Settings index (#1948).
 
 use crate::navigation::Noun;
 
@@ -80,11 +80,11 @@ pub struct NavState<P> {
     back: Vec<Place<P>>,
     /// The nouns `go_back` stepped away from, most recent last, for `go_forward` to return to.
     forward: Vec<Place<P>>,
-    /// The Settings page showing (or last shown), so Back and Forward can step between pages.
+    /// The place in Settings showing (or last shown), so Back and Forward can step between them.
     settings_page: P,
 }
 
-/// One stop in the Back/Forward history: a noun, and for Settings which page was open.
+/// One stop in the Back/Forward history: a noun, and for Settings where in it the person was.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Place<P> {
     noun: Noun,
@@ -179,7 +179,7 @@ impl<P: Copy + Eq + Default> NavState<P> {
         self.forward.clear();
     }
 
-    /// The Settings page showing. A page change while Settings is the noun is a step in the
+    /// The place in Settings showing. A change while Settings is the noun is a step in the
     /// history; otherwise (a `:settings <page>` about to switch noun) it is just noted.
     pub fn record_settings_page(&mut self, page: P) {
         if page == self.settings_page {
@@ -191,12 +191,12 @@ impl<P: Copy + Eq + Default> NavState<P> {
         self.settings_page = page;
     }
 
-    /// Sets the page without a history step: the launch restoring the last-visited page.
+    /// Sets the place without a history step: the launch restoring the last-visited page.
     pub fn restore_settings_page(&mut self, page: P) {
         self.settings_page = page;
     }
 
-    /// The Settings page the history says should be showing.
+    /// The place in Settings the history says should be showing.
     pub fn settings_page(&self) -> P {
         self.settings_page
     }
@@ -634,6 +634,38 @@ mod tests {
         assert_eq!(nav.settings_page(), Page::General);
         assert!(nav.go_forward());
         assert_eq!(nav.settings_page(), Page::Units);
+    }
+
+    /// A Client's place in Settings with a stop that isn't a page: its index, with a cursor.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Spot {
+        Index(Page),
+        Page(Page),
+    }
+
+    impl Default for Spot {
+        fn default() -> Self {
+            Self::Index(Page::General)
+        }
+    }
+
+    #[test]
+    fn a_place_that_is_not_a_page_is_a_stop_of_its_own() {
+        let mut nav = super::NavState::<Spot>::new();
+        nav.set_noun(Noun::Settings);
+        nav.record_settings_page(Spot::Page(Page::Units));
+        nav.record_settings_page(Spot::Index(Page::Units));
+        nav.set_noun(Noun::Bills);
+
+        assert!(nav.go_back());
+        assert_eq!(nav.noun(), Noun::Settings);
+        assert_eq!(nav.settings_page(), Spot::Index(Page::Units));
+        assert!(nav.go_back());
+        assert_eq!(nav.settings_page(), Spot::Page(Page::Units));
+        assert!(nav.go_back());
+        assert_eq!(nav.settings_page(), Spot::Index(Page::General));
+        assert!(nav.go_forward());
+        assert_eq!(nav.settings_page(), Spot::Page(Page::Units));
     }
 
     #[test]

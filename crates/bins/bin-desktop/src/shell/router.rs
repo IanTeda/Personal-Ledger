@@ -86,11 +86,12 @@ use std::time::Duration;
 use crate::persistence::{AtQuit, StateFile};
 
 /// The Shell's Presenter over the Desktop's Settings pages, its History reversing the Desktop's
-/// recorded changes.
+/// recorded changes and its Back history stepping between places in Settings, the index included.
 type ShellPresenter = lib_shell::ShellPresenter<
     SettingsPage,
     lib_shell::ClientCommand<SettingsPage>,
     crate::reversal::Reversal,
+    SettingsPlace,
 >;
 
 use gpui::{
@@ -107,7 +108,7 @@ use crate::{
     documents::{DocumentsMode, LibraryScope, LibrarySort},
     navigation::active_view::ActiveView,
     navigation::nav::{NavState, Noun, RailMode},
-    settings::{SettingsPage, router::PageChanged, state::SettingsView},
+    settings::{SettingsPage, SettingsPlace, router::PageChanged, state::SettingsView},
     shell::state::ShellState,
     shell::view::window_size::WindowSize,
 };
@@ -342,11 +343,14 @@ impl Root {
             )
         });
         let mut _settings_subscriptions = settings.subscribe(&Self::page_signals(cx), cx);
-        // The frame's Router says which page the person moved to, for Back and Forward.
-        _settings_subscriptions.push(cx.subscribe(&settings, |shell, _, PageChanged(page), cx| {
-            shell.navigate(NavInput::SettingsPage(*page));
-            cx.notify();
-        }));
+        // The frame's Router says where in Settings the person moved to, for Back and Forward.
+        _settings_subscriptions.push(cx.subscribe(
+            &settings,
+            |shell, _, PageChanged(place), cx| {
+                shell.record_settings_place(*place);
+                cx.notify();
+            },
+        ));
         let mut root = Self {
             focus_handle,
             view_x_scroll_handle: ScrollHandle::new(),
@@ -540,9 +544,23 @@ impl Root {
         });
     }
 
-    /// The last-visited Settings page, for persistence.
+    /// The last-visited Settings page, for persistence: only the place's page is saved, since a
+    /// start on Settings resumes a page.
     pub fn settings_page(&self, cx: &App) -> SettingsPage {
-        self.settings.read(cx).selected_section()
+        self.settings.read(cx).place().page()
+    }
+
+    /// Records `place` in the Back history. A page opened from the index puts the index's stop on
+    /// that page first, without a step of its own, since moving the cursor announces nothing: Back
+    /// from the page then shows the index with its cursor on the page.
+    fn record_settings_place(&mut self, place: SettingsPlace) {
+        let held = self.nav().settings_page();
+        if let (SettingsPlace::Index(_), SettingsPlace::Page(page)) = (held, place)
+            && self.nav().noun() == Noun::Settings
+        {
+            self.navigate(NavInput::RestoreSettingsPage(SettingsPlace::Index(page)));
+        }
+        self.navigate(NavInput::SettingsPage(place));
     }
 
     /// Restores the last-visited Settings page at launch, through the frame's Presenter, as the
@@ -552,9 +570,9 @@ impl Root {
     fn restore_settings_page(&mut self, section: Option<SettingsPage>, cx: &mut App) {
         let restored = self.settings.update(cx, |view, cx| {
             if let Some(section) = section.filter(|&section| view.can_show(section)) {
-                view.restore(section, cx);
+                view.restore(SettingsPlace::Page(section), cx);
             }
-            view.selected_section()
+            view.place()
         });
         self.navigate(NavInput::RestoreSettingsPage(restored));
     }
@@ -656,7 +674,7 @@ impl Root {
     }
 
     /// Moves the person to another View, zone or mode, through the Shell's Presenter.
-    fn navigate(&mut self, input: NavInput<SettingsPage>) {
+    fn navigate(&mut self, input: NavInput<SettingsPlace>) {
         self.presenter.navigate(input);
     }
 

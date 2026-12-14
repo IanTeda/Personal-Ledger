@@ -1,6 +1,7 @@
 //! The Settings View driven by keys, across its pages: the Settings index at every Window Size,
 //! opening a page and returning to the index, coming back to what was left and going home to the
-//! index while Settings shows (#1947), Back and Forward, and the Medium drill-down with its page
+//! index while Settings shows (#1947), Back and Forward with the index a stop of its own (#1948),
+//! and the Medium drill-down with its page
 //! picker. Each page's own
 //! keys are in its `settings_<page>_keyboard.rs`. State is read back from `Root`.
 
@@ -625,15 +626,84 @@ fn back_and_forward_show_the_page_itself(app: &mut TestAppContext) {
     ui.click("topbar-back");
     let settings = ui.settings_frame();
     assert_eq!(
-        settings.page, "Display",
-        "history records pages, not the index"
+        settings.page, "AiAssistants",
+        "Back from a page opened from the index shows the index, its cursor on that page"
     );
-    assert!(settings.page_focused);
+    assert!(!settings.page_focused);
+    assert!(ui.is_drawn("settings-index-page"));
 
     ui.click("topbar-forward");
     let settings = ui.settings_frame();
     assert_eq!(settings.page, "AiAssistants");
     assert!(settings.page_focused);
+}
+
+#[gpui::test]
+fn the_index_is_a_stop_of_its_own_between_back_and_forward(app: &mut TestAppContext) {
+    for leave in ["escape", "h", "left", "g s", ": s e t t i n g s enter"] {
+        let mut ui = Harness::new(app);
+        // About has no key of its own for `h` or `left`.
+        ui.press("g s j j j j j enter");
+        assert_eq!(ui.settings_frame().page, "About");
+        ui.press(leave);
+        assert!(ui.is_drawn("settings-index-page"), "{leave}");
+
+        ui.click("topbar-back");
+        let settings = ui.settings_frame();
+        assert_eq!(settings.page, "About", "{leave}");
+        assert!(
+            settings.page_focused,
+            "Back from the index shows the page left with the keyboard in it, after {leave}"
+        );
+
+        ui.click("topbar-forward");
+        let settings = ui.settings_frame();
+        assert!(!settings.page_focused, "{leave}");
+        assert!(ui.is_drawn("settings-index-page"), "{leave}");
+        assert_eq!(
+            settings.page, "About",
+            "Forward shows the index, its cursor on the page, after {leave}"
+        );
+    }
+}
+
+#[gpui::test]
+fn back_from_another_view_shows_the_index_when_it_was_showing_when_left(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    ui.press("g s j enter escape");
+    ui.press("g d");
+    ui.press("g t");
+
+    ui.click("topbar-back");
+    ui.click("topbar-back");
+
+    let settings = ui.settings_frame();
+    assert_eq!(ui.noun(), Noun::Settings);
+    assert!(!settings.page_focused);
+    assert!(ui.is_drawn("settings-index-page"));
+    assert_eq!(settings.page, "Display");
+}
+
+#[gpui::test]
+fn at_large_and_x_large_stepping_the_docked_index_over_three_pages_leaves_three_stops(
+    app: &mut TestAppContext,
+) {
+    for window_size in [WindowSize::Large, WindowSize::XLarge] {
+        let mut ui = docked_on_payees(app, window_size);
+        ui.press("j j j");
+        assert_eq!(ui.settings_frame().page, "Permissions", "{window_size:?}");
+
+        for page in ["Inventory", "Documents", "Payees"] {
+            ui.click("topbar-back");
+            assert_eq!(ui.settings_frame().page, page, "{window_size:?}");
+        }
+        ui.click("topbar-back");
+        assert_eq!(
+            ui.settings_frame().page,
+            "Tags",
+            "the page the docked click left"
+        );
+    }
 }
 
 #[gpui::test]

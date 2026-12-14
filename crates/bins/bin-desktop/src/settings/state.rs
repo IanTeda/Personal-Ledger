@@ -18,7 +18,7 @@ use crate::{
     announcer::Announcer,
     navigation::{chord::chord, movement::Movement},
     settings::pages::{LedgerPages, SettingsPages, SettingsSetup},
-    settings::{SettingsFocus, SettingsPage},
+    settings::{SettingsFocus, SettingsPage, SettingsPlace},
     shell::view::{
         module_page::{ModulePage, PageCue, PageLayout, SettingsPageView},
         page_clicks::PresenterPage,
@@ -618,10 +618,17 @@ impl SettingsView {
         self.frame.focus()
     }
 
-    /// Back or Forward onto `page`, or the launch restore, which shows the page itself with the
-    /// keyboard in it. A This Ledger page with no Ledger open restores General instead.
-    pub fn restore(&mut self, page: SettingsPage, cx: &mut Context<'_, Self>) {
-        self.handle(SettingsFrameEvent::Restore(page), cx);
+    /// Where Settings is, as the Shell's Back/Forward history holds it: the index with its cursor,
+    /// or the page on show.
+    pub fn place(&self) -> SettingsPlace {
+        self.frame.place()
+    }
+
+    /// Back or Forward onto `place`, or the launch restore of a page: the index with its cursor on
+    /// the place's page, or the page itself with the keyboard in it. A This Ledger page with no
+    /// Ledger open restores General instead.
+    pub fn restore(&mut self, place: SettingsPlace, cx: &mut Context<'_, Self>) {
+        self.handle(SettingsFrameEvent::Restore(place), cx);
     }
 
     /// Opens a page with focus in it -- what `:settings <page>`, the old `:accounts` /

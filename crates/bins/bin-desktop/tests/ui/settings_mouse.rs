@@ -365,3 +365,49 @@ fn at_large_and_x_large_the_crumb_goes_back_to_the_index_with_no_caret(app: &mut
         );
     }
 }
+
+#[gpui::test]
+fn a_second_rail_click_and_the_crumb_each_record_one_stop_that_the_top_bar_steps_through(
+    app: &mut TestAppContext,
+) {
+    for home in ["primary-rail-Settings", "settings-crumb-index"] {
+        let mut ui = on_settings(app);
+        ui.click("settings-index-page-Tags");
+        assert!(ui.settings_frame().page_focused, "{home}");
+
+        ui.click(home);
+        assert!(ui.is_drawn("settings-index-page"), "{home}");
+
+        ui.click("topbar-back");
+        let settings = ui.settings_frame();
+        assert_eq!(settings.page, "Tags", "{home}");
+        assert!(
+            settings.page_focused,
+            "Back from the index shows the page left, after {home}"
+        );
+
+        ui.click("topbar-back");
+        let settings = ui.settings_frame();
+        assert!(ui.is_drawn("settings-index-page"), "{home}");
+        assert_eq!(
+            settings.page, "Tags",
+            "Back from a page opened from the index shows the index, its cursor on that page"
+        );
+
+        ui.click("topbar-back");
+        assert_eq!(
+            ui.noun(),
+            Noun::Dashboard,
+            "{home} recorded one stop, the index"
+        );
+
+        ui.click("topbar-forward");
+        ui.click("topbar-forward");
+        ui.click("topbar-forward");
+        let settings = ui.settings_frame();
+        assert_eq!(ui.noun(), Noun::Settings);
+        assert!(!settings.page_focused, "Forward shows the index again");
+        assert!(ui.is_drawn("settings-index-page"), "{home}");
+        assert_eq!(settings.page, "Tags");
+    }
+}

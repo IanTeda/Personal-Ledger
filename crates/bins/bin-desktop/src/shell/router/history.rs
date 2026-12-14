@@ -77,13 +77,13 @@ impl Root {
             self.reset_view_scroll(cx);
         }
         // After the View is told it is entered, which resumes what Settings showed when left: Back
-        // and Forward show the page the history holds itself, since it records pages only. Only when Settings
-        // is where they landed: restoring a hidden page would hand it the keyboard.
+        // and Forward show the place the history holds, the index or a page, itself. Only when
+        // Settings is where they landed: restoring a hidden page would hand it the keyboard.
         if matches!(action, TopBarAction::Back | TopBarAction::Forward)
             && self.nav().noun() == Noun::Settings
         {
-            let page = self.nav().settings_page();
-            self.settings.update(cx, |view, cx| view.restore(page, cx));
+            let place = self.nav().settings_page();
+            self.settings.update(cx, |view, cx| view.restore(place, cx));
         }
         cx.notify();
     }

@@ -14,7 +14,7 @@ use lib_toast::{Notice, Notify};
 use crate::device::{ChangeLog, DeviceFile, snapshot};
 use crate::error::{Error, Result};
 use crate::log::{LogLevel, LogLine};
-use crate::page::SettingsPage;
+use crate::page::{SettingsPage, SettingsPlace};
 use crate::presenter::{ClearLogsPresenter, DisplayOutput, LogListChange, LogScroll};
 use crate::protocols::{DeviceRouter, DeviceSnapshot, LogsRouter, SettingsRouter, TracingLog};
 use crate::protocols::{
@@ -24,7 +24,7 @@ use crate::protocols::{
 /// One thing a Presenter asked of the Shell, in the order asked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Routed {
-    PageChanged(SettingsPage),
+    PageChanged(SettingsPlace),
     PickerOpened,
     PickerClosed,
     PageSelected(SettingsPage),
@@ -66,12 +66,12 @@ pub struct RecordingRouter {
 }
 
 impl RecordingRouter {
-    /// The pages announced, in order.
-    pub fn pages_changed(&self) -> Vec<SettingsPage> {
+    /// The places announced, in order.
+    pub fn pages_changed(&self) -> Vec<SettingsPlace> {
         self.routed
             .iter()
             .filter_map(|routed| match routed {
-                Routed::PageChanged(page) => Some(*page),
+                Routed::PageChanged(place) => Some(*place),
                 _ => None,
             })
             .collect()
@@ -125,8 +125,8 @@ impl Notify for RecordingRouter {
 }
 
 impl SettingsRouter for RecordingRouter {
-    fn page_changed(&mut self, page: SettingsPage) {
-        self.routed.push(Routed::PageChanged(page));
+    fn page_changed(&mut self, place: SettingsPlace) {
+        self.routed.push(Routed::PageChanged(place));
     }
 
     fn picker_opened(&mut self) {

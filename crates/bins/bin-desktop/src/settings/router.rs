@@ -2,7 +2,7 @@
 //! of the Shell, and the generic page Router's impls of what the pages' Presenters ask:
 //! `DeviceRouter` for the This device pages ([`DevicePage`]), `LogsRouter` for Logs and
 //! `LedgerRouter` for Ledger. Each goes through its Entity's gpui context, which is why a Router is
-//! built for each `handle` call. A page change reaches the root Router as [`PageChanged`], which
+//! built for each `handle` call. A place change reaches the root Router as [`PageChanged`], which
 //! feeds the Shell's history; the picker's mode is the View's own (`ViewEvent::EnterMode`); Toasts
 //! the Display output and a Data folder put back reach the root Router as [`ViewEvent`]s; a colour change is applied once
 //! the current update ends; a Notice goes onto the bin's queue (`crate::notices`), which the
@@ -14,7 +14,8 @@ use gpui::{Context, ScrollHandle};
 use lib_colour_theme::ColourAppearance;
 use lib_settings::{
     BackupsPresenter, ClearLogsPresenter, DisplayOutput, DisplayPresenter, GeneralPresenter,
-    LedgerPresenter, LogListChange, LogScroll, LogsPresenter, SettingsPage, SettingsRouter,
+    LedgerPresenter, LogListChange, LogScroll, LogsPresenter, SettingsPage, SettingsPlace,
+    SettingsRouter,
 };
 use lib_toast::{Notice, Notify};
 
@@ -25,10 +26,10 @@ use crate::shell::view::module_page::{PageCue, PageView};
 use crate::shell::view::page_router::PageRouter;
 use crate::view::event::{ViewEvent, ViewMode};
 
-/// The page on show changed by the person's hand, for the root Router to record in the Shell's
-/// history (`NavInput::SettingsPage`), so Back and Forward step through it.
+/// Where Settings is changed by the person's hand, a page or the index, for the root Router to
+/// record in the Shell's history (`NavInput::SettingsPage`), so Back and Forward step through it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PageChanged(pub SettingsPage);
+pub struct PageChanged(pub SettingsPlace);
 
 /// The frame's Router, lent the View's pages and scrolls beside its context, so what the frame
 /// reports of the keyboard and the selected page is applied as it is reported.
@@ -52,8 +53,8 @@ impl FrameRouter<'_, '_> {
 }
 
 impl SettingsRouter for FrameRouter<'_, '_> {
-    fn page_changed(&mut self, page: SettingsPage) {
-        self.cx.emit(PageChanged(page));
+    fn page_changed(&mut self, place: SettingsPlace) {
+        self.cx.emit(PageChanged(place));
     }
 
     /// The picker reads every key while it is open, as a filter popover does.

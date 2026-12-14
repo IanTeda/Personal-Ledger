@@ -15,17 +15,18 @@ use lib_toast::Notify;
 
 use crate::error::Error;
 use crate::log::LogLine;
-use crate::page::SettingsPage;
+use crate::page::{SettingsPage, SettingsPlace};
 use crate::presenter::{
     ClearLogsPresenter, DisplayOutput, GeneralSettings, LogListChange, LogScroll,
 };
 
 /// What only the Shell does for the Settings frame.
 pub trait SettingsRouter: Notify {
-    /// The page on show changed by the person's hand (a key, a click, a command), so the Shell
-    /// records it in its history (`NavInput::SettingsPage`) for Back and Forward. A restored page
-    /// is not announced, since the Shell restored it.
-    fn page_changed(&mut self, page: SettingsPage);
+    /// Where Settings is changed by the person's hand (a page opened or shown by a key, a click or
+    /// a command, or a page given way to the index), so the Shell records it in its history
+    /// (`NavInput::SettingsPage`) for Back and Forward. A restored place is not announced, since
+    /// the Shell restored it, nor is the index's cursor moving.
+    fn page_changed(&mut self, place: SettingsPlace);
 
     /// The page picker opened, so the Shell's input mode becomes the picker's and every key
     /// reaches the frame until it closes.

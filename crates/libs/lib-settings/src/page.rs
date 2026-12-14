@@ -268,9 +268,70 @@ impl SettingsPage {
     }
 }
 
+/// Where Settings is, as one Back/Forward stop: the index with its cursor on a page, or a page on
+/// show (#1948). `Default` is the index on General, where Settings starts with no page saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SettingsPlace {
+    /// The Settings index shows, its cursor on the page.
+    Index(SettingsPage),
+    /// The page shows.
+    Page(SettingsPage),
+}
+
+impl SettingsPlace {
+    /// The page the place is on: the one on show, or the index's cursor. Only it is saved between
+    /// runs, since a start on Settings resumes a page.
+    pub fn page(self) -> SettingsPage {
+        match self {
+            Self::Index(page) | Self::Page(page) => page,
+        }
+    }
+}
+
+impl Default for SettingsPlace {
+    fn default() -> Self {
+        Self::Index(SettingsPage::default())
+    }
+}
+
+/// A page named on its own, by the palette's `:settings <page>`, is the page on show.
+impl From<SettingsPage> for SettingsPlace {
+    fn from(page: SettingsPage) -> Self {
+        Self::Page(page)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_place_starts_on_the_index_at_general() {
+        assert_eq!(
+            SettingsPlace::default(),
+            SettingsPlace::Index(SettingsPage::General)
+        );
+    }
+
+    #[test]
+    fn a_page_named_alone_is_the_page_on_show() {
+        assert_eq!(
+            SettingsPlace::from(SettingsPage::Tags),
+            SettingsPlace::Page(SettingsPage::Tags)
+        );
+    }
+
+    #[test]
+    fn a_place_is_on_its_page_whether_shown_or_under_the_cursor() {
+        assert_eq!(
+            SettingsPlace::Index(SettingsPage::Units).page(),
+            SettingsPage::Units
+        );
+        assert_eq!(
+            SettingsPlace::Page(SettingsPage::Tags).page(),
+            SettingsPage::Tags
+        );
+    }
 
     fn locale() {
         lib_locale::init_with_layers("en-US", &[msg::LAYER]);

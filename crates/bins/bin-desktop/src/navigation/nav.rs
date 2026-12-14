@@ -2,12 +2,12 @@
 //! with its focus zones and input modes, is `lib-shell`'s, held by the Shell's Presenter (#826);
 //! the Desktop adds each Noun's display name and the rail's drawn state.
 
-use crate::settings::SettingsPage;
+use crate::settings::SettingsPlace;
 
 pub use lib_shell::{ContextSelection, FocusZone, InputMode, Noun};
 
-/// The rail state machine over the Desktop's Settings pages.
-pub type NavState = lib_shell::NavState<SettingsPage>;
+/// The rail state machine over the Desktop's places in Settings: its pages and its index (#1948).
+pub type NavState = lib_shell::NavState<SettingsPlace>;
 
 /// A [`Noun`]'s name as the Desktop shows it, a Message: the Noun itself is `lib-shell`'s.
 pub trait NounLabel {

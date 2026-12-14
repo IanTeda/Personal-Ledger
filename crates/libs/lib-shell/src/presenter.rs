@@ -90,17 +90,17 @@ pub enum DialogInput {
 
 /// A change to where the person is: the View, focus or mode. None asks the Router anything, so the
 /// Client delivers them through [`ShellPresenter::navigate`] from inside the input that made them.
-/// `P` is the Client's Settings page.
+/// `S` is the Client's place in Settings, which the history steps between.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NavInput<P> {
+pub enum NavInput<S> {
     /// Shows `Noun`, a step in the Back history.
     Show(Noun),
     Back,
     Forward,
-    /// The Settings page showing changed, a history step while Settings shows.
-    SettingsPage(P),
-    /// The launch restored the last Settings page, no history step.
-    RestoreSettingsPage(P),
+    /// The place showing in Settings changed, a history step while Settings shows.
+    SettingsPage(S),
+    /// The place in Settings changed without a history step: the launch restoring the last page.
+    RestoreSettingsPage(S),
     /// Moves the primary rail's browsed row, leaving the Noun until [`NavInput::CommitHighlight`].
     MoveHighlight(Step),
     /// Shows the primary rail's browsed row.
@@ -165,10 +165,12 @@ const HINTS: [(&str, ShellCommand, Label); 3] = [
     ),
 ];
 
-/// The Shell's Presenter. `P` is the Client's Settings page, which the Back history steps between,
-/// `E` what one of the Client's own palette Commands does, which its Router acts on, and `H` what
-/// reverses a History entry ([`ShellRouter::Reversal`]).
-pub struct ShellPresenter<P, E = (), H = ()> {
+/// The Shell's Presenter. `P` is the Client's Settings page, which a palette Command names, `E`
+/// what one of the Client's own palette Commands does, which its Router acts on, `H` what reverses
+/// a History entry ([`ShellRouter::Reversal`]), and `S` the Client's place in Settings, which the
+/// Back history steps between: the page itself unless the Client has stops that aren't pages, such
+/// as the Desktop's Settings index (#1948, #1950). A Command's page is recorded as `S::from(page)`.
+pub struct ShellPresenter<P, E = (), H = (), S = P> {
     clock: Clock,
     /// The calendar month the Shell last saw the Clock read.
     month: Period,
@@ -190,7 +192,7 @@ pub struct ShellPresenter<P, E = (), H = ()> {
     rail_override: Option<RailOverride>,
     /// The first key of a sequence typed so far, until the next key or [`ShellInput::PrefixExpired`].
     prefix: Option<String>,
-    nav: NavState<P>,
+    nav: NavState<S>,
     status: Option<String>,
     /// Stamped at the Clock's now, in UTC, each was raised at; the history reads them in local
     /// time as it draws.
@@ -205,14 +207,16 @@ pub struct ShellPresenter<P, E = (), H = ()> {
     history: History<H>,
 }
 
-impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
+impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy + Eq + Default + From<P>>
+    ShellPresenter<P, E, H, S>
+{
     /// The Shell on the month `clock` reads now, which the Client generated the Schedule for as
     /// it started, and at `nav`, where the launch restored the person to. `availability` is the
     /// Client's not-yet-built answer, the Ledger rule and its placeholders, which the palette
     /// holds for every entry and every key ([`PalettePresenter::verdict`]).
     pub fn new(
         clock: Clock,
-        nav: NavState<P>,
+        nav: NavState<S>,
         availability: Availability<PaletteEffect<P, E>>,
     ) -> Self {
         let month = Period::of(clock.today());
@@ -448,7 +452,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
                     Some(Destination::Noun(noun)) => self.show_noun(noun, router),
                     Some(Destination::Settings(page)) => {
                         let before = self.nav.noun();
-                        self.nav.record_settings_page(page);
+                        self.nav.record_settings_page(S::from(page));
                         self.nav.set_noun(Noun::Settings);
                         if before != Noun::Settings {
                             router.reset_view_scroll(Noun::Settings);
@@ -703,7 +707,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
         &self.keymap
     }
 
-    pub fn nav(&self) -> &NavState<P> {
+    pub fn nav(&self) -> &NavState<S> {
         &self.nav
     }
 
@@ -907,7 +911,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
 
     /// Moves the person to another View, zone or mode. A Back or Forward with nowhere to go does
     /// nothing.
-    pub fn navigate(&mut self, input: NavInput<P>) {
+    pub fn navigate(&mut self, input: NavInput<S>) {
         let nav = &mut self.nav;
         match input {
             NavInput::Show(noun) => nav.set_noun(noun),
@@ -1231,7 +1235,7 @@ fn failure_message(error: &crate::Error) -> String {
     }
 }
 
-impl<P: Copy + Eq + Default, H> ShellPresenter<P, ClientCommand<P>, H> {
+impl<P: Copy + Eq + Default, H, S> ShellPresenter<P, ClientCommand<P>, H, S> {
     /// What a module key on `page`, bound by `binding`, does now: the palette's
     /// [`PalettePresenter::module_key_verdict`], which the Client passes to [`Self::gate`]. On
     /// [`Verdict::Run`] it hands the key to its View.

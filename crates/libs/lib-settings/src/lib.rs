@@ -34,7 +34,7 @@ pub use crate::interactor::{
     SetFinancialYearStart, SetLedgerOwner, WriteSetting,
 };
 pub use crate::log::{LogLevel, LogLine, LogsLevel};
-pub use crate::page::{ScopeFacts, ScopeGroup, SettingsPage};
+pub use crate::page::{ScopeFacts, ScopeGroup, SettingsPage, SettingsPlace};
 pub use crate::presenter::{
     AboutEvent, AboutPresenter, AboutSetup, AboutViewModel, BackupsEvent, BackupsPresenter,
     BackupsRow, BackupsViewModel, BaseUnitView, Breadcrumb, ClearLogsEvent, ClearLogsOutcome,

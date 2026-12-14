@@ -53,7 +53,7 @@ use crate::{
 
 use state::SettingsView;
 
-pub use lib_settings::{ScopeGroup, SettingsFocus, SettingsPage};
+pub use lib_settings::{ScopeGroup, SettingsFocus, SettingsPage, SettingsPlace};
 
 /// The page picker's own width, under the page name.
 const PICKER_WIDTH: Pixels = px(280.0);
