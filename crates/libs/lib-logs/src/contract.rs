@@ -3,7 +3,7 @@
 //! generic over a [`TracingLogFactory`], since an adapter's capture fills from its own side, not
 //! through the port.
 
-use crate::log::LogLevel;
+use crate::log::{LogLevel, LogsLevel};
 use crate::protocols::TracingLog;
 
 /// Builds the capture a [`TracingLog`] contract check runs on. The capture fills from the Client's
@@ -71,11 +71,36 @@ pub fn clear_empties_and_seq_keeps_counting(factory: &mut impl TracingLogFactory
     assert_eq!(messages(&log, 0), ["new"]);
 }
 
+/// `newest` hands back the newest `limit` entries a level admits, oldest first, skipping the
+/// entries it doesn't admit however new they are.
+pub fn newest_keeps_the_newest_a_level_admits_oldest_first(factory: &mut impl TracingLogFactory) {
+    let log = factory.with_capacity(8);
+    factory.capture(&log, LogLevel::Error, "a");
+    factory.capture(&log, LogLevel::Warn, "b");
+    factory.capture(&log, LogLevel::Info, "c");
+    factory.capture(&log, LogLevel::Error, "d");
+    factory.capture(&log, LogLevel::Debug, "e");
+    factory.capture(&log, LogLevel::Warn, "f");
+    factory.capture(&log, LogLevel::Info, "g");
+
+    let newest = |level, limit| {
+        log.newest(level, limit)
+            .iter()
+            .map(|line| line.message.clone())
+            .collect::<Vec<_>>()
+    };
+
+    assert_eq!(newest(LogsLevel::Warn, 2), ["d", "f"]);
+    assert_eq!(newest(LogsLevel::Error, 5), ["a", "d"]);
+    assert!(newest(LogsLevel::Debug, 0).is_empty());
+}
+
 /// Runs every [`TracingLog`] check.
 pub fn run_all_tracing_log(factory: &mut impl TracingLogFactory) {
     since_hands_back_what_arrived_oldest_first(factory);
     a_full_capture_evicts_the_oldest(factory);
     clear_empties_and_seq_keeps_counting(factory);
+    newest_keeps_the_newest_a_level_admits_oldest_first(factory);
 }
 
 #[cfg(test)]

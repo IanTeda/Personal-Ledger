@@ -3,7 +3,7 @@
 //! on no feature crate.
 use std::sync::Arc;
 
-use lib_logs::{LogLevel, LogLine, TracingLog};
+use lib_logs::{LogLevel, LogLine, LogsLevel, TracingLog};
 use tracing::Level;
 
 use lib_tracing::{LogBuffer, LogEntry};
@@ -31,6 +31,22 @@ impl TracingLog for CaptureLog {
             .iter()
             .map(|entry| Arc::new(line(entry)))
             .collect()
+    }
+
+    /// Walks the ring back from its newest entry, building a line only for an entry it keeps: the
+    /// snapshot shares the ring's entries, so a full capture read for a few lines copies only those.
+    fn newest(&self, admitted: LogsLevel, limit: usize) -> Vec<Arc<LogLine>> {
+        let mut newest: Vec<Arc<LogLine>> = self
+            .buffer
+            .snapshot()
+            .iter()
+            .rev()
+            .filter(|entry| admitted.admits(level(entry.level)))
+            .take(limit)
+            .map(|entry| Arc::new(line(entry)))
+            .collect();
+        newest.reverse();
+        newest
     }
 
     fn next_seq(&self) -> u64 {
@@ -102,6 +118,14 @@ mod tests {
     #[test]
     fn the_log_buffer_keeps_the_tracing_log_contract() {
         contract::run_all_tracing_log(&mut Captures);
+    }
+
+    #[test]
+    fn read_log_reads_at_most_what_the_capture_keeps() {
+        assert_eq!(
+            lib_logs::assistant::MAX_LIMIT as usize,
+            lib_tracing::LOG_CAPACITY
+        );
     }
 
     #[test]

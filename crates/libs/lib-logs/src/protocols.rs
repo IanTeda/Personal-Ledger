@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use lib_toast::Notify;
 
-use crate::log::LogLine;
+use crate::log::{LogLine, LogsLevel};
 use crate::presenter::{ClearLogsPresenter, LogListChange, LogScroll};
 
 /// What only the Shell does for Settings › Logs: the log box's list is the Client's, and Clear
@@ -35,6 +35,11 @@ pub trait TracingLog: Send + Sync {
     /// The entries whose `seq` is `from` or later, oldest first: what arrived since a reader last
     /// saw [`Self::next_seq`].
     fn since(&self, from: u64) -> Vec<Arc<LogLine>>;
+
+    /// The newest `limit` entries `level` admits, oldest first. An adapter walks back from the
+    /// newest entry and builds only the lines it keeps, so a reader wanting a few of a full capture
+    /// doesn't pay for all of it.
+    fn newest(&self, level: LogsLevel, limit: usize) -> Vec<Arc<LogLine>>;
 
     /// The `seq` the next entry will get.
     fn next_seq(&self) -> u64;

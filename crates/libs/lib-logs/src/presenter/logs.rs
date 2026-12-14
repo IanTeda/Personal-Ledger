@@ -422,31 +422,9 @@ mod tests {
             .collect()
     }
 
-    /// A capture holding the one line it is given.
-    struct OneLine(Arc<LogLine>);
-
-    impl TracingLog for OneLine {
-        fn capacity(&self) -> usize {
-            8
-        }
-
-        fn since(&self, from: u64) -> Vec<Arc<LogLine>> {
-            (self.0.seq >= from)
-                .then(|| self.0.clone())
-                .into_iter()
-                .collect()
-        }
-
-        fn next_seq(&self) -> u64 {
-            self.0.seq + 1
-        }
-
-        fn clear(&self) {}
-    }
-
     #[test]
     fn each_entry_carries_its_local_time_read_through_the_clock() {
-        let line = Arc::new(LogLine {
+        let line = LogLine {
             seq: 0,
             time: lib_core::Timestamp::at(
                 lib_core::Date::ymd(2026, 9, 28),
@@ -456,11 +434,15 @@ mod tests {
             target: "bin_desktop::shell".to_string(),
             message: "first".to_string(),
             fields: Vec::new(),
-        });
+        };
         let now = line.time;
         let presenter = LogsPresenter::new(
             LogsSetup {
-                log: Arc::new(OneLine(line)),
+                log: {
+                    let log = InMemoryTracingLog::new(8);
+                    log.push_line(line);
+                    Arc::new(log)
+                },
                 level: LogsLevel::Info,
                 // 15:04:05 UTC is 01:04:05 the next morning ten hours east.
                 clock: Clock::east_of_utc(move || now, 10),

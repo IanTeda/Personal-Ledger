@@ -145,15 +145,10 @@ pub fn read_log(reads: &LogReads, arguments: ReadLogArguments, _: ToolContext) -
     let level = LogsLevel::from(arguments.level);
     let limit = arguments.limit.unwrap_or(DEFAULT_LIMIT).min(MAX_LIMIT);
     let limit = usize::try_from(limit).unwrap_or(usize::MAX);
-    let admitted: Vec<Arc<LogLine>> = reads
-        .log
-        .since(0)
-        .into_iter()
-        .filter(|line| level.admits(line.level))
-        .collect();
-    let skip = admitted.len().saturating_sub(limit);
     LogEntries {
-        entries: admitted[skip..]
+        entries: reads
+            .log
+            .newest(level, limit)
             .iter()
             .map(|line| LogEntry::of(line, &reads.clock))
             .collect(),
@@ -162,41 +157,15 @@ pub fn read_log(reads: &LogReads, arguments: ReadLogArguments, _: ToolContext) -
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Mutex;
-
     use lib_core::{Date, TimeOfDay, Timestamp};
     use serde_json::json;
 
     use super::*;
+    use crate::fake::InMemoryTracingLog;
 
     const DAY: ToolContext = ToolContext {
         today: Date::ymd(2026, 12, 14),
     };
-
-    /// A capture holding exactly the lines handed in.
-    struct Lines(Mutex<Vec<Arc<LogLine>>>);
-
-    impl TracingLog for Lines {
-        fn capacity(&self) -> usize {
-            MAX_LIMIT as usize
-        }
-
-        fn since(&self, from: u64) -> Vec<Arc<LogLine>> {
-            self.0
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .iter()
-                .filter(|line| line.seq >= from)
-                .cloned()
-                .collect()
-        }
-
-        fn next_seq(&self) -> u64 {
-            0
-        }
-
-        fn clear(&self) {}
-    }
 
     fn line(seq: u64, level: LogLevel) -> LogLine {
         LogLine {
@@ -212,7 +181,13 @@ mod tests {
     /// Brisbane, ten hours east of UTC, so a local time differs from the stored one.
     fn reads(lines: Vec<LogLine>) -> LogReads {
         LogReads {
-            log: Arc::new(Lines(Mutex::new(lines.into_iter().map(Arc::new).collect()))),
+            log: {
+                let log = InMemoryTracingLog::new(lines.len());
+                for line in lines {
+                    log.push_line(line);
+                }
+                Arc::new(log)
+            },
             clock: Clock::east_of_utc(
                 || Timestamp::at(Date::ymd(2026, 12, 14), TimeOfDay::MIDNIGHT),
                 10,
