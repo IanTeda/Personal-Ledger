@@ -22,6 +22,8 @@ Update ([#1955](https://github.com/IanTeda/Personal-Ledger/issues/1955)): Back a
 
 Update ([#1960](https://github.com/IanTeda/Personal-Ledger/issues/1960)): an arrival that names its place in Settings is `Landed`, the one way a page lands from another View. A `:settings <page>` or any palette Command on a Settings page run from another View, and a Reveal of a record a Settings page owns, land on that page's place (`NavInput::Land`), which the frame shows without announcing a move, so Back from the page returns to the View it came from; `Opening` is left to a Reveal onto any other View. The root Router hands Settings the arrival itself, and every other View is cued that it arrived with no payload, so no page depends on Settings' place.
 
+Update ([#1961](https://github.com/IanTeda/Personal-Ledger/issues/1961)): the Back/Forward history is the Shell's `Trail`, apart from `NavState`, which holds only where the person is now and takes no place in Settings. The Shell's Presenter takes the snapshot of the place being left and reads the place in Settings through the root Router only as Settings is left or stepped from, never on a step between other Views.
+
 ## Considered Options
 
 Keeping the `TabBar`/`Screen` cycling as a secondary navigation surface alongside the new rails was rejected: option 1a (the accepted design) has no tab-bar-shaped navigation at all, so preserving it underneath would mean maintaining two competing navigation shapes for no reader's benefit — the same reasoning ADR-0013 gave for not wrapping the TUI's old stack in `Shell` chrome instead of replacing it.

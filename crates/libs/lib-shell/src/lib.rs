@@ -42,6 +42,7 @@ pub mod presenter;
 pub mod protocols;
 pub mod rail;
 pub mod toast_history;
+pub mod trail;
 pub mod window_size;
 
 pub use client_command::ClientCommand;
@@ -54,7 +55,7 @@ pub use explorer::{
 pub use help::{HelpEvent, HelpGroup, HelpPresenter, HelpViewModel};
 pub use history::{Entry, History, HistoryRow, HistoryViewModel, Step, Stepped, Steps};
 pub use keymap::{ShellCommand, global_keymap};
-pub use nav::{ContextSelection, FocusZone, InputMode, NavState, Place};
+pub use nav::{ContextSelection, FocusZone, InputMode, NavState};
 pub use navigation::{ActiveView, Movement, Noun};
 pub use not_yet_built::{NotYetBuiltEvent, NotYetBuiltPresenter, NotYetBuiltViewModel};
 pub use palette::{
@@ -73,6 +74,7 @@ pub use rail::RailMode;
 pub use toast_history::{
     ToastHistoryEvent, ToastHistoryPresenter, ToastHistoryRow, ToastHistoryViewModel,
 };
+pub use trail::{Place, Trail};
 pub use window_size::WindowSize;
 
 /// The kinds of record [`PaletteRecords`] answers for, so its implementer names them here.

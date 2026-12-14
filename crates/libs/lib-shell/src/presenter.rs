@@ -46,6 +46,7 @@ use crate::protocols::{
 };
 use crate::rail::{RailMode, RailOverride};
 use crate::toast_history::ToastHistoryPresenter;
+use crate::trail::{Place, Trail};
 use crate::window_size::WindowSize;
 
 /// What the Client delivers to the Shell, each through its one `send`. `F` is the Client's write
@@ -205,7 +206,10 @@ pub struct ShellPresenter<P, E = (), H = (), S = P> {
     rail_override: Option<RailOverride>,
     /// The first key of a sequence typed so far, until the next key or [`ShellInput::PrefixExpired`].
     prefix: Option<String>,
-    nav: NavState<S>,
+    nav: NavState,
+    /// The top bar's Back/Forward history, apart from `nav` so the place in Settings is read only
+    /// as Settings is left or stepped from (#1961).
+    trail: Trail<S>,
     status: Option<String>,
     /// Stamped at the Clock's now, in UTC, each was raised at; the history reads them in local
     /// time as it draws.
@@ -227,7 +231,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy> ShellPresenter<P,
     /// holds for every entry and every key ([`PalettePresenter::verdict`]).
     pub fn new(
         clock: Clock,
-        nav: NavState<S>,
+        nav: NavState,
         availability: Availability<PaletteEffect<P, E>>,
     ) -> Self {
         let month = Period::of(clock.today());
@@ -244,6 +248,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy> ShellPresenter<P,
             rail_override: None,
             prefix: None,
             nav,
+            trail: Trail::default(),
             status: None,
             toasts: Toasts::default(),
             toasts_hovered: false,
@@ -757,7 +762,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy> ShellPresenter<P,
         &self.keymap
     }
 
-    pub fn nav(&self) -> &NavState<S> {
+    pub fn nav(&self) -> &NavState {
         &self.nav
     }
 
@@ -848,9 +853,38 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy> ShellPresenter<P,
         router.notify(Notice::Status(status));
     }
 
-    /// Drops the Back and Forward history (`NavState::forget_history`), as `:close` does.
+    /// Drops the Back and Forward history ([`Trail::forget`]), as `:close` does.
     pub fn forget_history(&mut self) {
-        self.nav.forget_history();
+        self.trail.forget();
+    }
+
+    /// Whether the top bar's Back has a place to return to.
+    pub fn can_go_back(&self) -> bool {
+        self.trail.can_go_back()
+    }
+
+    /// Whether the top bar's Forward has a place to return to.
+    pub fn can_go_forward(&self) -> bool {
+        self.trail.can_go_forward()
+    }
+
+    /// Where the person is now, as the Trail holds it: for Settings, the place in it the Client's
+    /// Settings frame reads, the only time the Shell asks it (#1961).
+    fn here<R: ShellRouter<SettingsPlace = S> + ?Sized>(&self, router: &R) -> Place<S> {
+        if self.nav.noun() == Noun::Settings {
+            Place::Settings(router.settings_place())
+        } else {
+            Place::Noun(self.nav.noun())
+        }
+    }
+
+    /// Shows `noun`, recording the place left for Back when it is another noun's.
+    fn step_to<R: ShellRouter<SettingsPlace = S> + ?Sized>(&mut self, noun: Noun, router: &R) {
+        if noun != self.nav.noun() {
+            let here = self.here(router);
+            self.trail.record(here);
+        }
+        self.nav.set_noun(noun);
     }
 
     pub fn toasts(&self) -> &Toasts {
@@ -959,66 +993,72 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy> ShellPresenter<P,
         }
     }
 
-    /// Moves the person to another View, zone or mode, reading the place in Settings through
-    /// `router` for a step that leaves it: the one door every arrival on a View goes through, each
-    /// input arriving at most once ([`ShellRouter::arrive`]). A show or browse-commit arrives only
-    /// on another noun; a Back or Forward arrives on every step it takes, and with nowhere to go
-    /// does nothing; a Reveal and a Land always arrive. Whether the noun showing changed.
+    /// Moves the person to another View, zone or mode, recording the place left on the Trail and
+    /// reading the place in Settings through `router` only for a step that leaves it or steps from
+    /// it: the one door every arrival on a View goes through, each input arriving at most once
+    /// ([`ShellRouter::arrive`]). A show or browse-commit arrives only on another noun; a Back or
+    /// Forward arrives on every step it takes, and with nowhere to go does nothing; a Reveal and a
+    /// Land always arrive. Whether the noun showing changed.
     pub fn navigate<R: ShellRouter<SettingsPlace = S> + ?Sized>(
         &mut self,
         input: NavInput<S>,
         router: &mut R,
     ) -> bool {
         let before = self.nav.noun();
-        let nav = &mut self.nav;
         match input {
-            NavInput::Show(noun) => nav.set_noun(noun, router.settings_place()),
+            NavInput::Show(noun) => self.step_to(noun, router),
             NavInput::Reveal(noun) => {
-                nav.set_noun(noun, router.settings_place());
+                self.step_to(noun, router);
                 router.arrive(Arrival::Opening(noun));
-                return nav.noun() != before;
+                return self.nav.noun() != before;
             }
             NavInput::Land(place) => {
-                nav.set_noun(Noun::Settings, router.settings_place());
+                self.step_to(Noun::Settings, router);
                 router.arrive(Arrival::Landed(place));
-                return nav.noun() != before;
+                return self.nav.noun() != before;
             }
             NavInput::Back | NavInput::Forward => {
-                let here = router.settings_place();
+                let here = self.here(router);
                 let landed = match input {
-                    NavInput::Back => nav.go_back(here),
-                    _ => nav.go_forward(here),
+                    NavInput::Back => self.trail.back(here),
+                    _ => self.trail.forward(here),
                 };
                 if let Some(place) = landed {
+                    self.nav.set_noun(place.noun());
                     router.arrive(Arrival::from(place));
                 }
-                return nav.noun() != before;
+                return self.nav.noun() != before;
             }
             // A move announced once Settings no longer shows was recorded as it was left.
             NavInput::SettingsMoved { left } => {
-                if nav.noun() == Noun::Settings {
-                    nav.settings_moved(left);
+                if self.nav.noun() == Noun::Settings {
+                    self.trail.settings_moved(left);
                 }
             }
-            NavInput::MoveHighlight(step) => match step {
-                Step::Next => nav.move_primary_highlight_next(),
-                Step::Prev => nav.move_primary_highlight_prev(),
-                Step::First => nav.move_primary_highlight_first(),
-                Step::Last => nav.move_primary_highlight_last(),
-                // The rail has no viewport to page, so half a list's page of rows stands in.
-                Step::HalfPageDown => {
-                    (0..HALF_PAGE).for_each(|_| nav.move_primary_highlight_next())
-                }
-                Step::HalfPageUp => (0..HALF_PAGE).for_each(|_| nav.move_primary_highlight_prev()),
-            },
-            NavInput::CommitHighlight => nav.commit_primary_highlight(router.settings_place()),
-            NavInput::Context(context) => nav.set_context(context),
-            NavInput::FocusNext { ledger_open } => nav.cycle_focus_forward(ledger_open),
-            NavInput::FocusPrevious { ledger_open } => nav.cycle_focus_backward(ledger_open),
-            NavInput::Focus(zone) => nav.set_focus(zone),
+            NavInput::CommitHighlight => self.step_to(self.nav.primary_highlight(), router),
+            NavInput::Context(context) => self.nav.set_context(context),
+            NavInput::FocusNext { ledger_open } => self.nav.cycle_focus_forward(ledger_open),
+            NavInput::FocusPrevious { ledger_open } => self.nav.cycle_focus_backward(ledger_open),
+            NavInput::Focus(zone) => self.nav.set_focus(zone),
             NavInput::EnterMode(mode) => self.enter_mode(mode, false),
             NavInput::EnterViewMode(mode) => self.enter_mode(mode, true),
             NavInput::ExitMode => self.exit_mode(),
+            NavInput::MoveHighlight(step) => {
+                let nav = &mut self.nav;
+                match step {
+                    Step::Next => nav.move_primary_highlight_next(),
+                    Step::Prev => nav.move_primary_highlight_prev(),
+                    Step::First => nav.move_primary_highlight_first(),
+                    Step::Last => nav.move_primary_highlight_last(),
+                    // The rail has no viewport to page, so half a list's page of rows stands in.
+                    Step::HalfPageDown => {
+                        (0..HALF_PAGE).for_each(|_| nav.move_primary_highlight_next())
+                    }
+                    Step::HalfPageUp => {
+                        (0..HALF_PAGE).for_each(|_| nav.move_primary_highlight_prev())
+                    }
+                }
+            }
         }
         let noun = self.nav.noun();
         if noun != before {
@@ -1116,7 +1156,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy> ShellPresenter<P,
                 self.navigate(NavInput::Show(Noun::Dashboard), router);
                 // Every place in the history was on the closed Ledger, so Back and Forward must
                 // not reach one with none open.
-                self.nav.forget_history();
+                self.trail.forget();
             }
             ShellCommand::Exit => router.quit(),
             ShellCommand::ToggleRail => {
@@ -2843,7 +2883,7 @@ mod tests {
             ]
         );
         assert_eq!(shell.nav().noun(), Noun::Dashboard);
-        assert!(!shell.nav().can_go_back());
+        assert!(!shell.can_go_back());
     }
 
     #[test]
@@ -3332,7 +3372,7 @@ mod tests {
 
         shell.navigate(NavInput::Back, &mut RecordingRouter::default());
         assert_eq!(shell.nav().noun(), Noun::Dashboard);
-        assert!(!shell.nav().can_go_back(), "nowhere further back");
+        assert!(!shell.can_go_back(), "nowhere further back");
     }
 
     /// A Client's place in Settings with a place that isn't a page: its index, with a cursor.
@@ -3449,7 +3489,7 @@ mod tests {
 
         shell.navigate(NavInput::Back, &mut frame_at(Spot::Home));
         assert_eq!(shell.nav().noun(), Noun::Dashboard);
-        assert!(!shell.nav().can_go_back());
+        assert!(!shell.can_go_back());
     }
 
     #[test]
@@ -3555,8 +3595,33 @@ mod tests {
             entered(Noun::Dashboard)
         );
         assert!(
-            !shell.nav().can_go_back(),
+            !shell.can_go_back(),
             "the Command added no place of its own"
+        );
+    }
+
+    #[test]
+    fn showing_a_noun_from_another_reads_no_place_in_settings() {
+        let mut shell = placed_shell();
+        let mut router = frame_at(Spot::Page(2));
+
+        shell.navigate(NavInput::Show(Noun::Bills), &mut router);
+
+        assert_eq!(router.settings_place_reads.get(), 0);
+    }
+
+    #[test]
+    fn leaving_settings_reads_its_place_once() {
+        let mut shell = placed_shell();
+        shell.navigate(NavInput::Show(Noun::Settings), &mut frame_at(Spot::Home));
+        let mut router = frame_at(Spot::Page(2));
+
+        shell.navigate(NavInput::Show(Noun::Bills), &mut router);
+
+        assert_eq!(router.settings_place_reads.get(), 1);
+        assert_eq!(
+            arrivals(&mut shell, NavInput::Back, Spot::Home),
+            returned(Spot::Page(2))
         );
     }
 

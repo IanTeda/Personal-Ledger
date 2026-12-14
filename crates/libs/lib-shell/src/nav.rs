@@ -1,10 +1,9 @@
 //! `NavState`, the primary/context rail state machine (`docs/ux/desktop-mockups/README.md`'s
 //! "State machine"): the [`Noun`] showing, the context selection, which zone has focus, the input
-//! mode, the Back/Forward history and whether a Ledger is open. Moved from the Desktop's
-//! `navigation/` (#826) so the Shell's Presenter holds focus and modes; every rule is a pure state
-//! transition, tested without a window. `P` is the Client's place in Settings: a page, or a place
-//! that isn't one, such as the Desktop's Settings index (#1948). The Client's Settings frame owns
-//! it; the history holds only snapshots of it, handed in as `here` when one is taken (#1954).
+//! mode and whether a Ledger is open. Moved from the Desktop's `navigation/` (#826) so the Shell's
+//! Presenter holds focus and modes; every rule is a pure state transition, tested without a window.
+//! It holds only where the person is now: the Back/Forward history is the Shell's
+//! [`Trail`](crate::trail::Trail), beside it in the Presenter (#1961).
 
 use crate::navigation::Noun;
 
@@ -64,7 +63,7 @@ pub type ContextSelection = Option<usize>;
 /// (re-)enters `PrimaryRail`), so rendering can use it unconditionally as "the row to draw
 /// selected" without needing to know whether a browse is in progress.
 #[derive(Debug, Clone, PartialEq)]
-pub struct NavState<P> {
+pub struct NavState {
     noun: Noun,
     context: ContextSelection,
     focus: FocusZone,
@@ -76,26 +75,9 @@ pub struct NavState<P> {
     /// `Normal`, set once on the transition away from `Normal` and cleared on the way back.
     pre_mode_focus: Option<FocusZone>,
     primary_highlight: Noun,
-    /// The top bar's Back history: the places left, most recent last, capped at
-    /// `HISTORY_LIMIT`. A step to a new place clears `forward`, the way a browser's does.
-    back: Vec<Place<P>>,
-    /// The places `go_back` stepped away from, most recent last, for `go_forward` to return to.
-    forward: Vec<Place<P>>,
 }
 
-/// One place in the Back/Forward history: a noun, or for Settings a snapshot of where in it the
-/// person was, read from the Client's Settings frame as the snapshot was taken (#1954). The frame
-/// owns the place in Settings; the history only holds what it read.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Place<P> {
-    Noun(Noun),
-    Settings(P),
-}
-
-/// How far Back reaches: enough for any session's wandering without growing for ever.
-const HISTORY_LIMIT: usize = 50;
-
-impl<P> Default for NavState<P> {
+impl Default for NavState {
     /// Every launch's starting state: `Dashboard`, context at its first entity (rule 1 --
     /// `Dashboard` has entities, see `Noun::has_context_entities`), focus in the view, the
     /// primary rail expanded, `Normal` mode. Hand-written rather than derived: `context`'s
@@ -109,22 +91,19 @@ impl<P> Default for NavState<P> {
             view_owns_mode: false,
             pre_mode_focus: None,
             primary_highlight: Noun::default(),
-            back: Vec::new(),
-            forward: Vec::new(),
         }
     }
 }
 
-impl<P: Copy> NavState<P> {
+impl NavState {
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// A launch's starting state at a restored `noun`, with no Back history: the restored View
-    /// is where the session starts, not a step taken from the Dashboard.
+    /// A launch's starting state at a restored `noun`.
     pub fn starting_at(noun: Noun) -> Self {
         let mut nav = Self::default();
-        nav.show_noun(noun);
+        nav.set_noun(noun);
         nav
     }
 
@@ -155,87 +134,9 @@ impl<P: Copy> NavState<P> {
 
     /// Rule 1: changing `noun` resets `context` to the noun's first entity (index `0`, or
     /// `None` for a noun with none) and moves focus to `View`. Also syncs `primary_highlight`
-    /// -- see the struct doc's "Primary rail highlight vs. selection" note. `here` is the place in
-    /// Settings now, which Back returns to when it is Settings being left.
-    pub fn set_noun(&mut self, noun: Noun, here: P) {
-        if noun != self.noun {
-            self.push_back(here);
-        }
-        self.show_noun(noun);
-    }
-
-    /// Where the person is now, as the history holds it: for Settings, `here`.
-    fn here(&self, here: P) -> Place<P> {
-        if self.noun == Noun::Settings {
-            Place::Settings(here)
-        } else {
-            Place::Noun(self.noun)
-        }
-    }
-
-    /// Records the current place for Back and drops Forward, as a browser's navigation does.
-    fn push_back(&mut self, here: P) {
-        self.record(self.here(here));
-    }
-
-    fn record(&mut self, place: Place<P>) {
-        if self.back.len() == HISTORY_LIMIT {
-            self.back.remove(0);
-        }
-        self.back.push(place);
-        self.forward.clear();
-    }
-
-    /// The person moved within Settings, leaving `left`: a step in the history, whose Back returns
-    /// there. The Client's Settings frame announces each move with the place it left.
-    pub fn settings_moved(&mut self, left: P) {
-        self.record(Place::Settings(left));
-    }
-
-    /// Drops the Back and Forward history, leaving the place showing. `:close` calls it: the
-    /// places visited were on the closed Ledger, so with none open Back must not reach them.
-    pub fn forget_history(&mut self) {
-        self.back.clear();
-        self.forward.clear();
-    }
-
-    pub fn can_go_back(&self) -> bool {
-        !self.back.is_empty()
-    }
-
-    pub fn can_go_forward(&self) -> bool {
-        !self.forward.is_empty()
-    }
-
-    /// The top bar's Back: returns to the place before the last step, with rule 1's resets, `here`
-    /// being the place in Settings now, which Forward returns to. The place landed on, `None` when
-    /// there's nowhere to go back to.
-    pub fn go_back(&mut self, here: P) -> Option<Place<P>> {
-        let place = self.back.pop()?;
-        self.forward.push(self.here(here));
-        self.land(place);
-        Some(place)
-    }
-
-    /// The top bar's Forward: undoes the last `go_back`, `here` as for it. The place landed on,
-    /// `None` once nothing is ahead.
-    pub fn go_forward(&mut self, here: P) -> Option<Place<P>> {
-        let place = self.forward.pop()?;
-        self.back.push(self.here(here));
-        self.land(place);
-        Some(place)
-    }
-
-    /// Shows the noun `place` names: Settings for a place in it, which the Client restores.
-    fn land(&mut self, place: Place<P>) {
-        self.show_noun(match place {
-            Place::Noun(noun) => noun,
-            Place::Settings(_) => Noun::Settings,
-        });
-    }
-
-    /// Rule 1's resets on showing `noun`, without touching the Back/Forward history.
-    fn show_noun(&mut self, noun: Noun) {
+    /// -- see the struct doc's "Primary rail highlight vs. selection" note. Showing a noun is the
+    /// same whether it is a step, a Back or a launch: the Shell's Presenter records the step.
+    pub fn set_noun(&mut self, noun: Noun) {
         self.noun = noun;
         self.primary_highlight = noun;
         self.context = noun.has_context_entities().then_some(0);
@@ -263,8 +164,8 @@ impl<P: Copy> NavState<P> {
     }
 
     /// `Enter` on the primary rail: promotes the browsed row into the committed `noun`.
-    pub fn commit_primary_highlight(&mut self, here: P) {
-        self.set_noun(self.primary_highlight, here);
+    pub fn commit_primary_highlight(&mut self) {
+        self.set_noun(self.primary_highlight);
     }
 
     /// Rule 2: changing `context` never changes `noun` or `focus`.
@@ -355,17 +256,6 @@ impl<P: Copy> NavState<P> {
 mod tests {
     use super::*;
 
-    /// A Client's Settings pages, as the history steps between them.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-    enum Page {
-        #[default]
-        General,
-        Units,
-        Tags,
-    }
-
-    type NavState = super::NavState<Page>;
-
     #[test]
     fn default_state_is_dashboard_normal_focus_in_view() {
         let nav = NavState::new();
@@ -382,7 +272,7 @@ mod tests {
         let mut nav = NavState::new();
         nav.set_focus(FocusZone::PrimaryRail);
 
-        nav.set_noun(Noun::Budgets, Page::General);
+        nav.set_noun(Noun::Budgets);
 
         assert_eq!(nav.noun(), Noun::Budgets);
         assert_eq!(nav.context(), Some(0));
@@ -392,10 +282,10 @@ mod tests {
     #[test]
     fn set_noun_to_a_noun_with_no_entities_clears_context() {
         let mut nav = NavState::new();
-        nav.set_noun(Noun::Budgets, Page::General);
+        nav.set_noun(Noun::Budgets);
         assert_eq!(nav.context(), Some(0));
 
-        nav.set_noun(Noun::Settings, Page::General);
+        nav.set_noun(Noun::Settings);
 
         assert_eq!(nav.context(), None);
     }
@@ -404,7 +294,7 @@ mod tests {
     #[test]
     fn set_context_does_not_change_noun_or_focus() {
         let mut nav = NavState::new();
-        nav.set_noun(Noun::Budgets, Page::General);
+        nav.set_noun(Noun::Budgets);
         nav.set_focus(FocusZone::ContextRail);
 
         nav.set_context(Some(3));
@@ -418,7 +308,7 @@ mod tests {
     #[test]
     fn focus_cycles_through_all_three_zones_when_context_exists() {
         let mut nav = NavState::new();
-        nav.set_noun(Noun::Budgets, Page::General); // has_context_entities() == true
+        nav.set_noun(Noun::Budgets); // has_context_entities() == true
         nav.set_focus(FocusZone::PrimaryRail);
 
         nav.cycle_focus_forward(true);
@@ -433,7 +323,7 @@ mod tests {
     #[test]
     fn focus_skips_context_rail_when_no_ledger_is_open_even_with_entities() {
         let mut nav = NavState::new();
-        nav.set_noun(Noun::Budgets, Page::General); // has_context_entities() == true, but no Ledger is open
+        nav.set_noun(Noun::Budgets); // has_context_entities() == true, but no Ledger is open
         nav.set_focus(FocusZone::PrimaryRail);
 
         nav.cycle_focus_forward(false);
@@ -445,7 +335,7 @@ mod tests {
     #[test]
     fn placeholder_nouns_have_no_context_rail_so_focus_skips_it() {
         let mut nav = NavState::new();
-        nav.set_noun(Noun::Cash, Page::General);
+        nav.set_noun(Noun::Cash);
         assert!(!Noun::Cash.has_context_entities());
         assert_eq!(nav.context(), None);
         nav.set_focus(FocusZone::PrimaryRail);
@@ -457,7 +347,7 @@ mod tests {
     #[test]
     fn focus_skips_context_rail_when_noun_has_no_entities() {
         let mut nav = NavState::new();
-        nav.set_noun(Noun::Settings, Page::General); // a noun with no context entities
+        nav.set_noun(Noun::Settings); // a noun with no context entities
         nav.set_focus(FocusZone::PrimaryRail);
 
         nav.cycle_focus_forward(true);
@@ -469,7 +359,7 @@ mod tests {
     #[test]
     fn focus_cycles_backward_skipping_empty_context_rail() {
         let mut nav = NavState::new();
-        nav.set_noun(Noun::Settings, Page::General); // the one noun with no context entities
+        nav.set_noun(Noun::Settings); // the one noun with no context entities
         nav.set_focus(FocusZone::PrimaryRail);
 
         nav.cycle_focus_backward(true);
@@ -574,7 +464,7 @@ mod tests {
         assert_eq!(nav.noun(), Noun::Dashboard);
         assert_eq!(nav.focus(), FocusZone::PrimaryRail);
 
-        nav.commit_primary_highlight(Page::General);
+        nav.commit_primary_highlight();
 
         assert_eq!(nav.noun(), Noun::Documents);
         assert_eq!(nav.focus(), FocusZone::View);
@@ -597,153 +487,14 @@ mod tests {
     #[test]
     fn set_noun_syncs_primary_highlight() {
         let mut nav = NavState::new();
-        nav.set_noun(Noun::Reports, Page::General);
+        nav.set_noun(Noun::Reports);
         assert_eq!(nav.primary_highlight(), Noun::Reports);
     }
 
     #[test]
-    fn set_noun_records_the_noun_it_left_for_back() {
-        let mut nav = NavState::new();
-        assert!(!nav.can_go_back());
-
-        nav.set_noun(Noun::Budgets, Page::General);
-        nav.set_noun(Noun::Budgets, Page::General);
-        nav.set_noun(Noun::Bills, Page::General);
-
-        assert!(nav.go_back(Page::General).is_some());
-        assert_eq!(nav.noun(), Noun::Budgets);
-        assert!(nav.go_back(Page::General).is_some());
-        assert_eq!(nav.noun(), Noun::Dashboard);
-        assert!(
-            nav.go_back(Page::General).is_none(),
-            "a repeated noun is not a step"
-        );
-    }
-
-    #[test]
-    fn places_step_as_nouns_and_places_in_settings() {
-        let mut nav = NavState::new();
-        nav.set_noun(Noun::Settings, Page::General);
-        nav.set_noun(Noun::Bills, Page::Units);
-
-        assert_eq!(
-            nav.go_back(Page::General),
-            Some(Place::Settings(Page::Units))
-        );
-        assert_eq!(nav.noun(), Noun::Settings);
-        assert_eq!(nav.go_back(Page::Tags), Some(Place::Noun(Noun::Dashboard)));
-        assert_eq!(nav.noun(), Noun::Dashboard);
-        assert_eq!(nav.go_back(Page::General), None, "nowhere further back");
-    }
-
-    #[test]
-    fn leaving_settings_records_the_place_given() {
-        let mut nav = NavState::new();
-        nav.set_noun(Noun::Settings, Page::General);
-        nav.commit_primary_highlight(Page::General);
-        nav.set_focus(FocusZone::PrimaryRail);
-        nav.move_primary_highlight_first();
-
-        nav.commit_primary_highlight(Page::Tags);
-
-        assert_eq!(nav.noun(), Noun::Dashboard);
-        assert_eq!(
-            nav.go_back(Page::General),
-            Some(Place::Settings(Page::Tags))
-        );
-    }
-
-    #[test]
-    fn back_and_forward_record_the_place_given_and_return_the_one_landed_on() {
-        let mut nav = NavState::new();
-        nav.set_noun(Noun::Settings, Page::General);
-        nav.settings_moved(Page::General);
-
-        assert_eq!(
-            nav.go_back(Page::Units),
-            Some(Place::Settings(Page::General))
-        );
-        assert_eq!(
-            nav.go_forward(Page::General),
-            Some(Place::Settings(Page::Units)),
-            "Back recorded the place it left for Forward"
-        );
-        assert_eq!(
-            nav.go_back(Page::Tags),
-            Some(Place::Settings(Page::General))
-        );
-        assert_eq!(
-            nav.go_forward(Page::General),
-            Some(Place::Settings(Page::Tags)),
-            "each step records the place in Settings as it then is"
-        );
-        assert_eq!(nav.go_forward(Page::General), None);
-    }
-
-    #[test]
-    fn a_move_in_settings_adds_the_place_left_and_clears_forward() {
-        let mut nav = NavState::new();
-        nav.set_noun(Noun::Settings, Page::General);
-        nav.settings_moved(Page::General);
-        nav.go_back(Page::Units);
-        assert!(nav.can_go_forward());
-
-        nav.settings_moved(Page::General);
-
-        assert!(!nav.can_go_forward());
-        assert_eq!(
-            nav.go_back(Page::Tags),
-            Some(Place::Settings(Page::General))
-        );
-    }
-
-    #[test]
-    fn go_forward_retraces_back_until_a_new_noun_clears_it() {
-        let mut nav = NavState::new();
-        nav.set_noun(Noun::Budgets, Page::General);
-        nav.set_noun(Noun::Bills, Page::General);
-        nav.go_back(Page::General);
-        nav.go_back(Page::General);
-
-        assert!(nav.go_forward(Page::General).is_some());
-        assert_eq!(nav.noun(), Noun::Budgets);
-        assert_eq!(nav.context(), Some(0), "rule 1's resets still apply");
-
-        nav.set_noun(Noun::Settings, Page::General);
-        assert!(!nav.can_go_forward());
-        assert!(nav.go_forward(Page::General).is_none());
-    }
-
-    #[test]
-    fn back_history_is_capped() {
-        let mut nav = NavState::new();
-        for _ in 0..HISTORY_LIMIT {
-            nav.set_noun(Noun::Budgets, Page::General);
-            nav.set_noun(Noun::Bills, Page::General);
-        }
-        let mut steps = 0;
-        while nav.go_back(Page::General).is_some() {
-            steps += 1;
-        }
-        assert_eq!(steps, HISTORY_LIMIT);
-    }
-
-    #[test]
-    fn forgetting_history_leaves_nowhere_to_go_back_or_forward() {
-        let mut nav = NavState::new();
-        nav.set_noun(Noun::Transactions, Page::General);
-        nav.set_noun(Noun::Reports, Page::General);
-        nav.go_back(Page::General);
-        nav.forget_history();
-        assert_eq!(nav.noun(), Noun::Transactions);
-        assert!(!nav.can_go_back());
-        assert!(!nav.can_go_forward());
-    }
-
-    #[test]
-    fn starting_at_a_restored_noun_has_no_history() {
+    fn starting_at_a_restored_noun_shows_it() {
         let nav = NavState::starting_at(Noun::Reports);
         assert_eq!(nav.noun(), Noun::Reports);
-        assert!(!nav.can_go_back());
+        assert_eq!(nav.primary_highlight(), Noun::Reports);
     }
 }

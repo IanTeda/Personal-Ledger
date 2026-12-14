@@ -652,6 +652,12 @@ impl Root {
         self.presenter.nav()
     }
 
+    /// Whether the top bar's Back has a place to return to, from the Shell's Trail (#1961).
+    #[doc(hidden)]
+    pub fn can_go_back(&self) -> bool {
+        self.presenter.can_go_back()
+    }
+
     /// Moves the person to another View, zone or mode, through the Shell's Presenter and the root
     /// Router, which answers where Settings is for a step that leaves it and cues each View arrived
     /// on (`ShellRouter::arrive`). Whether the noun showing changed. Nothing here reads the Window

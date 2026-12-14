@@ -69,7 +69,7 @@ fn at_medium_the_topbar_toggle_expands_the_rail_until_a_breakpoint(app: &mut Tes
 #[gpui::test]
 fn topbar_back_and_forward_retrace_the_nouns_visited(app: &mut TestAppContext) {
     let mut ui = Harness::new(app);
-    assert!(!ui.read(|s| s.nav().can_go_back()));
+    assert!(!ui.read(|s| s.can_go_back()));
 
     ui.click("primary-rail-Transactions");
     ui.click("primary-rail-Budgets");

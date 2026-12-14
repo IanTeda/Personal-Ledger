@@ -65,6 +65,9 @@ pub struct RecordingRouter<S = ()> {
     pub settings_place: S,
     /// The place in Settings [`ShellRouter::settings_place_of`] says shows every page.
     pub page_place: S,
+    /// How many times the Shell asked [`ShellRouter::settings_place`], so a test can show it reads
+    /// the place in Settings only as Settings is left or stepped from (#1961).
+    pub settings_place_reads: Cell<usize>,
 }
 
 impl<S> RecordingRouter<S> {
@@ -100,6 +103,7 @@ impl<S: Default> Default for RecordingRouter<S> {
             refuses: None,
             settings_place: S::default(),
             page_place: S::default(),
+            settings_place_reads: Cell::new(0),
         }
     }
 }
@@ -122,6 +126,8 @@ impl<S: Copy> ShellRouter for RecordingRouter<S> {
     type SettingsPage = ();
 
     fn settings_place(&self) -> S {
+        self.settings_place_reads
+            .set(self.settings_place_reads.get() + 1);
         self.settings_place
     }
 

@@ -594,7 +594,7 @@ fn after_close_back_has_nowhere_to_go(app: &mut TestAppContext) {
         Noun::Dashboard,
         "Bills was on the closed Ledger, so Back doesn't reach it"
     );
-    assert!(!ui.read(|shell| shell.nav().can_go_back()));
+    assert!(!ui.read(|shell| shell.can_go_back()));
 }
 
 #[gpui::test]

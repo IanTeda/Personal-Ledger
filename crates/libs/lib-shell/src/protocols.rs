@@ -179,11 +179,11 @@ impl<S> Arrival<S> {
 }
 
 /// A Back or Forward onto `place`: a noun's is entered, a place in Settings returned to.
-impl<S> From<crate::nav::Place<S>> for Arrival<S> {
-    fn from(place: crate::nav::Place<S>) -> Self {
+impl<S> From<crate::trail::Place<S>> for Arrival<S> {
+    fn from(place: crate::trail::Place<S>) -> Self {
         match place {
-            crate::nav::Place::Settings(place) => Self::Returned(place),
-            crate::nav::Place::Noun(noun) => Self::Entered(noun),
+            crate::trail::Place::Settings(place) => Self::Returned(place),
+            crate::trail::Place::Noun(noun) => Self::Entered(noun),
         }
     }
 }

@@ -247,8 +247,8 @@ impl Render for Root {
                     .child(TopBar::new(
                         on_rail_toggle,
                         on_topbar_action,
-                        self.nav().can_go_back(),
-                        self.nav().can_go_forward(),
+                        self.presenter.can_go_back(),
+                        self.presenter.can_go_forward(),
                         self.presenter.can_undo(),
                         // The rows are built only while the dropdown is open, not every frame.
                         self.state.undo_menu_open.then(|| topbar::UndoMenu {
