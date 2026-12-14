@@ -420,10 +420,7 @@ impl Presenter for AssistantsPagePresenter {
                 }
             }
             AssistantsPageEvent::ToggleServer => self.toggle_server(router),
-            AssistantsPageEvent::ToggleLogAccess
-            | AssistantsPageEvent::ToggleLogAccessNamed(_)
-            | AssistantsPageEvent::ToggleLogAccessRow(_)
-                if !self.ports.device.serves_log() => {}
+            event if event.sets_log_access() && !self.ports.device.serves_log() => {}
             AssistantsPageEvent::ToggleLogAccess => {
                 if let Some(assistant) = self.selected_assistant() {
                     self.toggle_log_access(&assistant, router);
@@ -953,8 +950,26 @@ fn load_error_text(error: &Error) -> String {
     }
 }
 
+impl AssistantsPageEvent {
+    /// Whether the event sets an Assistant's Log Access: the one list of those events, which a Client that serves no log asks rather than naming them.
+    pub fn sets_log_access(&self) -> bool {
+        matches!(
+            self,
+            Self::ToggleLogAccess | Self::ToggleLogAccessNamed(_) | Self::ToggleLogAccessRow(_)
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn sets_log_access_is_true_only_for_the_log_access_events() {
+        assert!(AssistantsPageEvent::ToggleLogAccess.sets_log_access());
+        assert!(AssistantsPageEvent::ToggleLogAccessNamed(String::new()).sets_log_access());
+        assert!(AssistantsPageEvent::ToggleLogAccessRow(String::new()).sets_log_access());
+        assert!(!AssistantsPageEvent::ToggleServer.sets_log_access());
+    }
+
     use super::super::assistants_pane::{Fact, LogAccessControl, PaneGroup};
     use super::super::test_support::{Fakes, fakes};
     use super::*;

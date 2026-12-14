@@ -3208,12 +3208,7 @@ fn module_action(
             let event = lib_assistant::keymap::assistants_page_keymap(config)
                 .palette_event(command, arguments)?;
             // The TUI captures no log, so Log Access is the Desktop's (ADR-0079).
-            if matches!(
-                event,
-                lib_assistant::presenter::AssistantsPageEvent::ToggleLogAccess
-                    | lib_assistant::presenter::AssistantsPageEvent::ToggleLogAccessNamed(_)
-                    | lib_assistant::presenter::AssistantsPageEvent::ToggleLogAccessRow(_)
-            ) {
+            if event.sets_log_access() {
                 return None;
             }
             return Some(Action::RunAssistantsCommand(event));

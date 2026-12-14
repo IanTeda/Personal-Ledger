@@ -192,12 +192,7 @@ impl AssistantsHost {
         }
         let event = self.page_event(key)?;
         // The TUI captures no log, so Log Access is the Desktop's (ADR-0079).
-        if matches!(
-            event,
-            AssistantsPageEvent::ToggleLogAccess
-                | AssistantsPageEvent::ToggleLogAccessNamed(_)
-                | AssistantsPageEvent::ToggleLogAccessRow(_)
-        ) {
+        if event.sets_log_access() {
             return Some(Action::NotYetBuilt("assistants log"));
         }
         self.send(event);
