@@ -260,6 +260,72 @@ pub trait AssistantToolbox: Send + Sync {
     ) -> ToolCall<Option<String>>;
 }
 
+/// The tools that read the device rather than a Ledger (ADR-0079), as the transport reaches them:
+/// a Client hands `lib-mcp` one beside its [`AssistantToolbox`], or none. A device tool answers
+/// with no Ledger open and only reads, so a call names no Ledger and has no dry run, and it is
+/// gated by a device setting kept with the Assistant, never by a Ledger's Assistant Permission.
+/// Each descriptor's `domain` is the key of that setting.
+pub trait DeviceToolbox: Send + Sync {
+    /// Each tool's descriptor, in the list's order.
+    fn tools(&self) -> Arc<[ToolDescriptor]>;
+
+    /// Runs the tool `name` on `arguments`.
+    fn call(&self, name: &str, arguments: Value) -> ToolCall;
+}
+
+/// Device read tools bound to the ports `P` they read, each call in the day `clock` reads: how a
+/// Client builds its [`DeviceToolbox`] from a feature crate's tools.
+pub struct DeviceTools<P> {
+    ports: P,
+    tools: Vec<AssistantTool<P>>,
+    listed: Arc<[ToolDescriptor]>,
+    clock: lib_core::Clock,
+}
+
+impl<P> DeviceTools<P> {
+    /// `tools` over `ports`, each call in the day `clock` reads.
+    pub fn new(ports: P, tools: Vec<AssistantTool<P>>, clock: lib_core::Clock) -> Self {
+        let listed = tools.iter().map(|tool| tool.descriptor().clone()).collect();
+        Self {
+            ports,
+            tools,
+            listed,
+            clock,
+        }
+    }
+}
+
+impl<P: Send + Sync + 'static> DeviceToolbox for DeviceTools<P> {
+    fn tools(&self) -> Arc<[ToolDescriptor]> {
+        Arc::clone(&self.listed)
+    }
+
+    /// Runs as it is called: a device tool reads memory, not a Ledger file, so there is nothing to
+    /// wait for.
+    fn call(&self, name: &str, arguments: Value) -> ToolCall {
+        let answer = match self
+            .tools
+            .iter()
+            .find(|tool| tool.descriptor().name == name)
+        {
+            None => Err(ToolFailure::UnknownTool),
+            Some(tool) => tool
+                .call(
+                    &self.ports,
+                    arguments,
+                    ToolContext {
+                        today: self.clock.today(),
+                    },
+                )
+                // The decoder's own detail, so the model can correct its call.
+                .map_err(|crate::Error::ToolJson(error)| {
+                    ToolFailure::BadArguments(error.to_string())
+                }),
+        };
+        ToolCall::new(async move { answer })
+    }
+}
+
 /// One field of an edit tool's input (ADR-0072): left out, it stays as it is; an explicit `null`
 /// clears it; a value sets it, a list replacing the whole list. Declare the field
 /// `#[serde(default)]`, so an omitted field decodes as [`Patch::Keep`].
@@ -657,6 +723,8 @@ shown_as_arguments!(DateRange, DateRangeArguments);
 
 #[cfg(test)]
 mod tests {
+    use std::task::Waker;
+
     use serde::Deserialize;
     use serde_json::json;
 
@@ -757,6 +825,71 @@ mod tests {
 
         assert_eq!(bound.descriptor().name, "count");
         assert_eq!(result, json!({ "total": 11 }));
+    }
+
+    /// A call's answer, which a device tool has at once, so one poll with no executor reads it.
+    fn answered(call: ToolCall) -> Result<Value, ToolFailure> {
+        let mut call = call;
+        match Pin::new(&mut call).poll(&mut Context::from_waker(Waker::noop())) {
+            Poll::Ready(answer) => answer,
+            Poll::Pending => panic!("a device tool answers as it is called"),
+        }
+    }
+
+    fn device_tools() -> DeviceTools<u32> {
+        let dated: AssistantTool<u32> =
+            AssistantTool::read("today", "Dates.", "days", |_: &u32, _: Count, context| {
+                context.today.to_string()
+            });
+        DeviceTools::new(
+            4,
+            vec![counter(), dated],
+            lib_core::Clock::fixed(Date::ymd(2026, 12, 14)),
+        )
+    }
+
+    #[test]
+    fn device_tools_list_their_descriptors_in_order() {
+        let tools = device_tools();
+
+        let listed = DeviceToolbox::tools(&tools);
+
+        assert_eq!(
+            listed.iter().map(|tool| tool.name).collect::<Vec<_>>(),
+            ["count", "today"]
+        );
+        assert_eq!(listed[0].domain, "counts");
+    }
+
+    #[test]
+    fn a_device_tool_runs_over_its_ports_in_the_day_the_clock_reads() {
+        let tools = device_tools();
+
+        assert_eq!(
+            answered(tools.call("count", json!({ "add": 1 }))),
+            Ok(json!({ "total": 5 }))
+        );
+        assert_eq!(
+            answered(tools.call("today", Value::Null)),
+            Ok(json!("2026-12-14"))
+        );
+    }
+
+    #[test]
+    fn a_device_call_to_no_such_tool_is_unknown_and_bad_arguments_say_why() {
+        let tools = device_tools();
+
+        assert_eq!(
+            answered(tools.call("drop_tables", Value::Null)),
+            Err(ToolFailure::UnknownTool)
+        );
+        assert!(
+            matches!(
+                answered(tools.call("count", json!({ "subtract": 1 }))),
+                Err(ToolFailure::BadArguments(detail)) if detail.contains("subtract")
+            ),
+            "the decoder's detail reaches the model"
+        );
     }
 
     #[test]

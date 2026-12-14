@@ -5,7 +5,9 @@
 //! the Open Ledger (ADR-0076). A write tool's call goes over the write channel to a test
 //! thread standing in for the Client's main thread (ADR-0074). An Assistant on Ask each time has
 //! each write approved first through a form elicitation and a signed `requestState` (ADR-0073),
-//! posted as a 2026-07-28 client does. It follows `bin-sync-server`'s `auth_flow.rs`.
+//! posted as a 2026-07-28 client does. The device's tools come from a fake [`DeviceToolbox`] and
+//! are gated by each Assistant's Log Access (ADR-0079). It follows `bin-sync-server`'s
+//! `auth_flow.rs`.
 
 #![allow(
     clippy::unwrap_used,
@@ -21,13 +23,14 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use lib_assistant::{
-    Access, AccessLevels, Approval, AssistantPermission, AssistantServer, PermissionReader, Reason,
-    ServedAssistant, ServerStatus, TokenHash, name_key, no_permission_message,
-    tool_failure_message,
+    Access, AccessLevels, Approval, AssistantPermission, AssistantServer, DeviceAccess,
+    PermissionReader, Reason, ServedAssistant, ServerStatus, TokenHash, name_key,
+    no_permission_message, tool_failure_message,
 };
 use lib_mcp::{McpServer, UseSender, WriteCalls, use_channel, write_channel};
 use lib_viper::assistant::{
-    AssistantToolbox, ToolAccess, ToolAnnotations, ToolCall, ToolDescriptor, ToolFailure,
+    AssistantToolbox, DeviceToolbox, ToolAccess, ToolAnnotations, ToolCall, ToolDescriptor,
+    ToolFailure,
 };
 use reqwest::StatusCode;
 use serde_json::{Value, json};
@@ -42,6 +45,10 @@ const ASKER: &str = "plk_asker";
 const OTHER_ASKER: &str = "plk_other_asker";
 /// Served, but with no Assistant Permission in the Open Ledger.
 const STRANGER: &str = "plk_stranger";
+/// At Read on the Tags, with Log Access.
+const LOGGER: &str = "plk_logger";
+/// With Log Access, but with no Assistant Permission in the Open Ledger.
+const LOGGING_STRANGER: &str = "plk_logging_stranger";
 
 /// Tags' `list_tags` and `hold` (which blocks until released), and the write tools `retag`, which
 /// the test thread answering writes doesn't know, `add_tag` and `edit_tag`, Payees' `list_payees`
@@ -190,6 +197,38 @@ fn served(id: u32, token: &str) -> ServedAssistant {
     ServedAssistant {
         name: format!("Assistant {id}"),
         token_hash: TokenHash::of(token),
+        device: DeviceAccess::default(),
+    }
+}
+
+/// As [`served`], with Log Access.
+fn served_logging(id: u32, token: &str) -> ServedAssistant {
+    ServedAssistant {
+        device: DeviceAccess { log_access: true },
+        ..served(id, token)
+    }
+}
+
+/// The device's `read_log`, which echoes its arguments, and a tool of a device setting no
+/// Assistant has. Neither reads a Ledger.
+struct FakeDevice;
+
+impl DeviceToolbox for FakeDevice {
+    fn tools(&self) -> Arc<[ToolDescriptor]> {
+        Arc::new([
+            descriptor("read_log", "logs", ToolAccess::Read),
+            descriptor("read_screen", "screen", ToolAccess::Read),
+        ])
+    }
+
+    fn call(&self, name: &str, arguments: Value) -> ToolCall {
+        let name = name.to_owned();
+        ToolCall::new(async move {
+            match name.as_str() {
+                "read_log" => Ok(json!({ "entries": [], "arguments": arguments })),
+                _ => Err(ToolFailure::UnknownTool),
+            }
+        })
     }
 }
 
@@ -258,6 +297,7 @@ fn serve_using(
     let (writes, calls) = write_channel();
     let mut server = McpServer::new(
         Arc::new(toolbox.clone()),
+        Some(Arc::new(FakeDevice)),
         Arc::new(toolbox.clone()),
         tokio::runtime::Handle::current(),
         writes,
@@ -274,8 +314,11 @@ fn serve_using(
         served(3, ASKER),
         served(4, OTHER_ASKER),
         served(5, STRANGER),
+        served_logging(6, LOGGER),
+        served_logging(7, LOGGING_STRANGER),
     ]);
     toolbox.permit(permission(1, Access::Read, Approval::Ask));
+    toolbox.permit(permission(6, Access::Read, Approval::Ask));
     toolbox.permit(permission(2, Access::ReadWrite, Approval::Auto));
     toolbox.permit(permission_widely(3, Approval::Ask));
     toolbox.permit(permission(4, Access::ReadWrite, Approval::Ask));
@@ -583,6 +626,7 @@ async fn a_port_in_use_is_not_running_with_that_reason() {
     let port = taken.local_addr().unwrap().port();
     let server = McpServer::new(
         Arc::new(FakeToolbox::default()),
+        None,
         Arc::new(FakeToolbox::default()),
         tokio::runtime::Handle::current(),
         write_channel().0,
@@ -1343,5 +1387,99 @@ async fn approve_changes_follows_the_permission_from_one_request_to_the_next() {
         made["result"]["structuredContent"],
         json!({ "name": "holiday", "assistant": "Assistant 4", "changed": true }),
         "on Don't ask the change is made at once: {made}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn with_log_access_read_log_follows_the_ledgers_tools_and_answers_with_a_ledger_open_or_none()
+{
+    let (_toolbox, server, url) = started();
+    let list = request("tools/list", json!({}));
+    let read_log = request(
+        "tools/call",
+        json!({ "name": "read_log", "arguments": { "level": "warn" } }),
+    );
+
+    assert_eq!(
+        listed(&rpc(&url, LOGGER, &list).await),
+        ["list_tags", "hold", "read_log"]
+    );
+    let open = rpc(&url, LOGGER, &read_log).await;
+    server.set_ledger(None);
+    let none_open = rpc(&url, LOGGER, &read_log).await;
+
+    for response in [&open, &none_open] {
+        assert_eq!(response["result"]["isError"], json!(false), "{response}");
+        assert_eq!(
+            response["result"]["structuredContent"],
+            json!({ "entries": [], "arguments": { "level": "warn" } })
+        );
+    }
+    assert!(
+        listed(&rpc(&url, LOGGER, &list).await).contains(&"read_log"),
+        "listed with no Ledger open too"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_log_access_read_log_is_unlisted_and_a_call_is_an_unknown_tool() {
+    let (_toolbox, server, url) = started();
+    let list = request("tools/list", json!({}));
+
+    let reader = rpc(&url, READER, &list).await;
+    let called = rpc(&url, READER, &call_tool("read_log")).await;
+    let unknown = rpc(&url, READER, &call_tool("drop_tables")).await;
+    let other_setting = rpc(&url, LOGGER, &call_tool("read_screen")).await;
+    server.set_ledger(None);
+    let none_open = rpc(&url, READER, &call_tool("read_log")).await;
+
+    assert!(!listed(&reader).contains(&"read_log"), "{reader}");
+    for response in [&called, &other_setting, &none_open] {
+        assert_eq!(response["error"]["code"], json!(-32602), "{response}");
+        assert_eq!(response["error"], unknown["error"]);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn log_access_gates_read_log_whatever_the_ledgers_permission_says() {
+    let (_toolbox, _server, url) = started();
+
+    let listed_tools = rpc(&url, LOGGING_STRANGER, &request("tools/list", json!({}))).await;
+    let read = rpc(&url, LOGGING_STRANGER, &call_tool("read_log")).await;
+
+    assert_eq!(
+        listed(&listed_tools),
+        ["read_log"],
+        "no Ledger tool, but the log's"
+    );
+    assert_eq!(read["result"]["isError"], json!(false), "{read}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_of_a_device_tool_is_no_use_of_the_ledger() {
+    let toolbox = FakeToolbox::default();
+    let (sender, mut uses) = use_channel();
+    let (_server, url, _calls) = serve_using(
+        &toolbox,
+        Duration::from_secs(10),
+        Duration::from_secs(30),
+        None,
+        sender,
+    );
+
+    let read = rpc(&url, LOGGER, &call_tool("read_log")).await;
+
+    assert_eq!(read["result"]["isError"], json!(false), "{read}");
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), uses.recv())
+            .await
+            .is_err(),
+        "reading the log dates no Ledger's Last used"
+    );
+    rpc(&url, LOGGER, &call_tool("list_tags")).await;
+    assert_eq!(
+        uses.recv().await.as_deref(),
+        Some("Assistant 6"),
+        "a Ledger tool's call still is"
     );
 }

@@ -25,7 +25,14 @@ lib_toast = { path = "../lib-toast" }
 lib_viper = { path = "../lib-viper" }
 
 ## -- Workspace Dependencies --
+# `read_log`'s input and output types, and their schemas (ADR-0069).
+schemars = { workspace = true }
+serde = { workspace = true }
 thiserror = { workspace = true }
+
+[dev-dependencies]
+# The tool's arguments and result, as an Assistant sends and reads them.
+serde_json = { workspace = true }
 
 [build-dependencies]
 lib_locale_build = { path = "../lib-locale-build" }

@@ -569,7 +569,7 @@ A Settings field is edited on its page: there is no command that sets one by nam
 
 ## AI assistants
 
-An AI assistant, such as Claude Code, can read your open Ledger through a server Personal Ledger runs on your own computer, at `http://127.0.0.1:7421/mcp`. It reaches only that address on this computer, and only with a token you give it. With no Ledger open, every tool says so rather than answering.
+An AI assistant, such as Claude Code, can read your open Ledger through a server Personal Ledger runs on your own computer, at `http://127.0.0.1:7421/mcp`. It reaches only that address on this computer, and only with a token you give it. With no Ledger open, every tool that reads a Ledger says so rather than answering; `read_log`, which reads this device's log, still answers an assistant with Log Access.
 
 The page is in both apps. In the Desktop app and in the TUI, Settings › AI assistants (`:settings ai-assistants`, under This device) runs the server and keeps the assistants:
 
@@ -590,7 +590,7 @@ The assistants are kept in this device's `personal-ledger.conf`, by name, each a
 
 ### Log Access
 
-Log Access lets an assistant read this device's log, the one Settings › Logs shows, so it can help you work out why something failed. It belongs to this device, not to a Ledger: it is kept with the assistant in `personal-ledger.conf` as `log_access = true`, works with or without a Ledger open, and is never part of a Ledger's Permission. It is off until you turn it on, and you turn it on per assistant. The log can hold other libraries' output and file paths, such as your Ledger's path; Personal Ledger's own lines never hold amounts or names. Turn it off again when you are done. The TUI keeps no log, so it has no Log Access.
+Log Access lets an assistant read this device's log, the one Settings › Logs shows, so it can help you work out why something failed. It belongs to this device, not to a Ledger: it is kept with the assistant in `personal-ledger.conf` as `log_access = true`, works with or without a Ledger open, and is never part of a Ledger's Permission. It is off until you turn it on, and you turn it on per assistant. While it is on, the assistant has the `read_log` tool (see the tool table below), which reads the newest entries of the log at a level you or it choose; while it is off the assistant isn't shown the tool. Reading the log is no use of a Ledger, so it doesn't change a Permission's Last used. The log can hold other libraries' output and file paths, such as your Ledger's path; Personal Ledger's own lines never hold amounts or names. Turn it off again when you are done. The TUI keeps no log, so it has no Log Access.
 
 ### What Assistant Access is
 
@@ -666,6 +666,7 @@ An assistant reads, and where a domain allows it changes, through tools, each be
 | `match_bill` | Bills | Matches an open Bill Schedule entry (its Bill Plan's id and due date) to the Split that paid it (its Transaction's id and the Split's `index`), as the Match existing transaction Dialog does, and returns the entry as `bills` reads it with `changed` |
 | `skip_bill` | Bills | Skips an open Bill Schedule entry, as the Skip dialog does, and returns it with `changed`; one already skipped is left as it is |
 | `unskip_bill` | Bills | Undoes a skip, returning the entry to the status its due date gives it, and returns it with `changed`; a paid entry is refused |
+| `read_log` | Log Access (this device) | The newest `limit` entries of this device's log (200 by default, 1000 at most) at `level` or more serious (`error`, `warn`, `info` by default, or `debug`), oldest first, each with its local time, level, target, message and fields. Desktop app only; set by the assistant's Log Access, not by Permissions, and answers with or without a Ledger open |
 
 ### Permissions
 

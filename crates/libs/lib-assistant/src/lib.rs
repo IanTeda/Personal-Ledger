@@ -41,5 +41,6 @@ pub use protocols::{
     TokenMint,
 };
 pub use server::{
-    Reason, ServedAssistant, ServerStatus, no_permission_message, tool_failure_message,
+    DeviceAccess, Reason, ServedAssistant, ServerStatus, no_permission_message,
+    tool_failure_message,
 };

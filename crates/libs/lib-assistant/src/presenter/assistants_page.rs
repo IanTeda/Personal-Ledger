@@ -641,7 +641,7 @@ impl AssistantsPagePresenter {
             name: assistant.name.clone(),
             log_access,
         }
-        .run(&*self.ports.file);
+        .run(&*self.ports.file, &*self.ports.server);
         self.loaded = self.ports.file.read();
         match set {
             Ok(()) => {

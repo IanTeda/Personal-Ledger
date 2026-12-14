@@ -92,6 +92,8 @@ async fn main() -> Result<()> {
             &config,
             Some(tokio::runtime::Handle::current()),
             assistant_tools.clone(),
+            // The TUI captures no log, so it serves no device tools (ADR-0079).
+            None,
         ),
         assistant_tools,
     );

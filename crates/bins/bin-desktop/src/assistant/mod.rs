@@ -18,7 +18,7 @@ mod router;
 mod view;
 
 pub(crate) use clipboard::DesktopClipboard;
-pub use hosting::install;
+pub use hosting::{device_tools, install};
 pub(crate) use hosting::{hosting, stop, take_used, take_writes};
 pub use permissions::{
     PermissionsPage, PermissionsSetup, SettingsPermissionsSnapshot, permissions_page,

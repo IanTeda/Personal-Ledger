@@ -3,9 +3,11 @@
 //! thread, which awaits it as it awaits writes and dates the Last used of that name's Assistant
 //! Permission in the Open Ledger, at most once a day (ADR-0076). The server never writes (ADR-0071).
 //! An Assistant already waiting on the channel isn't sent again until the Client has received it,
-//! so a busy Assistant queues one use, not one per request.
+//! so a busy Assistant queues one use, not one per request. A call of a device tool reads no Ledger,
+//! so it is no use (ADR-0079): the handler marks it on the request's [`LedgerUse`].
 
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use tokio::sync::mpsc;
@@ -39,6 +41,31 @@ pub fn use_channel() -> (UseSender, Uses) {
         },
         Uses { receiver, waiting },
     )
+}
+
+/// Whether one request is a use of the Open Ledger: put in the request's extensions by the bearer
+/// check, which sends the use once the request is answered, and cleared by the handler for a call
+/// of a device tool (ADR-0079).
+#[derive(Debug, Clone)]
+pub(crate) struct LedgerUse(Arc<AtomicBool>);
+
+impl Default for LedgerUse {
+    /// Every request is a use until the handler says otherwise.
+    fn default() -> Self {
+        Self(Arc::new(AtomicBool::new(true)))
+    }
+}
+
+impl LedgerUse {
+    /// The request only called a device tool, so it reads no Ledger.
+    pub(crate) fn device_only(&self) {
+        self.0.store(false, Ordering::Relaxed);
+    }
+
+    /// Whether the request is still a use.
+    pub(crate) fn counts(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
 }
 
 impl UseSender {

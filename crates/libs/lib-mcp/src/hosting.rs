@@ -3,7 +3,8 @@
 //! the page Presenter tells of each Ledger opened or closed, and `[AI-Assistants]` as start-up read
 //! it. A Client builds
 //! [`AssistantHosting::device`], this crate's server on its Tokio runtime, over the bound tools it
-//! hands in as an [`AssistantToolbox`] and the [`lib_assistant::PermissionReader`] each request's
+//! hands in as an [`AssistantToolbox`], the device's tools it hands in as a [`DeviceToolbox`], if
+//! it offers any (ADR-0079), and the [`lib_assistant::PermissionReader`] each request's
 //! Assistant Permission is read through (ADR-0076); a test builds one over a fake server, so none binds a
 //! socket. A Client given none stands [`AssistantHosting::detached`]: no file, a server that never
 //! runs and no tools bound, so it lists no domains. The channels the server sends writes and uses
@@ -20,7 +21,7 @@ use lib_assistant::{
     AssistantDomain, AssistantPorts, AssistantServer, AssistantsFile, Clipboard, PermissionReader,
     Reason, ServedAssistant, ServerStatus, ServerSwitch, TokenMint,
 };
-use lib_viper::assistant::AssistantToolbox;
+use lib_viper::assistant::{AssistantToolbox, DeviceToolbox};
 
 use crate::device::{ConfAssistantsFile, ConfSwitch, OsTokenMint};
 use crate::{McpServer, Uses, WriteCalls, use_channel, write_channel};
@@ -50,12 +51,14 @@ pub struct AssistantHosting {
 impl AssistantHosting {
     /// The device's: the Assistants of `config`'s configuration files (ADR-0076), tokens from the
     /// OS random source, the switch written through `config`'s writer, and the MCP server serving `tools` on `runtime`, each Assistant
-    /// as the Assistant Permission `tools` reads from the Open Ledger allows (ADR-0076), or with
-    /// no runtime a server that never runs.
+    /// as the Assistant Permission `tools` reads from the Open Ledger allows (ADR-0076), and
+    /// `device`'s tools as each Assistant's device settings allow (ADR-0079), or with no runtime a
+    /// server that never runs.
     pub fn device<T>(
         config: &lib_config::Config,
         runtime: Option<tokio::runtime::Handle>,
         tools: Arc<T>,
+        device: Option<Arc<dyn DeviceToolbox>>,
     ) -> Self
     where
         T: AssistantToolbox + PermissionReader + 'static,
@@ -67,7 +70,14 @@ impl AssistantHosting {
         let (writes, calls) = write_channel();
         let (used, uses) = use_channel();
         let server: Rc<dyn AssistantServer> = match runtime {
-            Some(runtime) => Rc::new(McpServer::new(toolbox, permissions, runtime, writes, used)),
+            Some(runtime) => Rc::new(McpServer::new(
+                toolbox,
+                device,
+                permissions,
+                runtime,
+                writes,
+                used,
+            )),
             None => Rc::new(Unserved::default()),
         };
         Self {

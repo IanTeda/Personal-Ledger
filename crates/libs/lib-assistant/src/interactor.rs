@@ -29,7 +29,7 @@ pub use start_server::{StartServer, Started};
 pub use switch_server::{SwitchServer, Switched};
 
 use crate::protocols::{AssistantServer, AssistantsFile};
-use crate::server::ServedAssistant;
+use crate::server::{DeviceAccess, ServedAssistant};
 use crate::{Assistant, DeviceAssistants, Error, Result};
 
 /// Hands the server `assistants`. The MCP server never reads the configuration files, so each
@@ -42,6 +42,9 @@ fn hand_over(server: &dyn AssistantServer, assistants: &[Assistant]) {
             .map(|assistant| ServedAssistant {
                 name: assistant.name.clone(),
                 token_hash: assistant.token_sha256.clone(),
+                device: DeviceAccess {
+                    log_access: assistant.log_access,
+                },
             })
             .collect(),
     );

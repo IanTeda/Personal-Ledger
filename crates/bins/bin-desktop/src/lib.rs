@@ -327,6 +327,8 @@ pub fn run(
     let runtime = tokio::runtime::Handle::try_current();
     let assistant_config = config.clone();
     let assistant_clock = clock.clone();
+    // The log the Assistants with Log Access read, the same capture the Logs page shows (ADR-0079).
+    let device_tools = assistant::device_tools(logs.clone(), clock.clone());
 
     Application::new()
         .with_assets(assets::Assets)
@@ -354,6 +356,7 @@ pub fn run(
                     &assistant_config,
                     runtime.as_ref().ok().cloned(),
                     assistant_tools.clone(),
+                    Some(device_tools.clone()),
                 ),
                 assistant_tools,
                 cx,

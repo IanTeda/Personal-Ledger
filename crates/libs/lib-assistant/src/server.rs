@@ -2,7 +2,7 @@
 //! ADR-0071): its status, the Assistants it serves, and the Message an Assistant's model reads for
 //! a tool call that didn't answer.
 
-use lib_viper::assistant::ToolFailure;
+use lib_viper::assistant::{ToolDescriptor, ToolFailure};
 
 use crate::entity::TokenHash;
 use crate::msg;
@@ -29,13 +29,33 @@ pub enum Reason {
 }
 
 /// One Assistant as the server checks a request against it: the hash its bearer token must have,
-/// and the name its changes' Toasts and History entries are labelled by as it is now (ADR-0075),
-/// which also finds its Assistant Permission in the Open Ledger. What it may do is not here: the
-/// server reads that from the Permission on each request (ADR-0076).
+/// the name its changes' Toasts and History entries are labelled by as it is now (ADR-0075),
+/// which also finds its Assistant Permission in the Open Ledger, and its device settings, which
+/// gate the device's tools (ADR-0079). What it may do in a Ledger is not here: the server reads
+/// that from the Permission on each request (ADR-0076).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServedAssistant {
     pub name: String,
     pub token_hash: TokenHash,
+    pub device: DeviceAccess,
+}
+
+/// What an Assistant's device settings let it read of the device, never of a Ledger (ADR-0079).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DeviceAccess {
+    /// Its Log Access: whether it may read the device's log.
+    pub log_access: bool,
+}
+
+impl DeviceAccess {
+    /// Whether these settings let the Assistant see the device tool `tool`: one of the log's
+    /// (domain `logs`) on its Log Access, and no other.
+    pub fn sees(self, tool: &ToolDescriptor) -> bool {
+        match tool.domain {
+            "logs" => self.log_access,
+            _ => false,
+        }
+    }
 }
 
 /// The Message an Assistant named `name` is told when the Open Ledger has no Assistant Permission
@@ -116,6 +136,30 @@ mod tests {
         assert!(
             tool_failure_message(&ToolFailure::CantApprove).contains("Don't ask"),
             "it names the setting that lets the Assistant write"
+        );
+    }
+
+    #[test]
+    fn log_access_lets_an_assistant_see_the_logs_device_tools_and_no_other() {
+        let tool = |domain| ToolDescriptor {
+            name: "read_log",
+            description: "Reads the log.",
+            domain,
+            access: lib_viper::assistant::ToolAccess::Read,
+            input_schema: serde_json::json!({ "type": "object" }),
+            output_schema: serde_json::json!({ "type": "object" }),
+            annotations: lib_viper::assistant::ToolAnnotations::READ,
+        };
+        let on = DeviceAccess { log_access: true };
+
+        assert!(on.sees(&tool("logs")));
+        assert!(
+            !DeviceAccess::default().sees(&tool("logs")),
+            "off by default"
+        );
+        assert!(
+            !on.sees(&tool("tags")),
+            "Log Access gates only the log's tools"
         );
     }
 

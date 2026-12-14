@@ -168,7 +168,7 @@ pub fn log_access_reads_back(file: &impl AssistantsFile) {
         name: "claude code".into(),
         log_access: true,
     }
-    .run(file)
+    .run(file, &FakeServer::default())
     .expect("a kept Assistant's Log Access is set");
 
     if let Some(first) = expected.first_mut() {
@@ -222,7 +222,7 @@ pub fn an_override_is_refused_rotate_and_revoke(factory: &mut impl AssistantsFil
             name: "team bot".into(),
             log_access: true
         }
-        .run(&file),
+        .run(&file, &FakeServer::default()),
         Err(refused)
     );
     assert_eq!(

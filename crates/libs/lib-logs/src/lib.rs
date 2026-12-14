@@ -1,9 +1,11 @@
 //! The device's log as a VIPER module (ADR-0079): Settings › Logs's Presenter and its Clear logs
-//! Dialog's, [`LogLine`] and the [`LogsLevel`] filter over it, the page's keymap and the
-//! [`TracingLog`] read port. Toolkit-free and I/O-free, it depends on no feature crate, nor on
-//! `lib-tracing`, which answers [`TracingLog`] over its capture ring. The Settings frame
+//! Dialog's, [`LogLine`] and the [`LogsLevel`] filter over it, the page's keymap, the
+//! [`TracingLog`] read port and the Assistant Tool `read_log` over it (`assistant.rs`).
+//! Toolkit-free and I/O-free, it depends on no feature crate, nor on `lib-tracing`, which answers
+//! [`TracingLog`] over its capture ring. The Settings frame
 //! (`lib-settings`) lists the page; the Desktop hosts it from here.
 
+pub mod assistant;
 #[cfg(any(test, feature = "contract-tests"))]
 pub mod contract;
 mod error;

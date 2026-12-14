@@ -6,10 +6,15 @@
 //! correct its call. A write by an Assistant whose Permission is on Ask each time is approved
 //! first (ADR-0073, [`crate::approval`]).
 //!
-//! An Assistant the Open Ledger has no Permission for is shown no tools, is told why in its
+//! An Assistant the Open Ledger has no Permission for is shown no Ledger tools, is told why in its
 //! `initialize` instructions, and has any call answered with that Message. With no Ledger open
-//! there is no Permission to read: every tool is listed and a call answers that none is open, as
-//! before the Permissions moved into the Ledger.
+//! there is no Permission to read: every Ledger tool is listed and a call answers that none is
+//! open, as before the Permissions moved into the Ledger.
+//!
+//! The device's tools, from the [`DeviceToolbox`] a Client hands in beside the Ledger's, follow
+//! after them (ADR-0079): each is listed and called only as the Assistant's device settings allow,
+//! whether a Ledger is open or not and whatever its Permission says, and a call reads no Ledger, so
+//! it takes no snapshot slot and is no use of the Ledger.
 
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
@@ -20,7 +25,9 @@ use axum::http::request::Parts;
 use lib_assistant::{
     Approval, AssistantPermission, PermissionReader, no_permission_message, tool_failure_message,
 };
-use lib_viper::assistant::{AssistantToolbox, ToolAccess, ToolDescriptor, ToolFailure};
+use lib_viper::assistant::{
+    AssistantToolbox, DeviceToolbox, ToolAccess, ToolDescriptor, ToolFailure,
+};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
     InitializeRequestParams, InitializeResult, InputResponses, JsonObject, ListToolsResult,
@@ -33,6 +40,7 @@ use tokio::sync::Semaphore;
 
 use crate::approval::{Approvals, Retry, can_elicit};
 use crate::auth::Caller;
+use crate::used::LedgerUse;
 use crate::write::{WriteCall, WriteSender};
 
 /// How many tool calls may load a snapshot at once, server-wide (#1767).
@@ -45,6 +53,8 @@ pub(crate) const SLOT_WAIT: Duration = Duration::from_secs(10);
 /// channel writes go to the Client's main thread on.
 pub(crate) struct Tools {
     pub(crate) toolbox: Arc<dyn AssistantToolbox>,
+    /// The device's tools, none on a Client that offers none (ADR-0079).
+    pub(crate) device: Option<Arc<dyn DeviceToolbox>>,
     /// Where each request's Assistant Permission is read from (ADR-0076).
     pub(crate) permissions: Arc<dyn PermissionReader>,
     pub(crate) ledger: RwLock<Option<PathBuf>>,
@@ -312,6 +322,53 @@ impl Handler {
         }
     }
 
+    /// The device's tools `caller`'s device settings let it see, in the list's order.
+    fn device_tools(&self, caller: &Caller) -> Vec<ToolDescriptor> {
+        self.0.device.as_ref().map_or_else(Vec::new, |device| {
+            device
+                .tools()
+                .iter()
+                .filter(|tool| caller.device.sees(tool))
+                .cloned()
+                .collect()
+        })
+    }
+
+    /// The device's tool named `name` and the toolbox it is in, none when no device tool has it.
+    fn device_tool(&self, name: &str) -> Option<(&Arc<dyn DeviceToolbox>, ToolDescriptor)> {
+        let device = self.0.device.as_ref()?;
+        let tool = device
+            .tools()
+            .iter()
+            .find(|tool| tool.name == name)?
+            .clone();
+        Some((device, tool))
+    }
+
+    /// A device tool's result, or none, answered as for a tool not on the list, when `caller`'s
+    /// device settings withhold it or the toolbox doesn't know it. It reads no Ledger, so the
+    /// request is marked as no use of one.
+    async fn device_call(
+        caller: &Caller,
+        device: &Arc<dyn DeviceToolbox>,
+        tool: &ToolDescriptor,
+        arguments: Value,
+        ledger_use: Option<LedgerUse>,
+    ) -> Option<CallToolResponse> {
+        if !caller.device.sees(tool) {
+            return None;
+        }
+        tracing::debug!(tool = tool.name, "An Assistant called a tool");
+        if let Some(ledger_use) = ledger_use {
+            ledger_use.device_only();
+        }
+        match device.call(tool.name, arguments).await {
+            Ok(result) => Some(CallToolResult::structured(result).into()),
+            Err(ToolFailure::UnknownTool) => None,
+            Err(failure) => Some(failed(&failure).into()),
+        }
+    }
+
     /// A snapshot slot, waiting up to the slot wait for one; none when the wait runs out.
     async fn slot(&self, tool: &ToolDescriptor) -> Option<tokio::sync::OwnedSemaphorePermit> {
         let slots = Arc::clone(&self.0.slots);
@@ -355,6 +412,15 @@ fn caller(context: &RequestContext<RoleServer>) -> Option<Caller> {
         .extensions
         .get::<Parts>()
         .and_then(|parts| parts.extensions.get::<Caller>())
+        .cloned()
+}
+
+/// Whether the request is a use of the Ledger, as the bearer check put it beside the caller.
+fn ledger_use(context: &RequestContext<RoleServer>) -> Option<LedgerUse> {
+    context
+        .extensions
+        .get::<Parts>()
+        .and_then(|parts| parts.extensions.get::<LedgerUse>())
         .cloned()
 }
 
@@ -414,7 +480,7 @@ impl ServerHandler for Handler {
             return Ok(ListToolsResult::with_all_items(Vec::new()));
         };
         let descriptors = self.0.toolbox.tools();
-        let tools = match self.grant(&caller).await {
+        let mut tools: Vec<Tool> = match self.grant(&caller).await {
             Grant::NoLedger => descriptors.iter().map(tool).collect(),
             Grant::Permitted(_, permission) => descriptors
                 .iter()
@@ -423,6 +489,7 @@ impl ServerHandler for Handler {
                 .collect(),
             Grant::Denied | Grant::Unread(_) => Vec::new(),
         };
+        tools.extend(self.device_tools(&caller).iter().map(tool));
         Ok(ListToolsResult::with_all_items(tools))
     }
 
@@ -432,6 +499,13 @@ impl ServerHandler for Handler {
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         let caller = caller(&context).ok_or_else(unknown_tool)?;
+        let arguments = request.arguments.map_or(Value::Null, Value::Object);
+        // A device tool reads no Ledger, so no Permission is read for it (ADR-0079).
+        if let Some((device, tool)) = self.device_tool(&request.name) {
+            return Self::device_call(&caller, device, &tool, arguments, ledger_use(&context))
+                .await
+                .ok_or_else(unknown_tool);
+        }
         let (ledger, permission) = match self.grant(&caller).await {
             Grant::NoLedger => (None, None),
             Grant::Permitted(ledger, permission) => (Some(ledger), Some(permission)),
@@ -450,7 +524,6 @@ impl ServerHandler for Handler {
             .ok_or_else(unknown_tool)?;
         // With no Ledger open no write gets as far as asking, so Approve changes doesn't matter.
         let approve = permission.map_or(Approval::Ask, |permission| permission.approve);
-        let arguments = request.arguments.map_or(Value::Null, Value::Object);
         let asking = Asking {
             can_elicit: can_elicit(
                 context.protocol_version().as_ref(),
