@@ -30,7 +30,7 @@
 //! With no Ledger open the This Ledger pages stay on the index, drawn muted, and choosing one by a
 //! key, a click or the picker is refused on the status line and leaves the frame as it was
 //! (`docs/settings.md`); the palette lists their Commands Unavailable instead, so none runs. A This Ledger page is never the cursor then: a restore
-//! falls back to General, and a closing Ledger, or coming back to one with no Ledger open, returns
+//! or an arrival lands on the index on General, and a closing Ledger, or coming back to one with no Ledger open, returns
 //! a This Ledger page to the index on General.
 
 use lib_list_cursor::Step;
@@ -403,7 +403,8 @@ impl SettingsFramePresenter {
         }
     }
 
-    /// `page`, or General when it can't show now (a This Ledger page with no Ledger open).
+    /// `page`, or General when it can't show now (a This Ledger page with no Ledger open), for a
+    /// restore that keeps the index's cursor.
     fn showable(&self, page: SettingsPage) -> SettingsPage {
         if self.can_show(page) {
             page
@@ -562,16 +563,7 @@ impl SettingsFramePresenter {
             | SettingsFrameEvent::Back
             | SettingsFrameEvent::ClickCrumb => self.show_index(router),
             SettingsFrameEvent::Resumed => self.resume(router),
-            SettingsFrameEvent::Arrive(page) => {
-                self.close_picker(router);
-                if self.allowed(page, router) {
-                    self.selected = page;
-                    self.focus = SettingsFocus::Page;
-                    opened = true;
-                } else {
-                    self.resume(router);
-                }
-            }
+            SettingsFrameEvent::Arrive(page) => opened = self.land(page, router),
             SettingsFrameEvent::StepPage(step) => {
                 let next =
                     lib_list_cursor::step(self.selected.index(), SettingsPage::ALL.len(), step);
@@ -600,8 +592,15 @@ impl SettingsFramePresenter {
             SettingsFrameEvent::ClickPicker(page) => opened = self.pick(page, router),
             SettingsFrameEvent::Restore(SettingsPlace::Page(page)) => {
                 self.close_picker(router);
-                self.selected = self.showable(page);
-                self.focus = SettingsFocus::Page;
+                if self.can_show(page) {
+                    self.selected = page;
+                    self.focus = SettingsFocus::Page;
+                } else {
+                    // A This Ledger page with no Ledger open lands as `resume` does: the index on
+                    // General, its cursor there.
+                    self.selected = SettingsPage::General;
+                    self.focus = SettingsFocus::Index;
+                }
             }
             SettingsFrameEvent::Restore(SettingsPlace::Index(page)) => {
                 self.close_picker(router);
@@ -647,16 +646,31 @@ impl SettingsFramePresenter {
         false
     }
 
+    /// Lands on `page` with the keyboard in it, closing the picker, which an arrival and a page
+    /// opened by a key or a click share. A refused page runs [`Self::resume`] instead, so it lands
+    /// as a return from another View would. Whether `page` now shows.
+    fn land(&mut self, page: SettingsPage, router: &mut dyn SettingsRouter) -> bool {
+        self.close_picker(router);
+        if self.allowed(page, router) {
+            self.selected = page;
+            self.focus = SettingsFocus::Page;
+            true
+        } else {
+            self.resume(router);
+            false
+        }
+    }
+
     /// Shows `page` with the keyboard in it, a page with nothing to focus included, and announces
     /// the place left for the Shell's history. The page on show reopened, or given the keyboard
-    /// from the docked index, is the same place, so no move. Whether `page` now shows.
+    /// from the docked index, is the same place, so no move. A refused page leaves the frame as it
+    /// was. Whether `page` now shows.
     fn open_page(&mut self, page: SettingsPage, router: &mut dyn SettingsRouter) -> bool {
         if !self.allowed(page, router) {
             return false;
         }
         let left = self.place();
-        self.selected = page;
-        self.focus = SettingsFocus::Page;
+        self.land(page, router);
         self.announce(left, router);
         true
     }
@@ -1540,7 +1554,7 @@ mod tests {
     }
 
     #[test]
-    fn with_no_ledger_a_restored_this_ledger_page_shows_general() {
+    fn with_no_ledger_a_restored_this_ledger_page_shows_the_index_on_general() {
         let mut frame = no_ledger();
 
         let router = send(
@@ -1549,8 +1563,32 @@ mod tests {
         );
 
         assert_eq!(frame.selected(), SettingsPage::General);
-        assert_eq!(frame.focus(), SettingsFocus::Page);
+        assert_eq!(frame.focus(), SettingsFocus::Index);
         assert!(router.shell().is_empty(), "a restore falls back quietly");
+    }
+
+    #[test]
+    fn with_no_ledger_a_restored_this_ledger_page_lands_as_a_return_from_another_view_does() {
+        let mut restored = no_ledger();
+        let mut resumed = no_ledger();
+        send(
+            &mut resumed,
+            [E::Restore(SettingsPlace::Page(SettingsPage::Units))],
+        );
+
+        let arrived = send(&mut no_ledger(), [E::Arrive(SettingsPage::Units)]);
+        let resumed_router = send(&mut resumed, [E::Resumed]);
+        let restored_router = send(
+            &mut restored,
+            [E::Restore(SettingsPlace::Page(SettingsPage::Units))],
+        );
+
+        assert_eq!(restored.selected(), SettingsPage::General);
+        assert_eq!(restored.focus(), SettingsFocus::Index);
+        assert_eq!(restored.place(), resumed.place());
+        assert!(restored_router.shell().is_empty());
+        assert!(resumed_router.shell().is_empty());
+        assert_eq!(arrived.statuses().len(), 1);
     }
 
     #[test]

@@ -542,12 +542,12 @@ impl Root {
 
     /// Restores the last-visited Settings page at launch, through the frame's Presenter, as the
     /// page on show with the keyboard in it, so a start on Settings, or a later return to it, shows
-    /// that page. With no page saved, or a This Ledger page saved and no Ledger open, Settings
-    /// starts on the index on General. The frame owns the place, so the Shell's history is told
-    /// nothing.
+    /// that page. With no page saved Settings starts on the index on General; a This Ledger page
+    /// saved with no Ledger open lands on the index on General too, as the frame decides. The frame
+    /// owns the place, so the Shell's history is told nothing.
     fn restore_settings_page(&mut self, section: Option<SettingsPage>, cx: &mut App) {
         self.settings.update(cx, |view, cx| {
-            if let Some(section) = section.filter(|&section| view.can_show(section)) {
+            if let Some(section) = section {
                 view.restore(SettingsPlace::Page(section), cx);
             }
         });

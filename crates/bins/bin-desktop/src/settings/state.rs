@@ -610,7 +610,7 @@ impl SettingsView {
 
     /// Back or Forward onto `place`, or the launch restore of a page: the index with its cursor on
     /// the place's page, or the page itself with the keyboard in it. A This Ledger page with no
-    /// Ledger open restores General instead.
+    /// Ledger open lands on the index on General instead.
     pub fn restore(&mut self, place: SettingsPlace, cx: &mut Context<'_, Self>) {
         self.handle(SettingsFrameEvent::Restore(place), cx);
     }
