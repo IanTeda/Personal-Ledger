@@ -1018,6 +1018,15 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy> ShellPresenter<P,
                 return self.nav.noun() != before;
             }
             NavInput::Back | NavInput::Forward => {
+                // With no step to take, nothing is read and nothing changes: the place in
+                // Settings is read only when there is a step to record it for (#1975).
+                let steps = match input {
+                    NavInput::Back => self.trail.can_go_back(),
+                    _ => self.trail.can_go_forward(),
+                };
+                if !steps {
+                    return false;
+                }
                 let here = self.here(router);
                 let landed = match input {
                     NavInput::Back => self.trail.back(here),
@@ -3608,6 +3617,20 @@ mod tests {
         shell.navigate(NavInput::Show(Noun::Bills), &mut router);
 
         assert_eq!(router.settings_place_reads.get(), 0);
+    }
+
+    #[test]
+    fn back_and_forward_with_no_step_read_no_place_in_settings() {
+        let mut shell = placed_shell();
+        shell.navigate(NavInput::Show(Noun::Settings), &mut frame_at(Spot::Home));
+        shell.forget_history();
+        let mut router = frame_at(Spot::Page(2));
+
+        shell.navigate(NavInput::Back, &mut router);
+        shell.navigate(NavInput::Forward, &mut router);
+
+        assert_eq!(router.settings_place_reads.get(), 0);
+        assert_eq!(shell.nav().noun(), Noun::Settings);
     }
 
     #[test]
