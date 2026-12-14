@@ -15,7 +15,7 @@ use crate::settings::SettingsPlace;
 use crate::shell::view::module_page::PageCue;
 use crate::shell::view::page_handle::PageSignals;
 use crate::view::event::{Reveal, ViewEvent};
-use lib_shell::{NavInput, Noun, ShellCommand};
+use lib_shell::{NavInput, ShellCommand};
 
 use crate::shell::view::window_size::WindowSize;
 
@@ -82,14 +82,12 @@ impl Root {
     }
 
     /// A cross-View jump: makes the record's destination active, arriving as one that opens what
-    /// it shows (`NavInput::Reveal`), then asks its View to show it. Into Settings from another
-    /// View it lands on the page that owns the record (`NavInput::Land`), an arrival the frame
-    /// announces no place for; inside Settings the page opens as a move, as a palette Command's
-    /// does.
+    /// it shows (`NavInput::Reveal`), then asks its View to show it. A record a Settings page owns
+    /// goes through `NavInput::Land`, which lands on that page from another View and, inside
+    /// Settings, is a move the page opens, as a palette Command's does.
     pub(super) fn reveal(&mut self, reveal: Reveal, cx: &mut Context<'_, Self>) {
         let noun = reveal.noun();
         let input = match crate::settings::for_reveal(&reveal) {
-            Some(_) if self.nav().noun() == Noun::Settings => NavInput::Show(Noun::Settings),
             Some(page) => NavInput::Land(SettingsPlace::Page(page)),
             None => NavInput::Reveal(noun),
         };

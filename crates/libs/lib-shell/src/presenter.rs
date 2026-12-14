@@ -104,8 +104,9 @@ pub enum NavInput<S> {
     /// arrival ([`Arrival::Opening`]), whether or not the noun was showing.
     Reveal(Noun),
     /// Shows Settings at `S`, a place another View named (a palette Command on a Settings page, a
-    /// Reveal of a record a Settings page owns): always an arrival ([`Arrival::Landed`]), as
-    /// [`Self::Reveal`] is.
+    /// Reveal of a record a Settings page owns). From another noun it is a step to Settings and an
+    /// arrival ([`Arrival::Landed`]), as [`Self::Reveal`] is; with Settings already showing it is
+    /// a [`Self::Show`] of Settings: no step and no arrival, the page opening as a move.
     Land(S),
     Back,
     Forward,
@@ -482,16 +483,10 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy> ShellPresenter<P,
                     Some(Destination::Noun(noun)) => {
                         self.navigate(NavInput::Show(noun), router);
                     }
-                    // The page is the Client's to open: from another View Settings lands on its
-                    // place, the noun's change the step, and inside Settings the frame announces
-                    // the move.
+                    // The page is the Client's to open: `navigate` lands on its place from another
+                    // View and, inside Settings, the frame announces the move.
                     Some(Destination::Settings(page)) => {
-                        let input = if self.nav.noun() == Noun::Settings {
-                            NavInput::Show(Noun::Settings)
-                        } else {
-                            NavInput::Land(router.settings_place_of(page))
-                        };
-                        self.navigate(input, router);
+                        self.navigate(NavInput::Land(router.settings_place_of(page)), router);
                     }
                     None => {}
                 }
@@ -1013,8 +1008,11 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy> ShellPresenter<P,
                 return self.nav.noun() != before;
             }
             NavInput::Land(place) => {
-                self.step_to(Noun::Settings, router);
-                router.arrive(Arrival::Landed(place));
+                // Settings already showing is a Show of it: no step, no arrival.
+                if before != Noun::Settings {
+                    self.step_to(Noun::Settings, router);
+                    router.arrive(Arrival::Landed(place));
+                }
                 return self.nav.noun() != before;
             }
             NavInput::Back | NavInput::Forward => {
@@ -3668,7 +3666,7 @@ mod tests {
     }
 
     #[test]
-    fn a_land_always_arrives_landed() {
+    fn a_land_from_another_noun_arrives_landed() {
         let mut shell = placed_shell();
 
         assert_eq!(
@@ -3676,10 +3674,23 @@ mod tests {
             [Routed::Arrived(Arrival::Landed(Spot::Page(2)))]
         );
         assert_eq!(shell.nav().noun(), Noun::Settings);
+    }
+
+    #[test]
+    fn a_land_with_settings_showing_arrives_nowhere() {
+        let mut shell = placed_shell();
+        shell.navigate(NavInput::Show(Noun::Settings), &mut frame_at(Spot::Home));
+        shell.forget_history();
+
         assert_eq!(
             arrivals(&mut shell, NavInput::Land(Spot::Index(3)), Spot::Page(2)),
-            [Routed::Arrived(Arrival::Landed(Spot::Index(3)))],
-            "onto Settings showing too"
+            [],
+            "onto Settings showing arrives nowhere"
+        );
+        assert_eq!(shell.nav().noun(), Noun::Settings);
+        assert!(
+            !shell.can_go_back(),
+            "a Land onto Settings showing records no Trail step"
         );
     }
 
