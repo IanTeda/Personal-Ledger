@@ -195,20 +195,16 @@ impl ServedTools {
         let found = self.ledger_tools.iter().find(|tool| tool.name == name);
         let grant = self.grant(caller).await;
         let tool = found.filter(|tool| grant.sees(tool));
-        let (ledger, permission) = match grant {
+        match grant {
             Grant::Denied => return Decision::Refuse(Refusal::NoPermission),
             Grant::Unread(failure) => return Decision::Refuse(Refusal::Failed(failure)),
-            Grant::NoLedger => {
-                return if tool.is_some() {
-                    Decision::Refuse(Refusal::Failed(ToolFailure::NoLedgerOpen))
-                } else {
-                    Decision::Unknown
-                };
-            }
-            Grant::Permitted(ledger, permission) => (ledger, permission),
-        };
+            Grant::NoLedger | Grant::Permitted(..) => {}
+        }
         let Some(tool) = tool else {
             return Decision::Unknown;
+        };
+        let Grant::Permitted(ledger, permission) = grant else {
+            return Decision::Refuse(Refusal::Failed(ToolFailure::NoLedgerOpen));
         };
         match tool.access {
             ToolAccess::Read => Decision::Read { tool, ledger },

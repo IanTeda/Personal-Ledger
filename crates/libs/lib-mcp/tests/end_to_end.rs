@@ -1525,4 +1525,9 @@ async fn a_server_retimed_after_a_ledger_is_set_keeps_that_ledger_open() {
     .await;
 
     assert_eq!(response["result"]["isError"], json!(false), "{response}");
+    assert_eq!(
+        response["result"]["structuredContent"]["ledger"],
+        json!(HOME),
+        "{response}"
+    );
 }
