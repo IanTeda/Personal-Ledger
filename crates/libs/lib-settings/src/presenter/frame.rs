@@ -599,6 +599,7 @@ impl SettingsFramePresenter {
             }
             SettingsFrameEvent::ClickPicker(page) => opened = self.pick(page, router),
             SettingsFrameEvent::Restore(SettingsPlace::Page(page)) => {
+                self.close_picker(router);
                 self.selected = self.showable(page);
                 self.focus = SettingsFocus::Page;
             }
@@ -1800,6 +1801,22 @@ mod tests {
         );
 
         assert_eq!(frame.place(), SettingsPlace::Index(SettingsPage::General));
+    }
+
+    #[test]
+    fn back_onto_a_page_closes_the_picker() {
+        let mut frame = frame();
+        medium(&mut frame);
+        send(&mut frame, [E::Select, E::ClickCaret]);
+        assert!(frame.picker_open());
+
+        let router = send(
+            &mut frame,
+            [E::Restore(SettingsPlace::Page(SettingsPage::Tags))],
+        );
+
+        assert!(!frame.picker_open());
+        assert_eq!(router.shell(), [Routed::PickerClosed]);
     }
 
     #[test]
