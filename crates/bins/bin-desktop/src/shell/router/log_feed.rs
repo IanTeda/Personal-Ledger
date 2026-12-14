@@ -1,5 +1,5 @@
 //! The log-capture feed of `Root`, which keeps the Settings › Logs page current. An `impl Root`
-//! block; the page's Presenter pulls the entries in through `lib_tracing::CaptureLog`.
+//! block; the page's Presenter pulls the entries in through `crate::settings::logs::CaptureLog`.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -27,7 +27,7 @@ impl Root {
         let waker = notify.clone();
         // Runs on whichever thread logged: only signal. One stored permit absorbs a burst.
         buffer.set_waker(move || waker.notify_one());
-        let log = Arc::new(lib_tracing::CaptureLog::new(buffer));
+        let log = Arc::new(crate::settings::logs::CaptureLog::new(buffer));
         self.settings
             .update(cx, |settings, cx| settings.set_log_capture(log, level, cx));
         cx.spawn(async move |this, cx| {

@@ -1,4 +1,4 @@
-//! The Desktop's half of Settings › Logs's capture: `lib_tracing`'s `CaptureLog` answers
+//! The Desktop's half of Settings › Logs's capture: the `CaptureLog` beside it answers
 //! `lib-logs`' `TracingLog` port over the ring the app's tracing subscriber feeds from any thread
 //! (ADR-0079), [`LogFeed`] is what the page subscribes to for word that it gained entries, and
 //! [`opening_level`] picks the radio the page opens on.

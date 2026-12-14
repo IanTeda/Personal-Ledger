@@ -61,6 +61,10 @@ const PRICE_FEED: &str = "lib_prices_fetch";
 /// through `lib_prices`.
 const PRICE_FEED_FEATURES: &[&str] = &[];
 
+/// The device crates every bin compiles, `lib_config` among them: they depend on no feature
+/// crate, so the Sync Server and `lib_config` compile no Presenter (ADR-0079).
+const DEVICE_CRATES: &[&str] = &["lib_tracing", "lib_config"];
+
 /// The MCP adapter, which answers `lib_assistant`'s `AssistantServer` port (ADR-0071) and so may
 /// depend on that feature crate and no other.
 const MCP: &str = "lib_mcp";
@@ -105,6 +109,9 @@ fn forbidden(name: &str, dependency: &str) -> bool {
     }
     if name == MCP && (dependency.starts_with("lib_") || dependency.starts_with("bin_")) {
         return !MCP_WORKSPACE.contains(&dependency);
+    }
+    if DEVICE_CRATES.contains(&name) && FEATURE_CRATES.contains(&dependency) {
+        return true;
     }
     if name == PRICE_FEED && FEATURE_CRATES.contains(&dependency) {
         return !PRICE_FEED_FEATURES.contains(&dependency);
@@ -228,6 +235,27 @@ fn violations_flags_feature_toolkit_and_database_dependencies_of_every_feature_c
             "lib_units -> lib_database",
             "lib_bills -> lib_payees"
         ]
+    );
+}
+
+#[test]
+fn violations_flags_a_feature_crate_under_lib_tracing_and_lib_config() {
+    let metadata = serde_json::json!({
+        "packages": [
+            {
+                "name": "lib_tracing",
+                "dependencies": [{ "name": "lib_core" }, { "name": "lib_logs" }]
+            },
+            {
+                "name": "lib_config",
+                "dependencies": [{ "name": "lib_tracing" }, { "name": "lib_logs" }]
+            }
+        ]
+    });
+
+    assert_eq!(
+        violations(&metadata),
+        vec!["lib_tracing -> lib_logs", "lib_config -> lib_logs"]
     );
 }
 

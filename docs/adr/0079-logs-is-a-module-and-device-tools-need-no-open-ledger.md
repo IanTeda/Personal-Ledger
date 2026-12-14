@@ -5,7 +5,7 @@ Settings › Logs's Presenters, its `LogLine` and its `TracingLog` port live in 
 ## Decision
 
 - **`lib-logs` is a feature crate for the device's log**, as `lib-prices` is for Price Sources. It takes from `lib-settings` the Logs page's Presenter, the Clear logs Dialog's Presenter, `LogLine`, `LogsLevel`, their keymap entries and the `logs-` Messages, and declares its read port, which is `Send + Sync` so a tool can read it off the UI thread. It depends only on `lib-core`, `lib-viper`, `lib-locale` and `lib-toast`, and joins `FEATURE_CRATES`.
-- **`lib-tracing` stays the adapter.** It answers `lib-logs`' port over its `LogBuffer` (today the Desktop's `CaptureLog`), and never depends on `lib-viper` or `lib-locale`, so the Sync Server and `lib-config` compile no Presenter.
+- **The Desktop is the adapter.** Its `CaptureLog` answers `lib-logs`' port over `lib-tracing`'s `LogBuffer`; `lib-tracing` depends on no feature crate, so the Sync Server and `lib-config` compile no Presenter. When the TUI captures a log, the adapter moves to a shared adapter crate, as `lib-prices-fetch` is for `lib-prices`.
 - **`lib-settings` keeps the frame only:** `SettingsPage::Logs` stays a page the frame lists, and the Desktop hosts the page from `lib-logs`, as it hosts the Units page from `lib-units`.
 - **`lib-logs` declares one Assistant tool, `read_log`,** in its `assistant.rs` (ADR-0069's rule): the newest `limit` entries (default 200, at most the capture's 1000) at `level` or more serious (`error`, `warn`, `info` or `debug`, default `info`), oldest first, each with its local time, level, target, message and fields, unfiltered.
 - **Device tools sit beside the Ledger's.** A Client hands `lib-mcp` a device toolbox beside `lib_database::AssistantTools`. A device tool answers with no Ledger open, touches no Ledger's Last used, and is gated by a device setting kept with the Assistant, never by a Ledger's Assistant Permission.
@@ -15,6 +15,8 @@ Settings › Logs's Presenters, its `LogLine` and its `TracingLog` port live in 
 ## Considered Options
 
 - **Put the Logs module and `read_log` in `lib-tracing`.** Rejected: `lib-tracing` is the adapter every bin and `lib-config` depend on, and no feature crate may; Presenters, Messages and tool schemas there would mix the layers and pull the VIPER and Locale crates into the Sync Server.
+- **`lib-tracing` answers the port.** Rejected: it pulls `lib-viper` and `lib-locale` into `lib-config`.
+- **A port crate under both.** Rejected: a new crate with one user.
 - **Keep the Logs module in `lib-settings` and add `read_log` there.** Rejected: `lib-settings` is the Settings frame, and its `TracingLog` is `Rc`-bound to the UI thread; the log is a domain of its own.
 - **Gate `read_log` per Ledger, as a Logs pseudo-domain on Settings › Permissions.** Rejected: the log is device data, and a Ledger failing to open is when it is most wanted.
 - **One device-wide switch for every Assistant.** Rejected: access is given per Assistant everywhere else.
@@ -23,6 +25,6 @@ Settings › Logs's Presenters, its `LogLine` and its `TracingLog` port live in 
 ## Consequences
 
 - `lib-settings`' `log.rs`, `presenter/logs.rs`, `presenter/clear_logs.rs` and `TracingLog` move out; `lib-settings` no longer depends on `lib-tracing`.
-- `deny.toml` and `viper_dependencies.rs` learn `lib_logs`: only the two Clients and `lib_tracing` may depend on it.
+- `deny.toml` and `viper_dependencies.rs` learn `lib_logs`: only the two Clients and `lib_commands` may depend on it.
 - `lib-mcp`'s tool list and call routing grow a second toolbox, and its "with no Ledger open, every tool says so" holds for Ledger tools only.
 - CLAUDE.md's workspace layout and `docs/settings.md`'s AI assistants and Logs sections change with the build.

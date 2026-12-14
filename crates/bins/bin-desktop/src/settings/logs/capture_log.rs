@@ -1,13 +1,12 @@
-//! `lib-logs`' `TracingLog` port over the [`LogBuffer`] the app's tracing subscriber feeds from
-//! any thread (ADR-0079): the adapter half of Settings › Logs, moved here from the Desktop so a
-//! reader off the UI thread can share it.
-
+//! The Desktop's `CaptureLog`: `lib-logs`' `TracingLog` port over the [`LogBuffer`] the app's tracing
+//! subscriber feeds from any thread (ADR-0079). The Desktop is the adapter, so `lib-tracing` depends
+//! on no feature crate.
 use std::sync::Arc;
 
 use lib_logs::{LogLevel, LogLine, TracingLog};
 use tracing::Level;
 
-use crate::capture::{LogBuffer, LogEntry};
+use lib_tracing::{LogBuffer, LogEntry};
 
 /// The capture as the Logs module reads it.
 #[derive(Debug, Clone)]

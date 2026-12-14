@@ -228,9 +228,9 @@ impl SettingsPages {
             // A private, empty capture until `set_log_capture` hands over the real one.
             tracing: cx.new(|cx| {
                 logs_page(
-                    Arc::new(lib_tracing::CaptureLog::new(lib_tracing::LogBuffer::new(
-                        lib_tracing::LOG_CAPACITY,
-                    ))),
+                    Arc::new(crate::settings::logs::CaptureLog::new(
+                        lib_tracing::LogBuffer::new(lib_tracing::LOG_CAPACITY),
+                    )),
                     lib_logs::LogsLevel::default(),
                     clock,
                     config,

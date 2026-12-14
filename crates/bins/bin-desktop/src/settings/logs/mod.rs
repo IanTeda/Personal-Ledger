@@ -9,6 +9,7 @@
 //! Clear logs is a module Dialog (`dialogs/`) the Router hosts. The page has no form: the level
 //! radios filter the mirror at once.
 
+mod capture_log;
 pub mod dialogs;
 pub mod log;
 mod render;
@@ -35,6 +36,7 @@ use crate::{
     shell::view::statusline::{PageStatus, StatusRight},
     view::event::ViewEvent,
 };
+pub use capture_log::CaptureLog;
 use log::{LogAppended, LogFeed};
 
 /// One `j`/`k` step in the log box: a line of its 11px/1.6 monospace.

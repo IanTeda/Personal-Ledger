@@ -25,7 +25,7 @@ pub fn device_tools(
     clock: lib_core::Clock,
 ) -> Arc<dyn DeviceToolbox> {
     let reads = LogReads {
-        log: Arc::new(lib_tracing::CaptureLog::new(logs)),
+        log: Arc::new(crate::settings::logs::CaptureLog::new(logs)),
         clock: clock.clone(),
     };
     Arc::new(DeviceTools::new(reads, lib_logs::assistant::tools(), clock))
