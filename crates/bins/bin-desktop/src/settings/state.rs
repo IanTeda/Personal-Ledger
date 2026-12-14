@@ -550,19 +550,7 @@ impl SettingsView {
         match self.focused_page() {
             Some(page) => {
                 let mut status = page.page_status(cx).unwrap_or_default();
-                // Beside the docked index, a page that has its own `esc` (a dropdown it has open
-                // to close) keeps it, and the frame's `esc settings` waits.
-                let docked = self.window_size != WindowSize::Medium;
-                for hint in self.frame.hints() {
-                    let shadowed = docked
-                        && status
-                            .hints
-                            .iter()
-                            .any(|own| own.chord == hint.chord && own.action != hint.action);
-                    if !shadowed {
-                        status.hints.push(hint);
-                    }
-                }
+                status.hints = self.frame.page_legend(status.hints);
                 Some(status)
             }
             None => Some(PageStatus {

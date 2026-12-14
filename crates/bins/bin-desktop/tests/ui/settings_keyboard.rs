@@ -277,9 +277,10 @@ fn at_medium_enter_opens_a_page_in_the_index_s_place_and_esc_goes_back(app: &mut
     assert!(page.page_focused);
     assert!(ui.is_drawn("settings-crumb-index"));
     let hints = hint_keys(&mut ui);
-    assert!(
-        hints.ends_with(&["[/]".to_string(), "p".to_string(), "esc".to_string()]),
-        "{hints:?}"
+    assert_eq!(
+        hints,
+        ["j/k", "h/l", "esc", "[/]", "p"],
+        "Display's own esc shadows the frame's esc settings, as it does docked"
     );
 
     ui.press("escape");

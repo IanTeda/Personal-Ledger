@@ -358,6 +358,26 @@ fn at_medium_the_hints_carry_one_esc(app: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn at_medium_an_open_dropdown_shows_one_esc(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    ui.resize_to(WindowSize::Medium);
+    ui.press("g s enter l j enter");
+    assert_eq!(
+        ui.settings::<SettingsGeneralSnapshot>().start_view_list,
+        Some(0),
+        "the Start view dropdown is open"
+    );
+
+    let keys = hint_keys(&mut ui);
+    assert_eq!(
+        keys.iter().filter(|key| *key == "esc").count(),
+        1,
+        "{keys:?}"
+    );
+    assert_eq!(keys.first().map(String::as_str), Some("enter"), "{keys:?}");
+}
+
+#[gpui::test]
 fn at_large_the_hints_are_field_and_change(app: &mut TestAppContext) {
     let mut ui = Harness::new(app);
     ui.resize_to(WindowSize::Large);

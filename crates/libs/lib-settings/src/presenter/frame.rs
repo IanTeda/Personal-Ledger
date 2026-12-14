@@ -426,6 +426,24 @@ impl SettingsFramePresenter {
         }
         keys
     }
+
+    /// The status line's legend for an open page: `page`'s own hints, then the frame's, minus any
+    /// frame hint whose chord `page` binds to another action. A page with its own `esc` (a
+    /// dropdown it has open to close) keeps it, and the frame's `esc settings` waits. Every Window
+    /// Size applies it, Medium included, since the frame's `esc` is the way back only where the
+    /// page has none.
+    pub fn page_legend(&self, page: Vec<Hint>) -> Vec<Hint> {
+        let mut legend = page;
+        for hint in self.hints() {
+            let shadowed = legend
+                .iter()
+                .any(|own| own.chord == hint.chord && own.action != hint.action);
+            if !shadowed {
+                legend.push(hint);
+            }
+        }
+        legend
+    }
 }
 
 /// The frame is a composite host, not a page: it has no Dialog of its own to hear back from, and
@@ -1905,6 +1923,38 @@ mod tests {
                 ("enter".to_string(), "open".to_string()),
                 ("esc".to_string(), "close".to_string()),
             ]
+        );
+    }
+
+    #[test]
+    fn a_page_hint_on_esc_hides_the_frames_esc_settings() {
+        let mut frame = frame();
+        send(&mut frame, [E::Select]);
+        let close = Hint::new("esc", "close");
+
+        assert_eq!(
+            frame.page_legend(vec![close.clone()]),
+            vec![close.clone()],
+            "the page's esc closes its dropdown, and the frame's esc settings waits"
+        );
+        assert_eq!(
+            frame.page_legend(vec![Hint::new("h", "left")]),
+            [Hint::new("h", "left"), Hint::new("esc", "settings")],
+            "a page with no esc keeps the frame's"
+        );
+    }
+
+    #[test]
+    fn at_medium_a_page_hint_on_esc_hides_the_frames_esc_settings() {
+        let mut frame = frame();
+        medium(&mut frame);
+        send(&mut frame, [E::Select]);
+        let close = Hint::new("esc", "close");
+
+        assert_eq!(
+            frame.page_legend(vec![close.clone()]),
+            [close, Hint::new("[/]", "pages"), Hint::new("p", "picker"),],
+            "at Medium too, the page's esc shadows the frame's"
         );
     }
 
