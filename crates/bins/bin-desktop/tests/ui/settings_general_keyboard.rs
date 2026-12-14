@@ -205,7 +205,7 @@ fn general_starts_on_the_on_start_start_view_and_toasts_the_conf_file_holds(
 fn enter_opens_start_views_dropdown_and_j_and_enter_pick_the_next_choice(app: &mut TestAppContext) {
     let mut ui = in_general(app);
     ui.press("j");
-    assert_eq!(hint_keys(&mut ui), ["j/k", "h/l", "enter"]);
+    assert_eq!(hint_keys(&mut ui), ["j/k", "h/l", "enter", "esc"]);
 
     ui.press("enter");
     assert_eq!(
@@ -364,7 +364,7 @@ fn at_large_the_hints_are_field_and_change(app: &mut TestAppContext) {
     ui.press("g s l");
     assert!(ui.settings_frame().page_focused);
 
-    assert_eq!(hint_keys(&mut ui), ["j/k", "h/l"]);
+    assert_eq!(hint_keys(&mut ui), ["j/k", "h/l", "esc"]);
 }
 
 #[gpui::test]
@@ -415,6 +415,7 @@ fn on_toasts_the_hints_read_on_off_and_test(app: &mut TestAppContext) {
             ("j/k".to_string(), "field".to_string()),
             ("h/l".to_string(), "on / off".to_string()),
             ("t".to_string(), "test".to_string()),
+            ("esc".to_string(), "settings".to_string()),
         ]
     );
 }

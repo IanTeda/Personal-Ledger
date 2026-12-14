@@ -468,7 +468,7 @@ fn status_right(ui: &mut Harness<'_>) -> String {
 fn the_status_line_shows_the_page_legend_and_the_payee_count(app: &mut TestAppContext) {
     let mut ui = in_payees(app);
 
-    assert_eq!(hint_keys(&mut ui), ["j/k", "enter", "e", "d", "n"]);
+    assert_eq!(hint_keys(&mut ui), ["j/k", "enter", "e", "d", "n", "esc"]);
     // A leading count, then the without-default-category tally after a middle dot.
     let right = status_right(&mut ui);
     assert!(right.starts_with(|c: char| c.is_ascii_digit()), "{right}");
@@ -484,7 +484,7 @@ fn the_dialogs_swap_their_hints_into_the_status_line(app: &mut TestAppContext) {
     assert_eq!(hint_keys(&mut ui), ["esc", "enter", "tab"]);
     assert_eq!(status_right(&mut ui), page_right);
     ui.press("escape");
-    assert_eq!(hint_keys(&mut ui), ["j/k", "enter", "e", "d", "n"]);
+    assert_eq!(hint_keys(&mut ui), ["j/k", "enter", "e", "d", "n", "esc"]);
 
     ui.press("e");
     assert_eq!(hint_keys(&mut ui), ["esc", "enter", "tab"]);
@@ -493,7 +493,7 @@ fn the_dialogs_swap_their_hints_into_the_status_line(app: &mut TestAppContext) {
     ui.press("d");
     assert_eq!(hint_keys(&mut ui), ["esc", "enter"]);
     ui.press("escape");
-    assert_eq!(hint_keys(&mut ui), ["j/k", "enter", "e", "d", "n"]);
+    assert_eq!(hint_keys(&mut ui), ["j/k", "enter", "e", "d", "n", "esc"]);
 }
 
 /// A rebind while the Ledger is open reaches the next Dialog's hints, not only its keys.
@@ -514,7 +514,10 @@ fn a_rebind_while_open_reaches_the_pages_keys(app: &mut TestAppContext) {
     let mut ui = in_payees(app);
     ui.rebind(&KeyBindingConfig::overriding("new", "ctrl+n"));
 
-    assert_eq!(hint_keys(&mut ui), ["j/k", "enter", "e", "d", "ctrl+n"]);
+    assert_eq!(
+        hint_keys(&mut ui),
+        ["j/k", "enter", "e", "d", "ctrl+n", "esc"]
+    );
     ui.press("ctrl-n");
     assert!(
         ui.dialog().is_some(),
@@ -653,7 +656,10 @@ fn the_cheat_sheet_shows_a_rebound_key(app: &mut TestAppContext) {
     ui.press("g s");
     ui.press("j j j j j j j j j j j j");
     ui.press("l");
-    assert_eq!(hint_keys(&mut ui), ["j/k", "enter", "e", "d", "ctrl+n"]);
+    assert_eq!(
+        hint_keys(&mut ui),
+        ["j/k", "enter", "e", "d", "ctrl+n", "esc"]
+    );
 
     ui.assert_cheat_sheet_matches_status("Settings keys");
 }

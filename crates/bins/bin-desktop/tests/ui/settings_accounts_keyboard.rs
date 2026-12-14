@@ -315,7 +315,7 @@ fn the_status_line_shows_the_page_legend_and_the_account_count(app: &mut TestApp
             (keys, status.right)
         })
         .unwrap_or_default();
-    assert_eq!(keys, ["j/k", "enter", "e", "d", "n"]);
+    assert_eq!(keys, ["j/k", "enter", "e", "d", "n", "esc"]);
     let accounts = ui
         .settings::<SettingsAccountsSnapshot>()
         .account_names
@@ -556,7 +556,7 @@ fn the_cheat_sheet_and_the_legend_show_a_rebound_key(app: &mut TestAppContext) {
         .status()
         .map(|status| status.hints.into_iter().map(|(key, _)| key).collect())
         .unwrap_or_default();
-    assert_eq!(keys, ["j/k", "enter", "e", "d", "ctrl+n"]);
+    assert_eq!(keys, ["j/k", "enter", "e", "d", "ctrl+n", "esc"]);
 
     ui.assert_cheat_sheet_matches_status("Settings keys");
     ui.press("escape");

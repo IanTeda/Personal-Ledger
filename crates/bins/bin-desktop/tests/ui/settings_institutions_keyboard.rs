@@ -399,7 +399,7 @@ fn deleting_a_row_that_is_not_last_selects_the_next_row(app: &mut TestAppContext
 fn question_mark_lists_the_keys_the_status_line_shows(app: &mut TestAppContext) {
     let mut ui = in_institutions(app);
 
-    assert_eq!(hint_keys(&mut ui), ["j/k", "e", "d", "n"]);
+    assert_eq!(hint_keys(&mut ui), ["j/k", "e", "d", "n", "esc"]);
     ui.assert_cheat_sheet_matches_status("Settings keys");
 }
 
@@ -409,7 +409,7 @@ fn a_rebound_new_key_shows_on_the_status_line_and_in_the_cheat_sheet(app: &mut T
     ui.press("g s");
     ui.click("settings-index-Institutions");
     ui.press("l");
-    assert_eq!(hint_keys(&mut ui), ["j/k", "e", "d", "ctrl+n"]);
+    assert_eq!(hint_keys(&mut ui), ["j/k", "e", "d", "ctrl+n", "esc"]);
 
     ui.assert_cheat_sheet_matches_status("Settings keys");
 }

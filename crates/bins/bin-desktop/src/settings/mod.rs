@@ -282,8 +282,9 @@ fn plain_heading(heading: &str, cx: &App) -> impl IntoElement {
         .child(heading.to_string())
 }
 
-/// The page heading at Medium, a breadcrumb that is the only trail on screen (DESKTOP-120):
-/// **Settings** goes back to the index, and the caret after the page name opens the picker under it.
+/// The page heading, a breadcrumb at every Window Size: **Settings** goes back to the index. At
+/// Medium, where it is the only trail on screen (DESKTOP-120), the caret after the page name opens
+/// the picker under it; at Large and X-Large there is no caret and the name is plain.
 fn crumb_heading(
     crumb: &Breadcrumb,
     picker: Option<&PickerView>,
@@ -309,7 +310,7 @@ fn crumb_heading(
                 .child(crumb.settings.clone()),
         )
         .child(div().text_color(color::faint_text(cx)).child("\u{203a}"))
-        .child(
+        .child(if crumb.caret {
             div()
                 .id("settings-crumb-picker")
                 .debug_selector(|| "settings-crumb-picker".to_string())
@@ -324,8 +325,10 @@ fn crumb_heading(
                         .text_size(px(16.0))
                         .text_color(color::muted(cx))
                         .child("\u{25be}"),
-                ),
-        )
+                )
+        } else {
+            div().id("settings-crumb-page").child(crumb.page.clone())
+        })
         // Deferred so it paints after the page below it; otherwise the page draws over the menu.
         .children(picker.map(|picker| gpui::deferred(page_picker(picker, clicks, cx))))
 }

@@ -343,3 +343,25 @@ fn with_no_ledger_open_a_refused_this_ledger_row_leaves_the_pane_on_its_page(
     assert_eq!(ui.settings_frame().page, "Display");
     assert!(ui.settings_frame().page_focused);
 }
+
+#[gpui::test]
+fn at_large_and_x_large_the_crumb_goes_back_to_the_index_with_no_caret(app: &mut TestAppContext) {
+    for window_size in [WindowSize::Large, WindowSize::XLarge] {
+        let mut ui = Harness::new(app);
+        ui.resize_to(window_size);
+        ui.press("g s");
+        ui.click("settings-index-page-Units");
+        assert_eq!(ui.settings_frame().page, "Units");
+        assert!(ui.is_drawn("settings-crumb-index"), "{window_size:?}");
+        assert!(!ui.is_drawn("settings-crumb-picker"), "{window_size:?}");
+
+        ui.click("settings-crumb-index");
+
+        assert!(ui.is_drawn("settings-index-page"), "{window_size:?}");
+        assert_eq!(
+            ui.settings_frame().page,
+            "Units",
+            "the cursor stays on the page"
+        );
+    }
+}

@@ -275,7 +275,10 @@ fn at_medium_enter_opens_a_page_in_the_index_s_place_and_esc_goes_back(app: &mut
     assert!(page.page_focused);
     assert!(ui.is_drawn("settings-crumb-index"));
     let hints = hint_keys(&mut ui);
-    assert!(hints.ends_with(&["[/]".to_string(), "p".to_string(), "esc".to_string()]));
+    assert!(
+        hints.ends_with(&["[/]".to_string(), "p".to_string(), "esc".to_string()]),
+        "{hints:?}"
+    );
 
     ui.press("escape");
     assert!(ui.is_drawn("settings-index-page"));
@@ -479,6 +482,11 @@ fn at_large_and_x_large_every_page_opens_beside_the_docked_index(app: &mut TestA
                 "{page} spans the View at {window_size:?}"
             );
         }
+        assert_eq!(
+            hint_keys(&mut ui).last().map(String::as_str),
+            Some("esc"),
+            "a page's status line offers esc settings at {window_size:?}"
+        );
         // `[`, `]` and `p` are Medium's; here they leave the page alone.
         ui.press("] p");
         assert_eq!(ui.settings_frame().page, "Backups");

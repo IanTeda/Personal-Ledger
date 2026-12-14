@@ -57,7 +57,7 @@ fn a_rebound_frame_key_shows_in_the_plain_page_legend(app: &mut TestAppContext) 
         .status()
         .map(|status| status.hints.into_iter().map(|(key, _)| key).collect())
         .unwrap_or_default();
-    assert_eq!(keys, ["ctrl+j/k", "H"]);
+    assert_eq!(keys, ["ctrl+j/k", "H", "esc"]);
 }
 
 #[gpui::test]

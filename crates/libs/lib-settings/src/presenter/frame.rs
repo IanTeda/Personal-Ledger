@@ -58,7 +58,7 @@ pub enum SettingsFrameEvent {
     ClickIndex(SettingsPage),
     /// A click on a row of the index on show: that page opens in the index's place.
     ClickIndexPage(SettingsPage),
-    /// A click on the Medium breadcrumb's **Settings**: back to the index.
+    /// A click on the breadcrumb's **Settings**: back to the index, at every Window Size.
     ClickCrumb,
     /// A click on the Medium breadcrumb's caret: open or close the picker.
     ClickCaret,
@@ -158,12 +158,14 @@ pub struct IndexGroup {
     pub rows: Vec<IndexRow>,
 }
 
-/// The Medium page heading: **Settings** back to the index, then the page's name, which carries
-/// the picker's caret.
+/// The page heading at every Window Size: **Settings** back to the index, then the page's name,
+/// which carries the picker's caret at Medium only.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Breadcrumb {
     pub settings: String,
     pub page: String,
+    /// Draw the picker's caret after the page's name: the drill-down (Medium) only.
+    pub caret: bool,
 }
 
 /// One picker row.
@@ -205,7 +207,7 @@ pub struct SettingsFrameViewModel {
     pub index_page: bool,
     /// The heading beside the docked index: `Settings - Display`.
     pub heading: String,
-    /// The Medium heading on a page, `None` elsewhere.
+    /// The heading on a page at every Window Size, `None` while the index shows.
     pub breadcrumb: Option<Breadcrumb>,
     /// The Medium index page's page count.
     pub index_count: String,
@@ -359,14 +361,24 @@ impl SettingsFramePresenter {
                 Hint::new(self.keymap.hint_chord(PICKER), msg::settings_hint_picker()),
                 Hint::new(self.back_chord.clone(), msg::settings_hint_settings()),
             ],
-            SettingsFocus::Page => Vec::new(),
+            SettingsFocus::Page => vec![Hint::new(
+                self.back_chord.clone(),
+                msg::settings_hint_settings(),
+            )],
         }
     }
 
     /// The frame's part of the `?` cheat sheet's Settings group: the index's keys, ahead of the
-    /// page's own.
+    /// page's own, and with a page showing the `esc` that returns to the index.
     pub fn help(&self) -> Vec<Hint> {
-        self.index_hints()
+        let mut keys = self.index_hints();
+        if self.focus == SettingsFocus::Page {
+            keys.push(Hint::new(
+                self.back_chord.clone(),
+                msg::settings_hint_settings(),
+            ));
+        }
+        keys
     }
 }
 
@@ -403,12 +415,11 @@ impl Presenter for SettingsFramePresenter {
             drill_down: self.drill_down,
             index_page: self.focus == SettingsFocus::Index,
             heading: msg::settings_page_heading(&settings, &page_label),
-            breadcrumb: (self.drill_down && self.focus == SettingsFocus::Page).then_some(
-                Breadcrumb {
-                    settings,
-                    page: page_label,
-                },
-            ),
+            breadcrumb: (self.focus != SettingsFocus::Index).then_some(Breadcrumb {
+                settings,
+                page: page_label,
+                caret: self.drill_down,
+            }),
             index_count: msg::settings_index_count(count(SettingsPage::ALL.len())),
             groups: ScopeGroup::ALL
                 .into_iter()
@@ -1370,6 +1381,22 @@ mod tests {
     }
 
     #[test]
+    fn at_large_a_page_carries_the_breadcrumb_without_the_caret() {
+        let mut frame = frame();
+        assert_eq!(frame.view_model().breadcrumb, None, "the index on show");
+
+        send(&mut frame, [E::ClickIndexPage(SettingsPage::Display)]);
+        let crumb = frame.view_model().breadcrumb.expect("a page shows");
+        assert_eq!(crumb.page, "Display");
+        assert!(!crumb.caret);
+
+        send(&mut frame, [E::ClickCrumb]);
+        let model = frame.view_model();
+        assert!(model.index_page);
+        assert_eq!(model.selected, SettingsPage::Display);
+    }
+
+    #[test]
     fn at_medium_the_index_is_a_page_and_a_page_carries_the_breadcrumb() {
         let mut frame = frame();
         medium(&mut frame);
@@ -1388,6 +1415,7 @@ mod tests {
             Some(Breadcrumb {
                 settings: "Settings".to_string(),
                 page: "Display".to_string(),
+                caret: true,
             })
         );
 
@@ -1598,9 +1626,10 @@ mod tests {
         assert_eq!(frame.help(), frame.hints());
 
         send(&mut frame, [E::EnterPage]);
-        assert!(
-            frame.hints().is_empty(),
-            "a docked page's hints are its own"
+        assert_eq!(
+            pairs(frame.hints()),
+            [("esc".to_string(), "settings".to_string())],
+            "a docked page adds only the way back to the index"
         );
 
         medium(&mut frame);
