@@ -67,9 +67,61 @@ pub(crate) fn stop(cx: &App) {
 #[cfg(test)]
 mod tests {
     use lib_core::{Clock, Date, TimeOfDay, Timestamp};
+    use lib_viper::assistant::AssistantToolbox;
     use serde_json::json;
 
     use super::*;
+
+    /// Each row of `docs/settings.md`'s AI assistants tool table, in order, as its name and its
+    /// Domain cell: a device tool's cell is reduced to `(this device)`, its setting's label left
+    /// out, and a Ledger tool's is lowercased to the descriptor's `domain`.
+    fn documented_tools() -> Vec<(String, String)> {
+        let settings = include_str!("../../../../../docs/settings.md");
+        let section = settings
+            .split_once("\n## AI assistants\n")
+            .expect("docs/settings.md has an AI assistants section")
+            .1;
+        let section = section.split("\n## ").next().unwrap_or(section);
+        section
+            .lines()
+            .filter_map(|line| {
+                let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+                let name = cells.get(1)?.strip_prefix('`')?.strip_suffix('`')?;
+                let domain = cells.get(2)?;
+                let domain = if domain.ends_with("(this device)") {
+                    "(this device)".to_string()
+                } else {
+                    domain.to_lowercase()
+                };
+                Some((name.to_string(), domain))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_tool_table_lists_the_ledger_tools_then_the_device_tools() {
+        let logs = lib_tracing::LogBuffer::new(lib_tracing::LOG_CAPACITY);
+        let clock = Clock::fixed(Date::ymd(2026, 12, 14));
+        let ledger: Vec<(String, String)> =
+            AssistantToolbox::tools(&AssistantTools::bound(clock.clone()))
+                .iter()
+                .map(|tool| (tool.name.to_string(), tool.domain.to_string()))
+                .collect();
+        let device: Vec<(String, String)> = device_tools(logs, clock)
+            .tools()
+            .iter()
+            .map(|tool| (tool.name.to_string(), "(this device)".to_string()))
+            .collect();
+        let bound: Vec<(String, String)> = ledger.into_iter().chain(device).collect();
+
+        assert_eq!(
+            documented_tools(),
+            bound,
+            "docs/settings.md's AI assistants table and the Assistant toolboxes (AssistantTools::bound, \
+             then device_tools) differ: a new tool goes in both (ADR-0069), and a device tool's \
+             row ends with (this device)"
+        );
+    }
 
     #[test]
     fn the_device_tools_read_the_log_the_logs_page_shows() {

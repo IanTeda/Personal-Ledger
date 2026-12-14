@@ -965,40 +965,6 @@ mod tests {
         );
     }
 
-    /// Each tool in `docs/settings.md`'s AI assistants table, as its name and its domain's key.
-    fn documented_tools() -> Vec<(String, String)> {
-        let settings = include_str!("../../../../docs/settings.md");
-        let section = settings
-            .split_once("\n## AI assistants\n")
-            .expect("docs/settings.md has an AI assistants section")
-            .1;
-        let section = section.split("\n## ").next().unwrap_or(section);
-        section
-            .lines()
-            .filter_map(|line| {
-                let cells: Vec<&str> = line.split('|').map(str::trim).collect();
-                let name = cells.get(1)?.strip_prefix('`')?.strip_suffix('`')?;
-                Some((name.to_string(), cells.get(2)?.to_lowercase()))
-            })
-            .collect()
-    }
-
-    #[test]
-    fn the_bound_tools_are_the_ones_docs_settings_lists() {
-        let bound: Vec<(String, String)> =
-            AssistantToolbox::tools(&AssistantTools::bound(Clock::fixed(today())))
-                .iter()
-                .map(|tool| (tool.name.to_string(), tool.domain.to_string()))
-                .collect();
-
-        assert_eq!(
-            bound,
-            documented_tools(),
-            "docs/settings.md's AI assistants table and AssistantTools::bound differ: a new tool \
-             goes in both (ADR-0069)"
-        );
-    }
-
     #[test]
     fn the_toolbox_lists_every_bound_tool_without_its_handler() {
         let tools = AssistantTools::bound(Clock::fixed(today()));
