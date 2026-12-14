@@ -91,7 +91,7 @@ pub(crate) struct ServedTools {
     ledger_tools: Arc<[ToolDescriptor]>,
     device: Option<Device>,
     permissions: Arc<dyn PermissionReader>,
-    ledger: Arc<RwLock<Option<PathBuf>>>,
+    ledger_slot: Arc<RwLock<Option<PathBuf>>>,
 }
 
 /// The device's toolbox and its tools as listed when the set was built.
@@ -101,10 +101,22 @@ struct Device {
     tools: Arc<[ToolDescriptor]>,
 }
 
+impl Decision<'_> {
+    /// The tool a call runs, none when it is refused or unknown.
+    pub(crate) fn tool(&self) -> Option<&ToolDescriptor> {
+        match self {
+            Self::Device { tool, .. } | Self::Read { tool, .. } | Self::Write { tool, .. } => {
+                Some(tool)
+            }
+            Self::Refuse(_) | Self::Unknown => None,
+        }
+    }
+}
+
 impl ServedTools {
     /// The set over `ledger` and the `device` toolbox, none on a Client that offers none, each
-    /// request's Permission read through `permissions` from the Ledger `ledger_slot` holds, none
-    /// while no Ledger is open.
+    /// request's Permission read through `permissions` from the open Ledger, none while no Ledger is
+    /// open.
     ///
     /// # Panics
     ///
@@ -117,7 +129,6 @@ impl ServedTools {
         ledger: Arc<dyn AssistantToolbox>,
         device: Option<Arc<dyn DeviceToolbox>>,
         permissions: Arc<dyn PermissionReader>,
-        ledger_slot: Arc<RwLock<Option<PathBuf>>>,
     ) -> Self {
         let ledger_tools = ledger.tools();
         let device = device.map(|toolbox| Device {
@@ -143,12 +154,12 @@ impl ServedTools {
             ledger_tools,
             device,
             permissions,
-            ledger: ledger_slot,
+            ledger_slot: Arc::default(),
         }
     }
 
     /// The Ledger's toolbox, which runs a [`Decision::Read`] or [`Decision::Write`] tool.
-    pub(crate) fn ledger(&self) -> &Arc<dyn AssistantToolbox> {
+    pub(crate) fn ledger_toolbox(&self) -> &Arc<dyn AssistantToolbox> {
         &self.ledger_toolbox
     }
 
@@ -187,14 +198,17 @@ impl ServedTools {
         let (ledger, permission) = match grant {
             Grant::Denied => return Decision::Refuse(Refusal::NoPermission),
             Grant::Unread(failure) => return Decision::Refuse(Refusal::Failed(failure)),
-            Grant::NoLedger => (None, None),
-            Grant::Permitted(ledger, permission) => (Some(ledger), Some(permission)),
+            Grant::NoLedger => {
+                return if tool.is_some() {
+                    Decision::Refuse(Refusal::Failed(ToolFailure::NoLedgerOpen))
+                } else {
+                    Decision::Unknown
+                };
+            }
+            Grant::Permitted(ledger, permission) => (ledger, permission),
         };
         let Some(tool) = tool else {
             return Decision::Unknown;
-        };
-        let (Some(ledger), Some(permission)) = (ledger, permission) else {
-            return Decision::Refuse(Refusal::Failed(ToolFailure::NoLedgerOpen));
         };
         match tool.access {
             ToolAccess::Read => Decision::Read { tool, ledger },
@@ -218,14 +232,17 @@ impl ServedTools {
 
     /// Notes the Ledger the Client has open, none on a close.
     pub(crate) fn set_ledger(&self, ledger: Option<PathBuf>) {
-        *self.ledger.write().unwrap_or_else(PoisonError::into_inner) = ledger;
+        *self
+            .ledger_slot
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = ledger;
     }
 
     /// What `caller` may do on this request: the Open Ledger's Permission for its name, read now,
     /// so a change the Permissions page made applies from the next request.
     async fn grant(&self, caller: &Caller) -> Grant {
         let ledger = self
-            .ledger
+            .ledger_slot
             .read()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
@@ -301,7 +318,6 @@ mod tests {
             Arc::new(LedgerTools),
             Some(Arc::new(DeviceTools::default())),
             Arc::clone(permissions) as Arc<dyn PermissionReader>,
-            Arc::default(),
         );
         served.set_ledger(Some(PathBuf::from("ledger.plg")));
         served
@@ -405,7 +421,7 @@ mod tests {
 
     #[tokio::test]
     async fn with_no_device_toolbox_only_the_ledgers_tools_are_seen() {
-        let served = ServedTools::new(Arc::new(LedgerTools), None, denied(), Arc::default());
+        let served = ServedTools::new(Arc::new(LedgerTools), None, denied());
         assert_eq!(
             names(&served.visible(&caller(LOG_ON)).await),
             ["list_tags", "add_tag", "list_payees"]
@@ -531,7 +547,6 @@ mod tests {
                 ToolAccess::Read,
             )]))),
             denied(),
-            Arc::default(),
         );
     }
 }

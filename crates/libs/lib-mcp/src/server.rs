@@ -72,7 +72,7 @@ impl McpServer {
             runtime,
             assistants: Arc::new(Assistants::new(uses)),
             tools: Arc::new(Tools {
-                served: ServedTools::new(toolbox, device, permissions, Arc::default()),
+                served: ServedTools::new(toolbox, device, permissions),
                 slots: Arc::new(Semaphore::new(SNAPSHOT_SLOTS)),
                 slot_wait: SLOT_WAIT,
                 writes,

@@ -96,7 +96,7 @@ impl Handler {
         answered(
             self.0
                 .served
-                .ledger()
+                .ledger_toolbox()
                 .call(tool.name, arguments, Some(&ledger))
                 .await,
         )
@@ -146,7 +146,7 @@ impl Handler {
             Some(_slot) => {
                 self.0
                     .served
-                    .ledger()
+                    .ledger_toolbox()
                     .preview(tool.name, arguments.clone(), ledger, &caller.name)
                     .await
             }
@@ -396,21 +396,20 @@ impl ServerHandler for Handler {
     ) -> Result<CallToolResponse, ErrorData> {
         let caller = caller(&context).ok_or_else(unknown_tool)?;
         let arguments = request.arguments.map_or(Value::Null, Value::Object);
-        let answer = match self.0.served.decide(&caller, &request.name).await {
+        let decision = self.0.served.decide(&caller, &request.name).await;
+        if let Some(tool) = decision.tool() {
+            tracing::debug!(tool = tool.name, "An Assistant called a tool");
+        }
+        let answer = match decision {
             Decision::Device { tool, toolbox } => {
-                tracing::debug!(tool = tool.name, "An Assistant called a tool");
                 Self::device_call(toolbox, tool, arguments, ledger_use(&context)).await
             }
-            Decision::Read { tool, ledger } => {
-                tracing::debug!(tool = tool.name, "An Assistant called a tool");
-                self.read(tool, arguments, ledger).await
-            }
+            Decision::Read { tool, ledger } => self.read(tool, arguments, ledger).await,
             Decision::Write {
                 tool,
                 ledger,
                 approve,
             } => {
-                tracing::debug!(tool = tool.name, "An Assistant called a tool");
                 // A write runs on the Client's main thread, not a snapshot, so it holds no slot
                 // (ADR-0071, ADR-0074).
                 let asking = Asking {

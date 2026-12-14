@@ -1496,3 +1496,33 @@ async fn a_call_of_a_device_tool_is_no_use_of_the_ledger() {
         "a Ledger tool's call still is"
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_retimed_after_a_ledger_is_set_keeps_that_ledger_open() {
+    let toolbox = FakeToolbox::default();
+    let (writes, _calls) = write_channel();
+    let server = McpServer::new(
+        Arc::new(toolbox.clone()),
+        Some(Arc::new(FakeDevice)),
+        Arc::new(toolbox.clone()),
+        tokio::runtime::Handle::current(),
+        writes,
+        use_channel().0,
+    );
+    server.set_assistants(vec![served(1, READER)]);
+    toolbox.permit(permission(1, Access::Read, Approval::Ask));
+    server.set_ledger(Some(HOME.into()));
+    let server = server.with_slot_wait(Duration::from_secs(10));
+    let ServerStatus::On { port } = server.start(0) else {
+        panic!("the server starts on a free port: {:?}", server.status());
+    };
+
+    let response = rpc(
+        &format!("http://127.0.0.1:{port}/mcp"),
+        READER,
+        &call_tool("list_tags"),
+    )
+    .await;
+
+    assert_eq!(response["result"]["isError"], json!(false), "{response}");
+}
