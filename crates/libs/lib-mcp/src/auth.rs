@@ -32,6 +32,19 @@ pub(crate) struct Caller {
     revoked: CancellationToken,
 }
 
+#[cfg(test)]
+impl Caller {
+    /// The Assistant `name`, with device settings `device`, as a unit test calls as.
+    pub(crate) fn named(name: &str, device: DeviceAccess) -> Self {
+        Self {
+            name: name.to_owned(),
+            token_hash: TokenHash::of(name),
+            device,
+            revoked: CancellationToken::new(),
+        }
+    }
+}
+
 /// The Assistants served, by token hash, and the channel each one's use is sent to the Client on
 /// (#1757, #1787).
 #[derive(Debug)]

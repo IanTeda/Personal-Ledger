@@ -18,12 +18,12 @@
 
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::http::request::Parts;
-use lib_assistant::{Approval, PermissionReader, no_permission_message, tool_failure_message};
-use lib_viper::assistant::{DeviceToolbox, ToolAccess, ToolDescriptor, ToolFailure};
+use lib_assistant::{Approval, no_permission_message, tool_failure_message};
+use lib_viper::assistant::{DeviceToolbox, ToolDescriptor, ToolFailure};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
     InitializeRequestParams, InitializeResult, InputResponses, JsonObject, ListToolsResult,
@@ -36,7 +36,7 @@ use tokio::sync::Semaphore;
 
 use crate::approval::{Approvals, Retry, can_elicit};
 use crate::auth::Caller;
-use crate::served::{Grant, Route, ServedTools};
+use crate::served::{Decision, Refusal, ServedTools};
 use crate::used::LedgerUse;
 use crate::write::{WriteCall, WriteSender};
 
@@ -46,14 +46,12 @@ pub(crate) const SNAPSHOT_SLOTS: usize = 4;
 /// How long a call waits for a snapshot slot before it is refused as busy (#1767).
 pub(crate) const SLOT_WAIT: Duration = Duration::from_secs(10);
 
-/// What every request's handler shares: the served tool set, the open Ledger, the snapshot slots and the
-/// channel writes go to the Client's main thread on.
+/// What every request's handler shares: the served tool set, the snapshot slots and the channel
+/// writes go to the Client's main thread on.
 pub(crate) struct Tools {
-    /// The Ledger's tools and the device's, which list, gate and route every call (ADR-0079).
+    /// The Ledger's tools and the device's, which decide what is listed and what every call runs,
+    /// reading the Open Ledger's Permissions (ADR-0076, ADR-0079).
     pub(crate) served: ServedTools,
-    /// Where each request's Assistant Permission is read from (ADR-0076).
-    pub(crate) permissions: Arc<dyn PermissionReader>,
-    pub(crate) ledger: RwLock<Option<PathBuf>>,
     pub(crate) slots: Arc<Semaphore>,
     pub(crate) slot_wait: Duration,
     pub(crate) writes: WriteSender,
@@ -85,58 +83,12 @@ pub(crate) struct Asking {
 pub(crate) struct Handler(pub(crate) Arc<Tools>);
 
 impl Handler {
-    /// What `caller` may do on this request: the Open Ledger's Permission for its name, read now,
-    /// so a change the Permissions page made applies from the next request.
-    async fn grant(&self, caller: &Caller) -> Grant {
-        let ledger = self
-            .0
-            .ledger
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
-        let Some(ledger) = ledger else {
-            return Grant::NoLedger;
-        };
-        match self.0.permissions.permission(&caller.name, &ledger).await {
-            Ok(Some(permission)) => Grant::Permitted(ledger, permission),
-            Ok(None) => {
-                tracing::debug!("The Open Ledger gives an Assistant no Permission");
-                Grant::Denied
-            }
-            Err(failure) => Grant::Unread(failure),
-        }
-    }
-
-    /// The tool's result, or none when the toolbox doesn't know it, which is answered as for a
-    /// tool not on the list. `ledger` is the Ledger the Permission was read from, none with none
-    /// open; `approve` is the Permission's Approve changes.
-    async fn call(
-        &self,
-        caller: &Caller,
-        tool: &ToolDescriptor,
-        arguments: Value,
-        ledger: Option<PathBuf>,
-        approve: Approval,
-        asking: Asking,
-    ) -> Option<CallToolResponse> {
-        tracing::debug!(tool = tool.name, "An Assistant called a tool");
-        // A write runs on the Client's main thread, not a snapshot, so it holds no slot
-        // (ADR-0071, ADR-0074).
-        match tool.access {
-            ToolAccess::Read => self.read(tool, arguments, ledger).await,
-            ToolAccess::Write => {
-                self.gated_write(caller, tool, arguments, ledger, approve, asking)
-                    .await
-            }
-        }
-    }
-
     /// A read tool's result, run on a snapshot while holding a slot.
     async fn read(
         &self,
         tool: &ToolDescriptor,
         arguments: Value,
-        ledger: Option<PathBuf>,
+        ledger: PathBuf,
     ) -> Option<CallToolResponse> {
         let Some(_slot) = self.slot(tool).await else {
             return Some(failed(&ToolFailure::Busy).into());
@@ -145,7 +97,7 @@ impl Handler {
             self.0
                 .served
                 .ledger()
-                .call(tool.name, arguments, ledger.as_deref())
+                .call(tool.name, arguments, Some(&ledger))
                 .await,
         )
     }
@@ -156,13 +108,10 @@ impl Handler {
         caller: &Caller,
         tool: &ToolDescriptor,
         arguments: Value,
-        ledger: Option<PathBuf>,
+        ledger: PathBuf,
         approve: Approval,
         asking: Asking,
     ) -> Option<CallToolResponse> {
-        let Some(ledger) = ledger else {
-            return Some(failed(&ToolFailure::NoLedgerOpen).into());
-        };
         if approve == Approval::Ask {
             match self.gate(caller, tool, &arguments, &ledger, asking) {
                 Gate::Write => {}
@@ -305,7 +254,6 @@ impl Handler {
         arguments: Value,
         ledger_use: Option<LedgerUse>,
     ) -> Option<CallToolResponse> {
-        tracing::debug!(tool = tool.name, "An Assistant called a tool");
         if let Some(ledger_use) = ledger_use {
             ledger_use.device_only();
         }
@@ -416,10 +364,8 @@ impl ServerHandler for Handler {
     ) -> Result<InitializeResult, ErrorData> {
         context.peer.set_peer_info(request.clone());
         let mut result = self.negotiate_initialize(&request)?;
-        if let Some(caller) = caller(&context)
-            && let Grant::Denied = self.grant(&caller).await
-        {
-            result.instructions = Some(no_permission_message(&caller.name));
+        if let Some(caller) = caller(&context) {
+            result.instructions = self.0.served.instructions(&caller).await;
         }
         Ok(result)
     }
@@ -432,11 +378,11 @@ impl ServerHandler for Handler {
         let Some(caller) = caller(&context) else {
             return Ok(ListToolsResult::with_all_items(Vec::new()));
         };
-        let grant = self.grant(&caller).await;
         let tools = self
             .0
             .served
-            .visible(&grant, caller.device)
+            .visible(&caller)
+            .await
             .into_iter()
             .map(tool)
             .collect();
@@ -450,37 +396,40 @@ impl ServerHandler for Handler {
     ) -> Result<CallToolResponse, ErrorData> {
         let caller = caller(&context).ok_or_else(unknown_tool)?;
         let arguments = request.arguments.map_or(Value::Null, Value::Object);
-        // A device tool reads no Ledger, so no Permission is read for it (ADR-0079).
-        let routed = match self.0.served.route(&request.name, caller.device) {
-            Route::Device(tool, device) => {
-                return Self::device_call(device, tool, arguments, ledger_use(&context))
-                    .await
-                    .ok_or_else(unknown_tool);
+        let answer = match self.0.served.decide(&caller, &request.name).await {
+            Decision::Device { tool, toolbox } => {
+                tracing::debug!(tool = tool.name, "An Assistant called a tool");
+                Self::device_call(toolbox, tool, arguments, ledger_use(&context)).await
             }
-            Route::Ledger(tool) => Some(tool),
-            Route::Unknown => None,
+            Decision::Read { tool, ledger } => {
+                tracing::debug!(tool = tool.name, "An Assistant called a tool");
+                self.read(tool, arguments, ledger).await
+            }
+            Decision::Write {
+                tool,
+                ledger,
+                approve,
+            } => {
+                tracing::debug!(tool = tool.name, "An Assistant called a tool");
+                // A write runs on the Client's main thread, not a snapshot, so it holds no slot
+                // (ADR-0071, ADR-0074).
+                let asking = Asking {
+                    can_elicit: can_elicit(
+                        context.protocol_version().as_ref(),
+                        context.client_capabilities().as_ref(),
+                    ),
+                    state: request.request_state,
+                    responses: request.input_responses,
+                };
+                self.gated_write(&caller, tool, arguments, ledger, approve, asking)
+                    .await
+            }
+            Decision::Refuse(Refusal::NoPermission) => {
+                Some(refused(no_permission_message(&caller.name)).into())
+            }
+            Decision::Refuse(Refusal::Failed(failure)) => Some(failed(&failure).into()),
+            Decision::Unknown => None,
         };
-        let grant = self.grant(&caller).await;
-        let tool = routed.filter(|tool| grant.sees(tool));
-        let (ledger, permission) = match grant {
-            Grant::NoLedger => (None, None),
-            Grant::Permitted(ledger, permission) => (Some(ledger), Some(permission)),
-            Grant::Denied => return Ok(refused(no_permission_message(&caller.name)).into()),
-            Grant::Unread(failure) => return Ok(failed(&failure).into()),
-        };
-        let tool = tool.ok_or_else(unknown_tool)?;
-        // With no Ledger open no write gets as far as asking, so Approve changes doesn't matter.
-        let approve = permission.map_or(Approval::Ask, |permission| permission.approve);
-        let asking = Asking {
-            can_elicit: can_elicit(
-                context.protocol_version().as_ref(),
-                context.client_capabilities().as_ref(),
-            ),
-            state: request.request_state,
-            responses: request.input_responses,
-        };
-        self.call(&caller, tool, arguments, ledger, approve, asking)
-            .await
-            .ok_or_else(unknown_tool)
+        answer.ok_or_else(unknown_tool)
     }
 }

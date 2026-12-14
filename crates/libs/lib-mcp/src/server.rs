@@ -6,7 +6,7 @@
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr, TcpListener};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use axum::Router;
@@ -72,9 +72,7 @@ impl McpServer {
             runtime,
             assistants: Arc::new(Assistants::new(uses)),
             tools: Arc::new(Tools {
-                served: ServedTools::new(toolbox, device),
-                permissions,
-                ledger: RwLock::new(None),
+                served: ServedTools::new(toolbox, device, permissions, Arc::default()),
                 slots: Arc::new(Semaphore::new(SNAPSHOT_SLOTS)),
                 slot_wait: SLOT_WAIT,
                 writes,
@@ -116,8 +114,6 @@ impl McpServer {
         change(&mut timings);
         self.tools = Arc::new(Tools {
             served: self.tools.served.clone(),
-            permissions: Arc::clone(&self.tools.permissions),
-            ledger: RwLock::new(None),
             slots: Arc::clone(&self.tools.slots),
             slot_wait: timings.slot_wait,
             writes: self.tools.writes.clone(),
@@ -269,11 +265,7 @@ impl AssistantServer for McpServer {
     }
 
     fn set_ledger(&self, ledger: Option<PathBuf>) {
-        *self
-            .tools
-            .ledger
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) = ledger;
+        self.tools.served.set_ledger(ledger);
     }
 }
 

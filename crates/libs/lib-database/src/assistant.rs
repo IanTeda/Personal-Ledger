@@ -307,7 +307,9 @@ impl AssistantToolbox for AssistantTools {
     /// one its Client has open, returning the tool's result as JSON. Call it on a tokio runtime:
     /// the load, through the Ledger's shared read-only pool, and the handler run in one blocking
     /// task. It fails as [`ToolFailure::NoLedgerOpen`] with no
-    /// Ledger open, [`ToolFailure::UnknownTool`] for a name not on the list,
+    /// Ledger open: `lib-mcp` refuses such a call before running it, so this guards a Ledger that
+    /// closes between that decision and the run. It fails as
+    /// [`ToolFailure::UnknownTool`] for a name not on the list,
     /// [`ToolFailure::BadArguments`] for arguments the tool's input refuses, or
     /// [`ToolFailure::Failed`], logged, if the file can't be read or the task stops.
     #[tracing::instrument(name = "Run an Assistant tool", level = "debug", skip_all)]
