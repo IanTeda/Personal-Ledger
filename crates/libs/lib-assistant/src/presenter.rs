@@ -31,8 +31,8 @@ pub use assistants_page::{
     LedgerState, MenuAction, MenuEntry, PermissionsLink, RowMenu, ServerBlock, ServerState,
 };
 pub use assistants_pane::{
-    ActivityGroup, ActivityLine, AssistantGroup, AssistantsPane, Fact, LogAccessRow, PaneButton,
-    PaneGroup, ServerGroup,
+    ActivityGroup, ActivityLine, AssistantGroup, AssistantsPane, Fact, LogAccessControl,
+    LogAccessRow, PaneButton, PaneGroup, ServerGroup,
 };
 pub use change_port::{ChangePortEvent, ChangePortPresenter, ChangePortViewModel};
 pub use permissions_page::{

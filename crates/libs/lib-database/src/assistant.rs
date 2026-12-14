@@ -436,9 +436,7 @@ impl AssistantTools {
 /// The [`ToolFailure`] an Assistant is told for `error`, from the tool `name`.
 fn failure(name: &str, error: Error) -> ToolFailure {
     match error {
-        Error::AssistantTool(lib_viper::Error::ToolJson(detail)) => {
-            ToolFailure::BadArguments(detail.to_string())
-        }
+        Error::AssistantTool(error) => ToolFailure::from(error),
         error => {
             tracing::error!(tool = name, %error, "An Assistant tool couldn't read the Ledger");
             ToolFailure::Failed

@@ -138,29 +138,7 @@ impl ConfigWriter {
         let text = read_target(path)?;
         let span = assistant_span(&text, name).ok_or(crate::Error::NoSuchAssistant)?;
         let entry = format!("log_access = {log_access}");
-        let lines: Vec<&str> = text.split_inclusive('\n').collect();
-        let section = &lines[span.header..span.end];
-        let mut out = lines[..span.header].concat();
-        if section
-            .iter()
-            .any(|line| line_key(line) == Some("log_access"))
-        {
-            for line in section {
-                match line_key(line) {
-                    Some("log_access") => out.push_str(&rewritten(line, &entry)),
-                    _ => out.push_str(line),
-                }
-            }
-        } else {
-            out.push_str(&section.concat());
-            if !out.ends_with('\n') {
-                out.push('\n');
-            }
-            out.push_str(&entry);
-            out.push('\n');
-        }
-        out.push_str(&lines[span.end..].concat());
-        write_whole(path, &out)
+        write_whole(path, &with_span_entry(&text, &span, "log_access", &entry))
     }
 
     /// Removes the target file's section for `name`, every other byte kept.
@@ -259,19 +237,8 @@ impl ConfigWriter {
         let text = read_target(path)?;
         let span =
             price_source_sections::find_span(&text, id).ok_or(crate::Error::NoSuchPriceSource)?;
-        let mut lines: Vec<String> = text.split_inclusive('\n').map(str::to_owned).collect();
         let entry = format!("api_key = \"{key}\"");
-        match price_source_sections::key_line(&text, &span, "api_key") {
-            Some(at) => lines[at] = rewritten(&lines[at], &entry),
-            None => {
-                // The last entry may lack its newline when it ends the file.
-                if !lines[span.end - 1].ends_with('\n') {
-                    lines[span.end - 1].push('\n');
-                }
-                lines.insert(span.end, format!("{entry}\n"));
-            }
-        }
-        write_whole(path, &lines.concat())
+        write_whole(path, &with_span_entry(&text, &span, "api_key", &entry))
     }
 
     /// Removes the `api_key` line of the target file's section for `id`; a section with none is
@@ -498,6 +465,23 @@ fn create_folder(folder: &Path) -> crate::Result<()> {
 pub(crate) struct Span {
     pub(crate) header: usize,
     pub(crate) end: usize,
+}
+
+/// `text` with the `key` line of the section at `span` set to `entry`: the line rewritten in
+/// place, else added after the section's last entry, every other byte kept.
+fn with_span_entry(text: &str, span: &Span, key: &str, entry: &str) -> String {
+    let mut lines: Vec<String> = text.split_inclusive('\n').map(str::to_owned).collect();
+    match price_source_sections::key_line(text, span, key) {
+        Some(at) => lines[at] = rewritten(&lines[at], entry),
+        None => {
+            // The last entry may lack its newline when it ends the file.
+            if !lines[span.end - 1].ends_with('\n') {
+                lines[span.end - 1].push('\n');
+            }
+            lines.insert(span.end, format!("{entry}\n"));
+        }
+    }
+    lines.concat()
 }
 
 /// Refuses a token hash that isn't 64 hex digits, before any file is read or written.

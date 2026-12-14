@@ -5,8 +5,8 @@
 
 use gpui::{AnyElement, App, SharedString, div, prelude::*, px};
 use lib_assistant::presenter::{
-    ActivityGroup, AssistantGroup, AssistantsPane, Fact, LogAccessRow, PaneButton, PaneGroup,
-    ServerGroup,
+    ActivityGroup, AssistantGroup, AssistantsPane, Fact, LogAccessControl, LogAccessRow,
+    PaneButton, PaneGroup, ServerGroup,
 };
 
 use crate::assistant::AssistantsPage;
@@ -145,29 +145,16 @@ fn log_access_row(
         .items_center()
         .gap(px(8.0))
         .child(row.value.clone())
-        .children(row.toggle.clone().map(|event| {
-            let on = row.on;
-            div()
-                .debug_selector(|| "settings-assistants-pane-log-access".to_string())
-                .id("settings-assistants-pane-log-access")
-                .cursor_pointer()
-                .flex_none()
-                .w(px(36.0))
-                .h(px(18.0))
-                .p(px(2.0))
-                .flex()
-                .items_center()
-                .when(on, |this| this.justify_end())
-                .border_1()
-                .border_color(color::foreground(cx))
-                .when(on, |this| this.bg(color::foreground(cx)))
-                .on_click(clicks.send(event))
-                .child(div().size(px(12.0)).bg(if on {
-                    color::background(cx)
-                } else {
-                    color::foreground(cx)
-                }))
-        }));
+        .children(match &row.control {
+            LogAccessControl::Toggle(event) => Some(super::render::switch(
+                "settings-assistants-pane-log-access",
+                row.on,
+                event.clone(),
+                clicks,
+                cx,
+            )),
+            LogAccessControl::Overridden(_) => None,
+        });
     div()
         .debug_selector(|| "settings-assistants-pane-log".to_string())
         .flex()
@@ -190,13 +177,19 @@ fn log_access_row(
                 )
                 .child(value),
         )
-        .children(row.overridden.clone().map(|why| {
-            div()
-                .mt(px(4.0))
-                .text_size(px(11.0))
-                .text_color(color::muted(cx))
-                .child(why)
-        }))
+        .children(
+            match &row.control {
+                LogAccessControl::Overridden(why) => Some(why.clone()),
+                LogAccessControl::Toggle(_) => None,
+            }
+            .map(|why| {
+                div()
+                    .mt(px(4.0))
+                    .text_size(px(11.0))
+                    .text_color(color::muted(cx))
+                    .child(why)
+            }),
+        )
         .child(
             div()
                 .mt(px(4.0))

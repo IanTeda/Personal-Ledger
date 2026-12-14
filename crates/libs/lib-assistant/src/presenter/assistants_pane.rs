@@ -13,10 +13,6 @@ pub struct AssistantsPane {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "a view model of two or three groups, built once per draw and never held in bulk"
-)]
 pub enum PaneGroup {
     Assistant(AssistantGroup),
     /// In place of ASSISTANT while there are no Assistants.
@@ -84,10 +80,16 @@ pub struct LogAccessRow {
     /// `On` or `Off`, so the state is never the toggle alone.
     pub value: String,
     pub hint: String,
-    /// What a click on the toggle sends; `None` for an Override, which can't be changed here.
-    pub toggle: Option<AssistantsPageEvent>,
-    /// For an Override: why there is no toggle.
-    pub overridden: Option<String>,
+    pub control: LogAccessControl,
+}
+
+/// What the Log access row offers beside its state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LogAccessControl {
+    /// The user's own Assistant: the toggle, and what a click on it sends.
+    Toggle(AssistantsPageEvent),
+    /// An Override, which can't be changed here: why there is no toggle.
+    Overridden(String),
 }
 
 /// The server's state, port and address, with Add while no configuration file is refused.
@@ -195,8 +197,13 @@ fn log_access_row(assistant: &Assistant) -> LogAccessRow {
             msg::assistant_log_off()
         },
         hint: msg::assistant_log_hint(&assistant.name),
-        toggle: user.then(|| AssistantsPageEvent::ToggleLogAccessRow(assistant.name.clone())),
-        overridden: (!user).then(msg::assistant_log_overridden),
+        control: if user {
+            LogAccessControl::Toggle(AssistantsPageEvent::ToggleLogAccessRow(
+                assistant.name.clone(),
+            ))
+        } else {
+            LogAccessControl::Overridden(msg::assistant_log_overridden())
+        },
     }
 }
 

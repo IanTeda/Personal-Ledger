@@ -140,7 +140,13 @@ fn server_block(
                         .font_weight(FontWeight::EXTRA_BOLD)
                         .child(server.status.clone()),
                 )
-                .child(switch(server.switch_on, clicks, cx)),
+                .child(switch(
+                    "settings-assistants-switch",
+                    server.switch_on,
+                    AssistantsPageEvent::ToggleServer,
+                    clicks,
+                    cx,
+                )),
         )
         .children(server.reason.clone().map(|reason| {
             div()
@@ -223,11 +229,18 @@ fn server_row(label: &str, value: impl IntoElement, cx: &App) -> impl IntoElemen
         .child(div().flex_1().child(value))
 }
 
-/// The 36×18 switch, filled with its knob at the right while on.
-fn switch(on: bool, clicks: &PageClicks<AssistantsPage>, cx: &App) -> impl IntoElement {
+/// The 36×18 switch, `id` its element and debug selector, filled with its knob at the right
+/// while on, sending `event` on a click.
+pub(super) fn switch(
+    id: &'static str,
+    on: bool,
+    event: AssistantsPageEvent,
+    clicks: &PageClicks<AssistantsPage>,
+    cx: &App,
+) -> impl IntoElement {
     div()
-        .debug_selector(|| "settings-assistants-switch".to_string())
-        .id("settings-assistants-switch")
+        .debug_selector(|| id.to_string())
+        .id(id)
         .cursor_pointer()
         .flex_none()
         .w(px(36.0))
@@ -239,7 +252,7 @@ fn switch(on: bool, clicks: &PageClicks<AssistantsPage>, cx: &App) -> impl IntoE
         .border_1()
         .border_color(color::foreground(cx))
         .when(on, |this| this.bg(color::foreground(cx)))
-        .on_click(clicks.send(AssistantsPageEvent::ToggleServer))
+        .on_click(clicks.send(event))
         .child(div().size(px(12.0)).bg(if on {
             color::background(cx)
         } else {

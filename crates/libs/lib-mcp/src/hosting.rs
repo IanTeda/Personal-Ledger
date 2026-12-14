@@ -262,53 +262,8 @@ impl AssistantServer for Unserved {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
-    use lib_viper::assistant::{
-        ToolAccess, ToolAnnotations, ToolCall, ToolDescriptor, ToolFailure,
-    };
-    use serde_json::{Value, json};
-
     use super::*;
-
-    /// Two domains, one with a write tool.
-    struct Tools;
-
-    fn descriptor(name: &'static str, domain: &'static str, access: ToolAccess) -> ToolDescriptor {
-        ToolDescriptor {
-            name,
-            description: "A fake tool.",
-            domain,
-            access,
-            input_schema: json!({ "type": "object" }),
-            output_schema: json!({ "type": "object" }),
-            annotations: ToolAnnotations::READ,
-        }
-    }
-
-    impl AssistantToolbox for Tools {
-        fn tools(&self) -> Arc<[ToolDescriptor]> {
-            Arc::new([
-                descriptor("list_tags", "tags", ToolAccess::Read),
-                descriptor("add_tag", "tags", ToolAccess::Write),
-                descriptor("list_payees", "payees", ToolAccess::Read),
-            ])
-        }
-
-        fn call(&self, _name: &str, _arguments: Value, _ledger: Option<&Path>) -> ToolCall {
-            ToolCall::new(async { Err(ToolFailure::UnknownTool) })
-        }
-
-        fn preview(
-            &self,
-            _name: &str,
-            _arguments: Value,
-            _ledger: &Path,
-            _assistant: &str,
-        ) -> ToolCall<Option<String>> {
-            ToolCall::new(async { Err(ToolFailure::UnknownTool) })
-        }
-    }
+    use crate::test_support::LedgerTools;
 
     #[test]
     fn with_no_runtime_a_start_is_not_running_until_stopped() {
@@ -337,7 +292,7 @@ mod tests {
     #[test]
     fn the_write_channel_is_taken_once_across_clones() {
         let (_writes, calls) = write_channel();
-        let hosting = AssistantHosting::detached().with_writes(calls, Arc::new(Tools));
+        let hosting = AssistantHosting::detached().with_writes(calls, Arc::new(LedgerTools));
         let clone = hosting.clone();
         assert!(
             clone.take_writes().is_some(),
@@ -350,7 +305,7 @@ mod tests {
     #[test]
     fn a_hosting_with_writes_lists_its_toolboxs_domains() {
         let (_writes, calls) = write_channel();
-        let hosting = AssistantHosting::detached().with_writes(calls, Arc::new(Tools));
+        let hosting = AssistantHosting::detached().with_writes(calls, Arc::new(LedgerTools));
         let domain = |key: &str, writes| AssistantDomain {
             key: key.into(),
             writes,

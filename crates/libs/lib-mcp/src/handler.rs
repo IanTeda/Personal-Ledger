@@ -141,17 +141,13 @@ impl Handler {
         let Some(_slot) = self.slot(tool).await else {
             return Some(failed(&ToolFailure::Busy).into());
         };
-        match self
-            .0
-            .served
-            .ledger()
-            .call(tool.name, arguments, ledger.as_deref())
-            .await
-        {
-            Ok(result) => Some(CallToolResult::structured(result).into()),
-            Err(ToolFailure::UnknownTool) => None,
-            Err(failure) => Some(failed(&failure).into()),
-        }
+        answered(
+            self.0
+                .served
+                .ledger()
+                .call(tool.name, arguments, ledger.as_deref())
+                .await,
+        )
     }
 
     /// A write tool's result, or the approval its Assistant's host is asked for first.
@@ -313,11 +309,7 @@ impl Handler {
         if let Some(ledger_use) = ledger_use {
             ledger_use.device_only();
         }
-        match device.call(tool.name, arguments).await {
-            Ok(result) => Some(CallToolResult::structured(result).into()),
-            Err(ToolFailure::UnknownTool) => None,
-            Err(failure) => Some(failed(&failure).into()),
-        }
+        answered(device.call(tool.name, arguments).await)
     }
 
     /// A snapshot slot, waiting up to the slot wait for one; none when the wait runs out.
@@ -337,6 +329,16 @@ impl Handler {
                 None
             }
         }
+    }
+}
+
+/// A tool's answer to the Assistant: its result, its failure, or none for a tool the toolbox
+/// doesn't know, which is answered as for a tool not on the list.
+fn answered(result: Result<Value, ToolFailure>) -> Option<CallToolResponse> {
+    match result {
+        Ok(result) => Some(CallToolResult::structured(result).into()),
+        Err(ToolFailure::UnknownTool) => None,
+        Err(failure) => Some(failed(&failure).into()),
     }
 }
 

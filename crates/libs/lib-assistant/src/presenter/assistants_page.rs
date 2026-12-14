@@ -950,7 +950,7 @@ fn load_error_text(error: &Error) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::super::assistants_pane::{Fact, PaneGroup};
+    use super::super::assistants_pane::{Fact, LogAccessControl, PaneGroup};
     use super::super::test_support::{Fakes, fakes};
     use super::*;
     use crate::fake::RecordingRouter;
@@ -1914,7 +1914,12 @@ mod tests {
             "{}",
             off.hint
         );
-        let toggle = off.toggle.expect("the user's own Assistant has a toggle");
+        let LogAccessControl::Toggle(toggle) = off.control else {
+            panic!(
+                "the user's own Assistant has a toggle, not {:?}",
+                off.control
+            );
+        };
         assert_eq!(
             toggle,
             AssistantsPageEvent::ToggleLogAccessRow("Claude Code".into())
@@ -1931,10 +1936,9 @@ mod tests {
 
         page.send(AssistantsPageEvent::Move(Step::Next));
         let overridden = row(&page);
-        assert_eq!(overridden.toggle, None);
         assert_eq!(
-            overridden.overridden.as_deref(),
-            Some("Set by an Override: change it in that file.")
+            overridden.control,
+            LogAccessControl::Overridden("Set by an Override: change it in that file.".into())
         );
     }
 

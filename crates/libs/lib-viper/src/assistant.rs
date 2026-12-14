@@ -211,6 +211,14 @@ pub enum ToolFailure {
     CantApprove,
 }
 
+impl From<crate::Error> for ToolFailure {
+    /// Arguments that don't decode carry the decoder's own detail, so the model can correct its
+    /// call.
+    fn from(crate::Error::ToolJson(error): crate::Error) -> Self {
+        Self::BadArguments(error.to_string())
+    }
+}
+
 /// A tool call in flight, resolving to its result, by default as JSON, or why it has none. A named
 /// future rather than a bare boxed one, so the failure it carries is the toolbox's own
 /// [`ToolFailure`] through `Future`'s fixed signature (ADR-0060).
@@ -322,10 +330,7 @@ impl<P: Send + Sync + 'static> DeviceToolbox for DeviceTools<P> {
                         today: self.clock.today(),
                     },
                 )
-                // The decoder's own detail, so the model can correct its call.
-                .map_err(|crate::Error::ToolJson(error)| {
-                    ToolFailure::BadArguments(error.to_string())
-                }),
+                .map_err(ToolFailure::from),
         };
         ToolCall::new(async move { answer })
     }
@@ -488,10 +493,7 @@ impl<P: ?Sized + 'static> AssistantWrite<P> {
                       context: ToolContext,
                       wording: Wording<'_>|
                       -> Ran {
-                    // The decoder's own detail, so the model can correct its call.
-                    let input = decode(arguments).map_err(|crate::Error::ToolJson(error)| {
-                        ToolFailure::BadArguments(error.to_string())
-                    })?;
+                    let input = decode(arguments)?;
                     let change = handler(ports, input, context, wording)
                         .map_err(|refused| ToolFailure::Refused(refusal(&refused)))?;
                     let changed = change.label.is_some();

@@ -23,6 +23,8 @@ mod handler;
 mod hosting;
 mod served;
 mod server;
+#[cfg(test)]
+mod test_support;
 mod used;
 mod write;
 

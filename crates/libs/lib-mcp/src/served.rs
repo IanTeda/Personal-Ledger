@@ -149,58 +149,12 @@ impl ServedTools {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
     use lib_assistant::Access;
-    use lib_viper::assistant::{ToolAccess, ToolAnnotations, ToolCall};
-    use serde_json::{Value, json};
+    use lib_viper::assistant::{ToolAccess, ToolCall};
+    use serde_json::Value;
 
     use super::*;
-
-    fn descriptor(name: &'static str, domain: &'static str, access: ToolAccess) -> ToolDescriptor {
-        ToolDescriptor {
-            name,
-            description: "A fake tool.",
-            domain,
-            access,
-            input_schema: json!({ "type": "object" }),
-            output_schema: json!({ "type": "object" }),
-            annotations: ToolAnnotations::READ,
-        }
-    }
-
-    /// Two Ledger domains, one with a write tool.
-    struct LedgerTools(Vec<ToolDescriptor>);
-
-    impl Default for LedgerTools {
-        fn default() -> Self {
-            Self(vec![
-                descriptor("list_tags", "tags", ToolAccess::Read),
-                descriptor("add_tag", "tags", ToolAccess::Write),
-                descriptor("list_payees", "payees", ToolAccess::Read),
-            ])
-        }
-    }
-
-    impl AssistantToolbox for LedgerTools {
-        fn tools(&self) -> Arc<[ToolDescriptor]> {
-            self.0.clone().into()
-        }
-
-        fn call(&self, _name: &str, _arguments: Value, _ledger: Option<&Path>) -> ToolCall {
-            ToolCall::new(async { Err(ToolFailure::UnknownTool) })
-        }
-
-        fn preview(
-            &self,
-            _name: &str,
-            _arguments: Value,
-            _ledger: &Path,
-            _assistant: &str,
-        ) -> ToolCall<Option<String>> {
-            ToolCall::new(async { Err(ToolFailure::UnknownTool) })
-        }
-    }
+    use crate::test_support::{LedgerTools, descriptor};
 
     /// The device's log tool.
     struct DeviceTools(Vec<ToolDescriptor>);
@@ -223,7 +177,7 @@ mod tests {
 
     fn served() -> ServedTools {
         ServedTools::new(
-            Arc::new(LedgerTools::default()),
+            Arc::new(LedgerTools),
             Some(Arc::new(DeviceTools::default())),
         )
     }
@@ -290,7 +244,7 @@ mod tests {
 
     #[test]
     fn with_no_device_toolbox_only_the_ledgers_tools_are_seen() {
-        let served = ServedTools::new(Arc::new(LedgerTools::default()), None);
+        let served = ServedTools::new(Arc::new(LedgerTools), None);
         assert_eq!(
             names(&served.visible(&Grant::NoLedger, LOG_ON)),
             ["list_tags", "add_tag", "list_payees"]
@@ -329,7 +283,7 @@ mod tests {
     #[should_panic(expected = "the tool `list_tags` is in both")]
     fn a_name_in_both_toolboxes_is_refused() {
         ServedTools::new(
-            Arc::new(LedgerTools::default()),
+            Arc::new(LedgerTools),
             Some(Arc::new(DeviceTools(vec![descriptor(
                 "list_tags",
                 "logs",
