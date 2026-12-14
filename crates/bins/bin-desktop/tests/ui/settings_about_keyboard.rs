@@ -1,5 +1,5 @@
 //! The Settings About page driven by keys. About has no controls, but `l` and `enter` on the
-//! index open it like any page, the index being Settings' resting view. The checks cover reaching the page, the
+//! index open it like any page, the index being the list every page opens from. The checks cover reaching the page, the
 //! last of THIS DEVICE, the keys that must leave it unchanged, `j` crossing on into THIS LEDGER,
 //! and `esc` returning focus to the index from a page that has it. State is read back from `Root`.
 

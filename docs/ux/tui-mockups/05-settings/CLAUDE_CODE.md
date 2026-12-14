@@ -144,7 +144,7 @@ Done when:
 - With no Ledger open, `g s` and `:settings` open Settings on the index page (Stage 8; it was the remembered page if a this device page, else General); this ledger rows draw dim, and `enter`, `[` / `]`, the picker or `:settings <page>` onto one answer `No Ledger open: :open or :new first` on the status line.
 - Render and key tests cover the grouped index, the picker order, General and the refusal.
 
-## Stage 8 — The Settings index is the resting view
+## Stage 8 — The Settings index is where Settings opens
 
 **Files:** `src/view/settings/{mod,index,keys,pane}.rs`, `i18n/` (`settings.ftl`)
 **Spec:** README § *Overview*, § *Large and X-Large: the index page and the docked index*, § *Keyboard*; cards TUI-047, TUI-051, TUI-059, TUI-060; Desktop cards DESKTOP-119, DESKTOP-181, DESKTOP-182 (`../../desktop-mockups/16-settings/`)

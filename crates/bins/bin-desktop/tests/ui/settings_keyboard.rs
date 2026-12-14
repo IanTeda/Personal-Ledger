@@ -1027,7 +1027,9 @@ fn with_no_ledger_open_the_pane_follows_the_cursor_through_the_this_device_pages
 }
 
 #[gpui::test]
-fn a_reveal_into_a_settings_page_from_another_view_is_no_stop_of_its_own(app: &mut TestAppContext) {
+fn a_reveal_into_a_settings_page_from_another_view_is_no_place_of_its_own(
+    app: &mut TestAppContext,
+) {
     let mut ui = Harness::new(app);
     // A Settings place left earlier must not be recorded between Documents and the page.
     ui.press("g s j enter");

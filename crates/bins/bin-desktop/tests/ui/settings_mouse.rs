@@ -1,4 +1,4 @@
-//! The Settings View driven by clicks, across its pages: the Settings index, the resting view at
+//! The Settings View driven by clicks, across its pages: the Settings index, at
 //! every Window Size, the docked index at Large and X-Large, and the Medium picker. Each page's own clicks are in its `settings_<page>_mouse.rs`. Only elements tagged
 //! with `debug_selector` are clicked; state is read back from `Root`.
 

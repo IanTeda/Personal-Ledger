@@ -906,7 +906,7 @@ mod tests {
         assert_eq!(model.scope_note, "this device");
         assert!(
             model.index_page,
-            "the index is the resting view, docked or not"
+            "the index is the list of every page, docked or not"
         );
         assert_eq!(model.picker, None);
     }
@@ -1353,7 +1353,7 @@ mod tests {
         assert_eq!(
             frame.focus(),
             SettingsFocus::Page,
-            "with the index the resting view, About shows only when opened"
+            "with the index shown, About shows only when opened"
         );
         assert!(!frame.view_model().index_page);
     }
