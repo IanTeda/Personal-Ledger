@@ -595,11 +595,8 @@ fn active_page<'a>(
 /// The person arrived on `view` as `arrival` says (#1955). A new noun's view is a different
 /// (usually much shorter) length -- carrying over the old scroll offset could leave it scrolled past
 /// all its content, rendering blank -- so every arrival starts scrolled to the top. The View is then
-/// cued: told it is entered (`PageCue::Entered`), so it can reset its own scroll and focus, for an
-/// arrival on another noun or one that opens what it shows, which Settings resumes nothing for;
-/// entered then re-entered (`PageCue::Reentered`) for a jump onto the noun showing, which sends
-/// Settings home to its index; and for a Back or Forward onto a place in Settings, the frame
-/// restores it. The Import step is the Transactions destination's second View: entering it closes
+/// cued with `PageCue::Arrived(arrival)`, so it can reset its own scroll and focus; Settings
+/// maps the arrival to resuming, going home to its index, restoring a place or nothing. The Import step is the Transactions destination's second View: entering it closes
 /// the step, so the list it uncovers is told too.
 pub(super) fn arrive(
     view_x_scroll_handle: &ScrollHandle,
@@ -617,24 +614,12 @@ pub(super) fn arrive(
             settings.update(cx, |settings, cx| settings.left(cx));
         });
     }
-    if let Arrival::Returned(place) = arrival {
-        settings.update(cx, |view, cx| view.restore(place, cx));
-        return;
-    }
-    let opening_settings =
-        matches!(arrival, Arrival::Opening(_)) && matches!(view, ActiveView::Settings(_));
     let views = open.map(|open| &open.views);
-    let page = active::page(view, views, settings);
-    if let Some(page) = page
-        && !opening_settings
-    {
-        page.cue(PageCue::Entered, cx);
+    if let Some(page) = active::page(view, views, settings) {
+        page.cue(PageCue::Arrived(arrival), cx);
     }
     if let (ActiveView::Import, Some(views)) = (view, views) {
-        views.transactions.cue(PageCue::Entered, cx);
-    }
-    if let (Arrival::Reentered(_), Some(page)) = (arrival, page) {
-        page.cue(PageCue::Reentered, cx);
+        views.transactions.cue(PageCue::Arrived(arrival), cx);
     }
 }
 

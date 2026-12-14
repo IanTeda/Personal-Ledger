@@ -100,7 +100,7 @@ impl PageView for BillsPagePresenter {
     /// record handed off from another View is shown.
     fn cued(cue: PageCue) -> Option<BillsPageEvent> {
         match cue {
-            PageCue::Entered => Some(BillsPageEvent::Entered),
+            PageCue::Arrived(_) => Some(BillsPageEvent::Entered),
             PageCue::Reveal(reveal) => match reveal {
                 Reveal::BillEntry(id) => Some(BillsPageEvent::RevealEntry(id)),
                 Reveal::BillPlan(id) => Some(BillsPageEvent::RevealPlan(id)),
@@ -108,7 +108,7 @@ impl PageView for BillsPagePresenter {
                 Reveal::Account(_) | Reveal::Payee(_) | Reveal::PriceSource(_) => None,
             },
             PageCue::LedgerChanged => Some(BillsPageEvent::LedgerChanged),
-            PageCue::Framed(_) | PageCue::Focused(_) | PageCue::Reentered => None,
+            PageCue::Framed(_) | PageCue::Focused(_) => None,
         }
     }
 

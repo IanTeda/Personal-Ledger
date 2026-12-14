@@ -164,7 +164,7 @@ impl PageView for TransactionsPagePresenter {
 
     /// A Search or popover left open when the page was left doesn't come back with it.
     fn cued(cue: PageCue) -> Option<TransactionsPageEvent> {
-        matches!(cue, PageCue::Entered).then_some(TransactionsPageEvent::Entered)
+        matches!(cue, PageCue::Arrived(_)).then_some(TransactionsPageEvent::Entered)
     }
 
     /// The `?` cheat-sheet's Transactions group: the keys the status line shows.

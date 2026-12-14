@@ -28,7 +28,7 @@ impl PageView for PermissionsPagePresenter {
     /// Settings › AI assistants since.
     fn cued(cue: PageCue) -> Option<PermissionsPageEvent> {
         match cue {
-            PageCue::Entered => Some(PermissionsPageEvent::Reload),
+            PageCue::Arrived(_) => Some(PermissionsPageEvent::Reload),
             _ => None,
         }
     }

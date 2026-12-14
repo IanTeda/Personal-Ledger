@@ -17,9 +17,11 @@
 //! [`PresenterPage`] is how [`PageClicks`] reaches the page, for the generic page as for the
 //! hand-written ones. A Settings page is a [`SettingsPageView`] too, naming its place in the index.
 
+use crate::settings::SettingsPlace;
 use gpui::{AnyElement, App, Context, Entity, EventEmitter, Keystroke, Pixels, Point};
 use gpui::{IntoElement as _, Render, Subscription, Window};
 use lib_database::Domain;
+use lib_shell::Arrival;
 use lib_viper::keymap::ArgumentValue;
 use lib_viper::presenter::{PageMode, PagePresenter, TextKey};
 use lib_viper::text_field::TextEdit;
@@ -185,13 +187,12 @@ pub trait PageView: PagePresenter + Sized + 'static {
 /// runs from the host to the page, the other way to the Presenter's `<Domain>PageEvent`.
 #[derive(Debug, Clone, Copy)]
 pub enum PageCue {
-    /// The page has just become the destination, its widget state reset. Not an input of its own:
-    /// entering writes nothing, and the navigation that entered the page is the input, or follows
-    /// a hand-off's, whose commit has landed.
-    Entered,
-    /// The Shell jumped onto the page while it already showed, after [`Self::Entered`]: only
-    /// Settings acts on it, going home to its index; every other page takes it as nothing.
-    Reentered,
+    /// The page has just become the destination, its widget state reset, and how the person
+    /// arrived is the Shell's [`Arrival`]: every page but Settings takes any of its kinds alike,
+    /// Settings maps each to its own meaning. Not an input of its own: arriving writes nothing, and
+    /// the navigation that arrived on the page is the input, or follows a hand-off's, whose commit
+    /// has landed.
+    Arrived(Arrival<SettingsPlace>),
     /// A domain in [`PageView::REPAINTS`] changed, ahead of the page's repaint, for a Presenter
     /// that keeps what it read until told. Sent only by [`ModulePage`]'s own Announcer
     /// subscription, never by a host; a page that translates it to `None` only repaints.
@@ -412,7 +413,7 @@ impl<P: PageView> ModulePage<P> {
     }
 
     /// What the host tells the page, handed to the Presenter as [`PageView::cued`]'s event if it
-    /// takes it. On [`PageCue::Entered`] the widget state starts afresh (scrolled to the top) and
+    /// takes it. On [`PageCue::Arrived`] the widget state starts afresh (scrolled to the top) and
     /// the page redraws, even when it has no event for it; on [`PageCue::Focused`] the page notes
     /// the focus its own rings follow. A [`PageCue::Reveal`] is sent as an input, joining the
     /// hand-off's; the others are [`Self::told`], outside any input, committing nothing.
@@ -420,7 +421,7 @@ impl<P: PageView> ModulePage<P> {
         // The host's half first: what the page keeps of the cue itself, whether the cue is an
         // input, and whether it redraws with no event.
         let (input, redraws) = match cue {
-            PageCue::Entered => {
+            PageCue::Arrived(_) => {
                 self.widgets = P::Widgets::default();
                 (false, true)
             }
@@ -429,7 +430,7 @@ impl<P: PageView> ModulePage<P> {
                 (false, false)
             }
             PageCue::Reveal(_) => (true, false),
-            PageCue::LedgerChanged | PageCue::Framed(_) | PageCue::Reentered => (false, false),
+            PageCue::LedgerChanged | PageCue::Framed(_) => (false, false),
         };
         match P::cued(cue).filter(|event| self.presenter.takes(event)) {
             Some(event) if input => self.send(event, cx),

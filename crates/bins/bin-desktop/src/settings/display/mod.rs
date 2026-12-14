@@ -67,8 +67,7 @@ impl PageView for DisplayPresenter {
     fn cued(cue: PageCue) -> Option<DisplayEvent> {
         match cue {
             PageCue::Focused(focused) => Some(DisplayEvent::Focused(focused)),
-            PageCue::Entered
-            | PageCue::Reentered
+            PageCue::Arrived(_)
             | PageCue::LedgerChanged
             | PageCue::Framed(_)
             | PageCue::Reveal(_) => None,

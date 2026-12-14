@@ -79,7 +79,7 @@ impl PageView for ImportStepPresenter {
 
     /// A step left open when Transactions was left doesn't come back with it.
     fn cued(cue: PageCue) -> Option<ImportEvent> {
-        matches!(cue, PageCue::Entered).then_some(ImportEvent::Leave)
+        matches!(cue, PageCue::Arrived(_)).then_some(ImportEvent::Leave)
     }
 
     fn render(

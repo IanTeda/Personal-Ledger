@@ -818,16 +818,18 @@ impl PageHandle for Entity<SettingsView> {
         self.update(cx, |view, cx| view.leftover_key(keystroke, cx))
     }
 
-    /// Entering resumes what showed when Settings was left, and re-entering goes home to the
-    /// index; a reveal opens the page that owns the record; the focus is
+    /// An arrival resumes what showed when Settings was left, a jump onto it goes home to the
+    /// index, a Back or Forward restores its place and an opening resumes nothing; a reveal opens the page that owns the record; the focus is
     /// the View zone's. `Framed`'s Window Size is handed on to every page only as it changes
     /// ([`SettingsView::set_window_size`]), since `Root` frames its active page on every draw. A
     /// Ledger change reaches each page through its own subscription, so the frame has nothing to do
     /// on one.
     fn cue(&self, cue: PageCue, cx: &mut App) {
         self.update(cx, |view, cx| match cue {
-            PageCue::Entered => view.on_enter(cx),
-            PageCue::Reentered => view.go_home(cx),
+            PageCue::Arrived(lib_shell::Arrival::Entered(_)) => view.on_enter(cx),
+            PageCue::Arrived(lib_shell::Arrival::Reentered(_)) => view.go_home(cx),
+            PageCue::Arrived(lib_shell::Arrival::Returned(place)) => view.restore(place, cx),
+            PageCue::Arrived(lib_shell::Arrival::Opening(_)) => {}
             PageCue::Reveal(reveal) => view.reveal(reveal, cx),
             PageCue::Focused(focused) => view.set_zone_focused(focused),
             PageCue::Framed(window_size) => view.set_window_size(window_size, cx),
