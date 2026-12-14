@@ -65,18 +65,19 @@ impl<S> Trail<S> {
     }
 
     /// Back from `here`, which Forward then returns to. The place to land on, `None` when there's
-    /// nowhere to go back to, leaving the Trail as it was.
-    pub fn back(&mut self, here: Place<S>) -> Option<Place<S>> {
+    /// nowhere to go back to, leaving the Trail as it was. `here` is asked only for a step, since
+    /// for Settings it is a live read of the Client's frame (#1975).
+    pub fn back(&mut self, here: impl FnOnce() -> Place<S>) -> Option<Place<S>> {
         let place = self.back.pop()?;
-        self.forward.push(here);
+        self.forward.push(here());
         Some(place)
     }
 
     /// Forward from `here`, undoing the last [`Self::back`]. The place to land on, `None` once
-    /// nothing is ahead.
-    pub fn forward(&mut self, here: Place<S>) -> Option<Place<S>> {
+    /// nothing is ahead. `here` is asked only for a step, as for [`Self::back`].
+    pub fn forward(&mut self, here: impl FnOnce() -> Place<S>) -> Option<Place<S>> {
         let place = self.forward.pop()?;
-        self.back.push(here);
+        self.back.push(here());
         Some(place)
     }
 
@@ -116,28 +117,28 @@ mod tests {
         trail.record(Place::Settings(Page::General));
 
         assert_eq!(
-            trail.back(Place::Noun(Noun::Bills)),
+            trail.back(|| Place::Noun(Noun::Bills)),
             Some(Place::Settings(Page::General))
         );
         assert_eq!(
-            trail.back(Place::Settings(Page::Units)),
+            trail.back(|| Place::Settings(Page::Units)),
             Some(Place::Noun(Noun::Dashboard))
         );
-        assert_eq!(trail.back(Place::Noun(Noun::Dashboard)), None);
+        assert_eq!(trail.back(|| Place::Noun(Noun::Dashboard)), None);
         assert!(!trail.can_go_back());
 
         assert_eq!(
-            trail.forward(Place::Noun(Noun::Dashboard)),
+            trail.forward(|| Place::Noun(Noun::Dashboard)),
             Some(Place::Settings(Page::Units)),
             "Back recorded the place it left for Forward"
         );
         assert_eq!(
-            trail.forward(Place::Settings(Page::General)),
+            trail.forward(|| Place::Settings(Page::General)),
             Some(Place::Noun(Noun::Bills))
         );
-        assert_eq!(trail.forward(Place::Noun(Noun::Bills)), None);
+        assert_eq!(trail.forward(|| Place::Noun(Noun::Bills)), None);
         assert_eq!(
-            trail.back(Place::Noun(Noun::Bills)),
+            trail.back(|| Place::Noun(Noun::Bills)),
             Some(Place::Settings(Page::General)),
             "Forward recorded the place it left for Back"
         );
@@ -147,13 +148,13 @@ mod tests {
     fn recording_drops_forward() {
         let mut trail = Trail::default();
         trail.record(Place::Noun(Noun::Dashboard));
-        trail.back(Place::Noun(Noun::Bills));
+        trail.back(|| Place::Noun(Noun::Bills));
         assert!(trail.can_go_forward());
 
         trail.record(Place::Noun(Noun::Dashboard));
 
         assert!(!trail.can_go_forward());
-        assert_eq!(trail.forward(Place::Noun(Noun::Budgets)), None);
+        assert_eq!(trail.forward(|| Place::Noun(Noun::Budgets)), None);
     }
 
     #[test]
@@ -167,7 +168,7 @@ mod tests {
 
         let mut oldest = None;
         let mut steps = 0;
-        while let Some(place) = trail.back(Place::Noun(Noun::Reports)) {
+        while let Some(place) = trail.back(|| Place::Noun(Noun::Reports)) {
             oldest = Some(place);
             steps += 1;
         }
@@ -183,13 +184,13 @@ mod tests {
     fn a_move_in_settings_records_the_place_left() {
         let mut trail = Trail::default();
         trail.record(Place::Noun(Noun::Dashboard));
-        trail.back(Place::Noun(Noun::Bills));
+        trail.back(|| Place::Noun(Noun::Bills));
 
         trail.settings_moved(Page::Units);
 
         assert!(!trail.can_go_forward());
         assert_eq!(
-            trail.back(Place::Settings(Page::General)),
+            trail.back(|| Place::Settings(Page::General)),
             Some(Place::Settings(Page::Units))
         );
     }
@@ -199,7 +200,7 @@ mod tests {
         let mut trail = Trail::default();
         trail.record(Place::Noun(Noun::Dashboard));
         trail.record(Place::Noun(Noun::Bills));
-        trail.back(Place::Noun(Noun::Reports));
+        trail.back(|| Place::Noun(Noun::Reports));
 
         trail.forget();
 

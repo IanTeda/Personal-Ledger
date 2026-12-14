@@ -865,18 +865,19 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy> ShellPresenter<P,
 
     /// Where the person is now, as the Trail holds it: for Settings, the place in it the Client's
     /// Settings frame reads, the only time the Shell asks it (#1961).
-    fn here<R: ShellRouter<SettingsPlace = S> + ?Sized>(&self, router: &R) -> Place<S> {
-        if self.nav.noun() == Noun::Settings {
+    /// Takes `nav` rather than `self`, so the Trail can ask it lazily while it is borrowed.
+    fn here<R: ShellRouter<SettingsPlace = S> + ?Sized>(nav: &NavState, router: &R) -> Place<S> {
+        if nav.noun() == Noun::Settings {
             Place::Settings(router.settings_place())
         } else {
-            Place::Noun(self.nav.noun())
+            Place::Noun(nav.noun())
         }
     }
 
     /// Shows `noun`, recording the place left for Back when it is another noun's.
     fn step_to<R: ShellRouter<SettingsPlace = S> + ?Sized>(&mut self, noun: Noun, router: &R) {
         if noun != self.nav.noun() {
-            let here = self.here(router);
+            let here = Self::here(&self.nav, router);
             self.trail.record(here);
         }
         self.nav.set_noun(noun);
@@ -992,8 +993,8 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy> ShellPresenter<P,
     /// reading the place in Settings through `router` only for a step that leaves it or steps from
     /// it: the one door every arrival on a View goes through, each input arriving at most once
     /// ([`ShellRouter::arrive`]). A show or browse-commit arrives only on another noun; a Back or
-    /// Forward arrives on every step it takes, and with nowhere to go does nothing; a Reveal and a
-    /// Land always arrive. Whether the noun showing changed.
+    /// Forward arrives on every step it takes, and with nowhere to go does nothing; a Reveal always
+    /// arrives, and a Land does from another noun (onto Settings showing it is a Show of it). Whether the noun showing changed.
     pub fn navigate<R: ShellRouter<SettingsPlace = S> + ?Sized>(
         &mut self,
         input: NavInput<S>,
@@ -1016,16 +1017,9 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy> ShellPresenter<P,
                 return self.nav.noun() != before;
             }
             NavInput::Back | NavInput::Forward => {
-                // With no step to take, nothing is read and nothing changes: the place in
-                // Settings is read only when there is a step to record it for (#1975).
-                let steps = match input {
-                    NavInput::Back => self.trail.can_go_back(),
-                    _ => self.trail.can_go_forward(),
-                };
-                if !steps {
-                    return false;
-                }
-                let here = self.here(router);
+                // With no step to take, the Trail asks for no place and nothing changes: the place
+                // in Settings is read only when there is a step to record it for (#1975).
+                let here = || Self::here(&self.nav, &*router);
                 let landed = match input {
                     NavInput::Back => self.trail.back(here),
                     _ => self.trail.forward(here),

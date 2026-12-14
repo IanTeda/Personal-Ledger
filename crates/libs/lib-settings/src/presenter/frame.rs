@@ -403,16 +403,6 @@ impl SettingsFramePresenter {
         }
     }
 
-    /// `page`, or General when it can't show now (a This Ledger page with no Ledger open), for a
-    /// restore that keeps the index's cursor.
-    fn showable(&self, page: SettingsPage) -> SettingsPage {
-        if self.can_show(page) {
-            page
-        } else {
-            SettingsPage::General
-        }
-    }
-
     /// The `esc` that returns a page to the index.
     fn back_hint(&self) -> Hint {
         Hint::new(self.back_chord.clone(), msg::settings_hint_settings())
@@ -589,7 +579,7 @@ impl SettingsFramePresenter {
                     self.open_picker(router);
                 }
             }
-            SettingsFrameEvent::ClickPicker(page) => opened = self.pick(page, router),
+            SettingsFrameEvent::ClickPicker(page) => opened = self.open_page(page, router),
             // A This Ledger page with no Ledger open resumes as `Resumed` does: the index on
             // General, its cursor there.
             SettingsFrameEvent::Restore(SettingsPlace::Page(page)) => {
@@ -597,9 +587,9 @@ impl SettingsFramePresenter {
                 self.resume(router);
             }
             SettingsFrameEvent::Restore(SettingsPlace::Index(page)) => {
-                self.close_picker(router);
-                self.selected = self.showable(page);
+                self.selected = page;
                 self.focus = SettingsFocus::Index;
+                self.resume(router);
             }
             SettingsFrameEvent::LedgerOpened => self.ledger_open = true,
             SettingsFrameEvent::LedgerClosed => {
@@ -718,16 +708,6 @@ impl SettingsFramePresenter {
         }
     }
 
-    /// Straight to `page` from the picker. A refused page leaves the picker open. Whether `page`
-    /// now shows.
-    fn pick(&mut self, page: SettingsPage, router: &mut dyn SettingsRouter) -> bool {
-        if !self.allowed(page, router) {
-            return false;
-        }
-        self.close_picker(router);
-        self.open_page(page, router)
-    }
-
     /// A key while the picker is open: the moves step its highlight through the matches, `enter`
     /// opens it, `back` closes it, and every other key is swallowed. Whether it opened a page.
     fn picker_key(&mut self, event: SettingsFrameEvent, router: &mut dyn SettingsRouter) -> bool {
@@ -742,9 +722,9 @@ impl SettingsFramePresenter {
                 }
                 false
             }
-            SettingsFrameEvent::Select => {
-                picker.chosen().is_some_and(|page| self.pick(page, router))
-            }
+            SettingsFrameEvent::Select => picker
+                .chosen()
+                .is_some_and(|page| self.open_page(page, router)),
             SettingsFrameEvent::Back => {
                 self.close_picker(router);
                 false
