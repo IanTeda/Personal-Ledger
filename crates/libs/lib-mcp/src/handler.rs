@@ -22,12 +22,8 @@ use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
 use axum::http::request::Parts;
-use lib_assistant::{
-    Approval, AssistantPermission, PermissionReader, no_permission_message, tool_failure_message,
-};
-use lib_viper::assistant::{
-    AssistantToolbox, DeviceToolbox, ToolAccess, ToolDescriptor, ToolFailure,
-};
+use lib_assistant::{Approval, PermissionReader, no_permission_message, tool_failure_message};
+use lib_viper::assistant::{DeviceToolbox, ToolAccess, ToolDescriptor, ToolFailure};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
     InitializeRequestParams, InitializeResult, InputResponses, JsonObject, ListToolsResult,
@@ -40,6 +36,7 @@ use tokio::sync::Semaphore;
 
 use crate::approval::{Approvals, Retry, can_elicit};
 use crate::auth::Caller;
+use crate::served::{Grant, Route, ServedTools};
 use crate::used::LedgerUse;
 use crate::write::{WriteCall, WriteSender};
 
@@ -49,12 +46,11 @@ pub(crate) const SNAPSHOT_SLOTS: usize = 4;
 /// How long a call waits for a snapshot slot before it is refused as busy (#1767).
 pub(crate) const SLOT_WAIT: Duration = Duration::from_secs(10);
 
-/// What every request's handler shares: the tools, the open Ledger, the snapshot slots and the
+/// What every request's handler shares: the served tool set, the open Ledger, the snapshot slots and the
 /// channel writes go to the Client's main thread on.
 pub(crate) struct Tools {
-    pub(crate) toolbox: Arc<dyn AssistantToolbox>,
-    /// The device's tools, none on a Client that offers none (ADR-0079).
-    pub(crate) device: Option<Arc<dyn DeviceToolbox>>,
+    /// The Ledger's tools and the device's, which list, gate and route every call (ADR-0079).
+    pub(crate) served: ServedTools,
     /// Where each request's Assistant Permission is read from (ADR-0076).
     pub(crate) permissions: Arc<dyn PermissionReader>,
     pub(crate) ledger: RwLock<Option<PathBuf>>,
@@ -84,30 +80,11 @@ pub(crate) struct Asking {
     pub(crate) responses: Option<InputResponses>,
 }
 
-/// What the calling Assistant may do on this request, as the Open Ledger's Permission says.
-enum Grant {
-    /// No Ledger is open, so there is no Permission to read: every tool is listed, and a call
-    /// answers that no Ledger is open.
-    NoLedger,
-    /// The Open Ledger's Permission for the Assistant, read for this request.
-    Permitted(PathBuf, AssistantPermission),
-    /// The Open Ledger gives the Assistant no Permission: no tool, and the Message on every call.
-    Denied,
-    /// The Permission couldn't be read: no tool, and the failure on every call.
-    Unread(ToolFailure),
-}
-
 /// The `rmcp` handler, built afresh for each request.
 #[derive(Clone)]
 pub(crate) struct Handler(pub(crate) Arc<Tools>);
 
 impl Handler {
-    /// Whether `permission` lets its Assistant see `tool`: a read tool of a domain at Read or Read
-    /// & write, a write tool only at Read & write.
-    fn sees(permission: &AssistantPermission, tool: &ToolDescriptor) -> bool {
-        permission.levels.get(tool.domain).allows(tool.access)
-    }
-
     /// What `caller` may do on this request: the Open Ledger's Permission for its name, read now,
     /// so a change the Permissions page made applies from the next request.
     async fn grant(&self, caller: &Caller) -> Grant {
@@ -166,7 +143,8 @@ impl Handler {
         };
         match self
             .0
-            .toolbox
+            .served
+            .ledger()
             .call(tool.name, arguments, ledger.as_deref())
             .await
         {
@@ -222,7 +200,8 @@ impl Handler {
             None => Err(ToolFailure::Busy),
             Some(_slot) => {
                 self.0
-                    .toolbox
+                    .served
+                    .ledger()
                     .preview(tool.name, arguments.clone(), ledger, &caller.name)
                     .await
             }
@@ -322,42 +301,14 @@ impl Handler {
         }
     }
 
-    /// The device's tools `caller`'s device settings let it see, in the list's order.
-    fn device_tools(&self, caller: &Caller) -> Vec<ToolDescriptor> {
-        self.0.device.as_ref().map_or_else(Vec::new, |device| {
-            device
-                .tools()
-                .iter()
-                .filter(|tool| caller.device.sees(tool))
-                .cloned()
-                .collect()
-        })
-    }
-
-    /// The device's tool named `name` and the toolbox it is in, none when no device tool has it.
-    fn device_tool(&self, name: &str) -> Option<(&Arc<dyn DeviceToolbox>, ToolDescriptor)> {
-        let device = self.0.device.as_ref()?;
-        let tool = device
-            .tools()
-            .iter()
-            .find(|tool| tool.name == name)?
-            .clone();
-        Some((device, tool))
-    }
-
-    /// A device tool's result, or none, answered as for a tool not on the list, when `caller`'s
-    /// device settings withhold it or the toolbox doesn't know it. It reads no Ledger, so the
-    /// request is marked as no use of one.
+    /// A device tool's result, or none, answered as for a tool not on the list, when the toolbox
+    /// doesn't know it. It reads no Ledger, so the request is marked as no use of one.
     async fn device_call(
-        caller: &Caller,
         device: &Arc<dyn DeviceToolbox>,
         tool: &ToolDescriptor,
         arguments: Value,
         ledger_use: Option<LedgerUse>,
     ) -> Option<CallToolResponse> {
-        if !caller.device.sees(tool) {
-            return None;
-        }
         tracing::debug!(tool = tool.name, "An Assistant called a tool");
         if let Some(ledger_use) = ledger_use {
             ledger_use.device_only();
@@ -479,17 +430,14 @@ impl ServerHandler for Handler {
         let Some(caller) = caller(&context) else {
             return Ok(ListToolsResult::with_all_items(Vec::new()));
         };
-        let descriptors = self.0.toolbox.tools();
-        let mut tools: Vec<Tool> = match self.grant(&caller).await {
-            Grant::NoLedger => descriptors.iter().map(tool).collect(),
-            Grant::Permitted(_, permission) => descriptors
-                .iter()
-                .filter(|descriptor| Self::sees(&permission, descriptor))
-                .map(tool)
-                .collect(),
-            Grant::Denied | Grant::Unread(_) => Vec::new(),
-        };
-        tools.extend(self.device_tools(&caller).iter().map(tool));
+        let grant = self.grant(&caller).await;
+        let tools = self
+            .0
+            .served
+            .visible(&grant, caller.device)
+            .into_iter()
+            .map(tool)
+            .collect();
         Ok(ListToolsResult::with_all_items(tools))
     }
 
@@ -501,27 +449,25 @@ impl ServerHandler for Handler {
         let caller = caller(&context).ok_or_else(unknown_tool)?;
         let arguments = request.arguments.map_or(Value::Null, Value::Object);
         // A device tool reads no Ledger, so no Permission is read for it (ADR-0079).
-        if let Some((device, tool)) = self.device_tool(&request.name) {
-            return Self::device_call(&caller, device, &tool, arguments, ledger_use(&context))
-                .await
-                .ok_or_else(unknown_tool);
-        }
-        let (ledger, permission) = match self.grant(&caller).await {
+        let routed = match self.0.served.route(&request.name, caller.device) {
+            Route::Device(tool, device) => {
+                return Self::device_call(device, tool, arguments, ledger_use(&context))
+                    .await
+                    .ok_or_else(unknown_tool);
+            }
+            Route::Withheld => return Err(unknown_tool()),
+            Route::Ledger(tool) => Some(tool),
+            Route::Unknown => None,
+        };
+        let grant = self.grant(&caller).await;
+        let tool = routed.filter(|tool| grant.sees(tool));
+        let (ledger, permission) = match grant {
             Grant::NoLedger => (None, None),
             Grant::Permitted(ledger, permission) => (Some(ledger), Some(permission)),
             Grant::Denied => return Ok(refused(no_permission_message(&caller.name)).into()),
             Grant::Unread(failure) => return Ok(failed(&failure).into()),
         };
-        let tools = self.0.toolbox.tools();
-        let tool = tools
-            .iter()
-            .find(|tool| {
-                tool.name == request.name
-                    && permission
-                        .as_ref()
-                        .is_none_or(|permission| Self::sees(permission, tool))
-            })
-            .ok_or_else(unknown_tool)?;
+        let tool = tool.ok_or_else(unknown_tool)?;
         // With no Ledger open no write gets as far as asking, so Approve changes doesn't matter.
         let approve = permission.map_or(Approval::Ask, |permission| permission.approve);
         let asking = Asking {

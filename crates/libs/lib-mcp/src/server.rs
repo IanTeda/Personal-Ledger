@@ -22,6 +22,7 @@ use tokio_util::sync::CancellationToken;
 use crate::approval::{APPROVAL_TTL, Approvals};
 use crate::auth::{Assistants, bearer};
 use crate::handler::{Handler, SLOT_WAIT, SNAPSHOT_SLOTS, Tools};
+use crate::served::ServedTools;
 use crate::used::UseSender;
 use crate::write::{WRITE_WAIT, WriteSender};
 use crate::{Error, Result};
@@ -71,8 +72,7 @@ impl McpServer {
             runtime,
             assistants: Arc::new(Assistants::new(uses)),
             tools: Arc::new(Tools {
-                toolbox,
-                device,
+                served: ServedTools::new(toolbox, device),
                 permissions,
                 ledger: RwLock::new(None),
                 slots: Arc::new(Semaphore::new(SNAPSHOT_SLOTS)),
@@ -115,8 +115,7 @@ impl McpServer {
         };
         change(&mut timings);
         self.tools = Arc::new(Tools {
-            toolbox: Arc::clone(&self.tools.toolbox),
-            device: self.tools.device.clone(),
+            served: self.tools.served.clone(),
             permissions: Arc::clone(&self.tools.permissions),
             ledger: RwLock::new(None),
             slots: Arc::clone(&self.tools.slots),

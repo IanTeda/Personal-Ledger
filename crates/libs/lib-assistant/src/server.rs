@@ -2,7 +2,7 @@
 //! ADR-0071): its status, the Assistants it serves, and the Message an Assistant's model reads for
 //! a tool call that didn't answer.
 
-use lib_viper::assistant::{ToolDescriptor, ToolFailure};
+use lib_viper::assistant::{LOG_DOMAIN, ToolDescriptor, ToolFailure};
 
 use crate::entity::TokenHash;
 use crate::msg;
@@ -52,7 +52,7 @@ impl DeviceAccess {
     /// (domain `logs`) on its Log Access, and no other.
     pub fn sees(self, tool: &ToolDescriptor) -> bool {
         match tool.domain {
-            "logs" => self.log_access,
+            LOG_DOMAIN => self.log_access,
             _ => false,
         }
     }

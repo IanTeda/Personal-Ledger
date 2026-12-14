@@ -21,6 +21,7 @@ mod device;
 mod error;
 mod handler;
 mod hosting;
+mod served;
 mod server;
 mod used;
 mod write;

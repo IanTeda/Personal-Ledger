@@ -17,7 +17,7 @@ use crate::log::{LogLevel, LogLine, LogsLevel};
 use crate::protocols::TracingLog;
 
 /// The key of the device setting that gates the log's tools: an Assistant's Log Access (ADR-0079).
-pub const DOMAIN: &str = "logs";
+pub const DOMAIN: &str = lib_viper::assistant::LOG_DOMAIN;
 
 /// How many entries `read_log` returns when the call names no `limit`.
 pub const DEFAULT_LIMIT: u32 = 200;

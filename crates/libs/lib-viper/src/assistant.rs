@@ -260,6 +260,11 @@ pub trait AssistantToolbox: Send + Sync {
     ) -> ToolCall<Option<String>>;
 }
 
+/// The key of the device setting that gates the log's tools, an Assistant's Log Access, and so the
+/// `domain` of each of them (ADR-0079). Here beside [`DeviceToolbox`] so `lib-logs`, whose tools
+/// carry it, and `lib-assistant`, which gates by it, read one key without depending on each other.
+pub const LOG_DOMAIN: &str = "logs";
+
 /// The tools that read the device rather than a Ledger (ADR-0079), as the transport reaches them:
 /// a Client hands `lib-mcp` one beside its [`AssistantToolbox`], or none. A device tool answers
 /// with no Ledger open and only reads, so a call names no Ledger and has no dry run, and it is
