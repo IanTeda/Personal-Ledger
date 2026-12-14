@@ -10,6 +10,11 @@
 //! picker, a Reveal or Back and Forward show a page, and `esc`, `h` and `left` on a page return to
 //! the index.
 //!
+//! An arrival from another View that names its page (`:settings <page>`, a Reveal) is
+//! [`SettingsFrameEvent::Arrive`]: it shows the page as `Resumed` then `OpenPage` would, but an
+//! arrival is never a move, so the frame announces nothing. Only moves made while Settings shows
+//! are announced.
+//!
 //! The index is a Back/Forward stop of its own (#1948): the frame announces a [`SettingsPlace`]
 //! each time a page opens or shows, and each time a page gives way to the index (`esc`, `h`,
 //! `left`, the breadcrumb's **Settings**, going home), and Back and Forward restore one
@@ -81,6 +86,11 @@ pub enum SettingsFrameEvent {
     /// or the page with the keyboard in it, even one left with the keyboard on the docked index. A
     /// This Ledger page with no Ledger open gives way to the index on General.
     Resumed,
+    /// A command or hand-off from another View (`:settings units`, a Reveal) names the page
+    /// Settings lands on: what [`Self::Resumed`] then [`Self::OpenPage`] would do, except that an
+    /// arrival is never a move, so nothing is announced. A This Ledger page with no Ledger open is
+    /// refused as `OpenPage` refuses it, and Settings lands as `Resumed` would.
+    Arrive(SettingsPage),
     /// `g s`, `:settings` or the rail item while Settings already shows: the index, with its
     /// cursor on the page that showed.
     Home,
@@ -515,6 +525,19 @@ impl SettingsFramePresenter {
                 // The picker is a mode of the moment it was opened in, not part of what was left.
                 self.close_picker(router);
                 if !self.can_show(self.selected) {
+                    self.selected = SettingsPage::General;
+                    self.focus = SettingsFocus::Index;
+                } else if self.focus == SettingsFocus::Dock {
+                    self.focus = SettingsFocus::Page;
+                }
+            }
+            SettingsFrameEvent::Arrive(page) => {
+                self.close_picker(router);
+                if self.allowed(page, router) {
+                    self.selected = page;
+                    self.focus = SettingsFocus::Page;
+                    opened = true;
+                } else if !self.can_show(self.selected) {
                     self.selected = SettingsPage::General;
                     self.focus = SettingsFocus::Index;
                 } else if self.focus == SettingsFocus::Dock {
@@ -1336,6 +1359,45 @@ mod tests {
             router.keyboard().is_empty(),
             "the page kept the keyboard and is not reselected, so it keeps its scroll"
         );
+    }
+
+    #[test]
+    fn an_arrival_on_a_page_shows_it_with_the_keyboard_in_it_and_announces_nothing() {
+        let mut frame = frame();
+
+        let router = send(&mut frame, [E::Arrive(SettingsPage::Tags)]);
+
+        assert_eq!(frame.selected(), SettingsPage::Tags);
+        assert_eq!(frame.focus(), SettingsFocus::Page);
+        assert!(router.pages_changed().is_empty());
+        assert!(
+            router
+                .keyboard()
+                .contains(&KeyboardEntered(SettingsPage::Tags))
+        );
+    }
+
+    #[test]
+    fn an_arrival_closes_the_picker() {
+        let mut frame = frame();
+        send(&mut frame, [E::OpenPage(SettingsPage::Tags), E::OpenPicker]);
+
+        send(&mut frame, [E::Arrive(SettingsPage::Display)]);
+
+        assert!(!frame.picker_open());
+        assert_eq!(frame.selected(), SettingsPage::Display);
+    }
+
+    #[test]
+    fn an_arrival_on_a_this_ledger_page_with_no_ledger_is_refused_and_lands_as_resumed_would() {
+        let mut frame = no_ledger();
+
+        let router = send(&mut frame, [E::Arrive(SettingsPage::Units)]);
+
+        assert_eq!(frame.selected(), SettingsPage::General);
+        assert_eq!(frame.focus(), SettingsFocus::Index);
+        assert!(router.pages_changed().is_empty());
+        assert_eq!(router.statuses().len(), 1);
     }
 
     #[test]

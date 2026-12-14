@@ -68,6 +68,9 @@ pub(super) struct RootRouter<'a, 'b> {
     clock: Clock,
     /// The Window Size the window is drawn at, which the rail toggle flips the rail for.
     window_size: WindowSize,
+    /// Set when Settings became the destination from another View during this call, so a page the
+    /// Command then opens is an arrival, which the frame announces no place for.
+    settings_arrival: bool,
     pub(super) cx: &'a mut Context<'b, Root>,
 }
 
@@ -192,6 +195,7 @@ impl ShellRouter for RootRouter<'_, '_> {
     }
 
     fn reset_view_scroll(&mut self, noun: Noun) {
+        self.settings_arrival = noun == Noun::Settings;
         let view = active_view(noun, self.settings, self.open.as_ref(), self.cx);
         reset_view_scroll(
             self.view_x_scroll_handle,
@@ -254,20 +258,17 @@ impl ShellRouter for RootRouter<'_, '_> {
     /// `lib-shell`'s [`ClientCommand`], the one source of truth for what a Command does. The Shell
     /// runs its own effects (`PaletteEffect::Shell`), so they never reach here.
     fn run_effect(&mut self, run: PaletteRun<ClientCommand<crate::settings::SettingsPage>>) {
-        let cx = &mut *self.cx;
         match run.effect {
             ClientCommand::OpenSettingsPage(section) => {
-                self.settings
-                    .update(cx, |view, cx| view.open_page(section, cx));
+                self.open_settings_page(section);
             }
             // The Shell has shown the Colour Commands' page, Settings › Display; a value typed is
             // then set.
             ClientCommand::Colour { page, command } => {
-                self.settings
-                    .update(cx, |view, cx| view.open_page(page, cx));
+                self.open_settings_page(page);
                 if let Some(colour) = colour_choice(command, &run.arguments) {
                     self.settings
-                        .update(cx, |view, cx| view.choose_colour(colour, cx));
+                        .update(self.cx, |view, cx| view.choose_colour(colour, cx));
                 }
             }
             ClientCommand::Module { page, command } => {
@@ -340,6 +341,19 @@ impl ShellRouter for RootRouter<'_, '_> {
 }
 
 impl RootRouter<'_, '_> {
+    /// Opens Settings page `section` for a Command, as an arrival when Settings has just become
+    /// the destination from another View in this call, else as a move. Whether the page showed.
+    fn open_settings_page(&mut self, section: crate::settings::SettingsPage) -> bool {
+        let arrival = self.settings_arrival;
+        self.settings.update(self.cx, |view, cx| {
+            if arrival {
+                view.arrive(section, cx)
+            } else {
+                view.open_page(section, cx)
+            }
+        })
+    }
+
     /// Writes an entry's Ledger rows through `step` as the Undo or Redo input's writes, then commits them
     /// at once and waits for the writer, so a failed step is known before History moves the entry
     /// (#1247): the failure is rolled back as any failed write is, with an Error Toast naming the
@@ -529,14 +543,12 @@ impl RootRouter<'_, '_> {
         command: &'static str,
         arguments: &[ArgumentValue],
     ) -> bool {
-        let cx = &mut *self.cx;
         if let ActiveView::Settings(section) = page
-            && !self
-                .settings
-                .update(cx, |view, cx| view.open_page(section, cx))
+            && !self.open_settings_page(section)
         {
             return false;
         }
+        let cx = &mut *self.cx;
         let views = self.open.as_ref().map(|open| &open.views);
         active::page(page, views, self.settings)
             .is_some_and(|handle| handle.module_command(command, arguments, cx))
@@ -752,6 +764,7 @@ impl Root {
             folders,
             clock: presenter.clock().clone(),
             window_size,
+            settings_arrival: false,
             cx,
         };
         let acted = act(presenter, &mut router);

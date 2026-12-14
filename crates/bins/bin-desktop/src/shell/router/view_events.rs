@@ -14,7 +14,7 @@ use crate::navigation::nav::FocusZone;
 use crate::shell::view::module_page::PageCue;
 use crate::shell::view::page_handle::PageSignals;
 use crate::view::event::{Reveal, ViewEvent};
-use lib_shell::{NavInput, ShellCommand};
+use lib_shell::{NavInput, Noun, ShellCommand};
 
 use crate::shell::view::window_size::WindowSize;
 
@@ -86,10 +86,22 @@ impl Root {
 
     /// A cross-View jump: makes the record's destination active, then asks its View to show it.
     pub(super) fn reveal(&mut self, reveal: Reveal, cx: &mut Context<'_, Self>) {
+        let arriving_in_settings =
+            reveal.noun() == Noun::Settings && self.nav().noun() != Noun::Settings;
         self.navigate(NavInput::Show(reveal.noun()));
         self.reset_view_scroll(cx);
+        // Arriving in Settings is no move: the frame announces no place for the page it lands on.
+        if arriving_in_settings {
+            self.settings.update(cx, |settings, _| settings.arriving());
+        }
         if let Some(page) = self.active_page(cx) {
             page.cue(PageCue::Reveal(reveal), cx);
+        }
+        // The Shell still holds its own copy of the place until the frame owns it (#1954), so it
+        // notes the page landed on, with no step of its own.
+        if arriving_in_settings {
+            let place = self.settings.read(cx).place();
+            self.navigate(NavInput::RestoreSettingsPage(place));
         }
     }
 

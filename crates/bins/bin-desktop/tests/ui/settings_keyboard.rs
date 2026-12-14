@@ -975,3 +975,36 @@ fn with_no_ledger_open_the_pane_follows_the_cursor_through_the_this_device_pages
     assert_eq!(ui.settings_frame().page, "About");
     assert!(ui.settings_frame().page_focused);
 }
+
+#[gpui::test]
+fn a_reveal_into_a_settings_page_from_another_view_is_no_stop_of_its_own(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    // A Settings place left earlier must not be recorded between Documents and the page.
+    ui.press("g s j enter");
+    assert_eq!(ui.settings_frame().page, "Display");
+    ui.press("g f");
+    assert_eq!(ui.noun(), Noun::Documents);
+
+    // The first Library row, the Amex statement, links only to its Account.
+    ui.press("L");
+    let settings = ui.settings_frame();
+    assert_eq!(ui.noun(), Noun::Settings);
+    assert_eq!(settings.page, "Accounts");
+    assert!(
+        settings.page_focused,
+        "the Reveal puts the keyboard in the page"
+    );
+
+    ui.click("topbar-back");
+    assert_eq!(
+        ui.noun(),
+        Noun::Documents,
+        "Back lands on the View it came from"
+    );
+
+    ui.click("topbar-forward");
+    let settings = ui.settings_frame();
+    assert_eq!(ui.noun(), Noun::Settings);
+    assert_eq!(settings.page, "Accounts");
+    assert!(settings.page_focused);
+}
