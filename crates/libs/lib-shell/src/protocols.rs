@@ -99,12 +99,10 @@ pub trait ShellRouter: Notify {
     /// How many rows the context rail lists beside `noun`, which its movement steps through.
     fn context_rail_count(&self, noun: Noun) -> usize;
 
-    /// The View showing `noun` has just become the destination: its scroll goes back to the top.
-    fn reset_view_scroll(&mut self, noun: Noun);
-
-    /// A jump onto `noun` while it already shows, after its scroll is reset: the View showing it
-    /// goes home (Settings to its index), where coming to it from another View resumes it.
-    fn reenter_view(&mut self, noun: Noun);
+    /// The person arrived on a View, as `arrival` says how: the one door every way onto a View
+    /// goes through, called by the Shell's Presenter once per input (#1955). The View's scroll
+    /// goes back to the top, and the View is cued as the arrival asks.
+    fn arrive(&mut self, arrival: Arrival<Self::SettingsPlace>);
 
     /// The keys the View showing `noun` adds to the Help Dialog, if any.
     fn help_group(&mut self, noun: Noun) -> Option<HelpGroup>;
@@ -138,6 +136,23 @@ pub trait ShellRouter: Notify {
     /// written. lib-shell can't reach `lib-settings`, so the Desktop maps General's outcome to this
     /// `bool` in one place, `DataFolderOutcome::in_effect`.
     fn set_data_folder(&mut self, folder: &Path) -> bool;
+}
+
+/// How the person arrived on a View, which [`ShellRouter::arrive`] cues it with. `S` is the
+/// Client's place in Settings ([`ShellRouter::SettingsPlace`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Arrival<S> {
+    /// Onto another noun: from the rail, `g`, a palette noun, a browse-commit, or a Back or Forward
+    /// onto a noun's place. The View resumes what it showed when left.
+    Entered(Noun),
+    /// A jump onto the noun already showing: the View goes home, Settings to its index.
+    Reentered(Noun),
+    /// A Back or Forward onto a place in Settings, from another View or inside Settings: the
+    /// Settings frame restores it.
+    Returned(S),
+    /// An arrival whose hand-off or effect opens what it shows, so the View resumes nothing. For
+    /// every View but Settings it is the same as [`Self::Entered`].
+    Opening(Noun),
 }
 
 /// The counts the primary rail's badges show, each worked out by the domain that owns its rule.

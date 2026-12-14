@@ -17,7 +17,7 @@
 //!
 //! The file holds the `Root` struct, [`build`], construction, persisted setters, the accessor
 //! surface, `impl Focusable`, per-domain wiring and the unit tests. Each cross-cutting concern
-//! lives in a bare-named child file (`caret_blink`, `commands`, `dialogs`, `explorer`, `focus`,
+//! lives in a bare-named child file (`caret_blink`, `commands`, `dialogs`, `explorer`,
 //! `key_dispatch`, `log_feed`, `rail`, `render`, `root_router`, `status`, `toasts`) under `router/`
 //! that is an `impl Root` block, not the real module of the same name; a `_ui` suffix
 //! (`transactions_ui`) marks per-domain wiring. `open_ledger` is the exception: it holds
@@ -38,7 +38,6 @@ mod date_clock;
 mod device_price_tests;
 mod dialogs;
 mod explorer;
-mod focus;
 mod history;
 mod key_dispatch;
 mod log_feed;
@@ -657,13 +656,10 @@ impl Root {
     }
 
     /// Moves the person to another View, zone or mode, through the Shell's Presenter and the root
-    /// Router, which answers where Settings is for a step that leaves it. The place in Settings a
-    /// Back or Forward landed on, for the frame to restore. Nothing here reads the Window Size.
-    fn navigate(
-        &mut self,
-        input: NavInput<SettingsPlace>,
-        cx: &mut Context<'_, Self>,
-    ) -> Option<SettingsPlace> {
+    /// Router, which answers where Settings is for a step that leaves it and cues each View arrived
+    /// on (`ShellRouter::arrive`). Whether the noun showing changed. Nothing here reads the Window
+    /// Size.
+    fn navigate(&mut self, input: NavInput<SettingsPlace>, cx: &mut Context<'_, Self>) -> bool {
         self.with_router(WindowSize::Large, cx, |presenter, router| {
             presenter.navigate(input, router)
         })

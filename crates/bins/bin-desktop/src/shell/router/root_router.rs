@@ -15,8 +15,8 @@ use lib_core::Clock;
 use lib_database::{Storage, WriteFailure};
 use lib_ledger_creation::presenter::SharedLedgerCreation;
 use lib_shell::{
-    ClientCommand, HelpGroup, LedgerFolders, Movement, PaletteRun, ShellDialog, ShellInput,
-    ShellKey, ShellRouter,
+    Arrival, ClientCommand, HelpGroup, LedgerFolders, Movement, PaletteRun, ShellDialog,
+    ShellInput, ShellKey, ShellRouter,
 };
 use lib_toast::{Notice, Notify, ToastKind};
 use lib_viper::keymap::ArgumentValue;
@@ -68,9 +68,6 @@ pub(super) struct RootRouter<'a, 'b> {
     clock: Clock,
     /// The Window Size the window is drawn at, which the rail toggle flips the rail for.
     window_size: WindowSize,
-    /// Set when Settings became the destination from another View during this call, so a page the
-    /// Command then opens is an arrival, which the frame announces no place for.
-    settings_arrival: bool,
     pub(super) cx: &'a mut Context<'b, Root>,
 }
 
@@ -200,21 +197,20 @@ impl ShellRouter for RootRouter<'_, '_> {
         rail_view::context::entity_count(noun)
     }
 
-    fn reset_view_scroll(&mut self, noun: Noun) {
-        self.settings_arrival = noun == Noun::Settings;
+    fn arrive(&mut self, arrival: Arrival<crate::settings::SettingsPlace>) {
+        let noun = match arrival {
+            Arrival::Entered(noun) | Arrival::Reentered(noun) | Arrival::Opening(noun) => noun,
+            Arrival::Returned(_) => Noun::Settings,
+        };
         let view = active_view(noun, self.settings, self.open.as_ref(), self.cx);
-        reset_view_scroll(
+        arrive(
             self.view_x_scroll_handle,
             view,
+            arrival,
             self.settings,
             self.open.as_ref(),
             self.cx,
         );
-    }
-
-    fn reenter_view(&mut self, noun: Noun) {
-        let view = active_view(noun, self.settings, self.open.as_ref(), self.cx);
-        reenter_view(view, self.settings, self.open.as_ref(), self.cx);
     }
 
     fn help_group(&mut self, noun: Noun) -> Option<HelpGroup> {
@@ -266,19 +262,19 @@ impl ShellRouter for RootRouter<'_, '_> {
     fn run_effect(&mut self, run: PaletteRun<ClientCommand<crate::settings::SettingsPage>>) {
         match run.effect {
             ClientCommand::OpenSettingsPage(section) => {
-                self.open_settings_page(section);
+                self.open_settings_page(section, run.arrived);
             }
             // The Shell has shown the Colour Commands' page, Settings › Display; a value typed is
             // then set.
             ClientCommand::Colour { page, command } => {
-                self.open_settings_page(page);
+                self.open_settings_page(page, run.arrived);
                 if let Some(colour) = colour_choice(command, &run.arguments) {
                     self.settings
                         .update(self.cx, |view, cx| view.choose_colour(colour, cx));
                 }
             }
             ClientCommand::Module { page, command } => {
-                if !self.run_module_command(page, command, &run.arguments) {
+                if !self.run_module_command(page, command, &run.arguments, run.arrived) {
                     self.notify(Notice::Status(crate::msg::desktop_status_command_refused(
                         run.name,
                     )));
@@ -347,12 +343,16 @@ impl ShellRouter for RootRouter<'_, '_> {
 }
 
 impl RootRouter<'_, '_> {
-    /// Opens Settings page `section` for a Command, as an arrival when Settings has just become
-    /// the destination from another View in this call, else as a move. Whether the page showed.
-    fn open_settings_page(&mut self, section: crate::settings::SettingsPage) -> bool {
-        let arrival = self.settings_arrival;
+    /// Opens Settings page `section` for a Command, as an arrival when the Shell `arrived` on
+    /// Settings from another View for it ([`PaletteRun::arrived`]), else as a move. Whether the
+    /// page showed.
+    fn open_settings_page(
+        &mut self,
+        section: crate::settings::SettingsPage,
+        arrived: bool,
+    ) -> bool {
         self.settings.update(self.cx, |view, cx| {
-            if arrival {
+            if arrived {
                 view.arrive(section, cx)
             } else {
                 view.open_page(section, cx)
@@ -542,15 +542,16 @@ impl RootRouter<'_, '_> {
     /// focus in it): the page's Router takes the event its keymap binds `command` to, inside the
     /// input, as the key's is, or the one it builds from `arguments` when the binding takes an
     /// Argument. Whether the page took it: a This Ledger page Settings refused to
-    /// open with no Ledger open takes nothing.
+    /// open with no Ledger open takes nothing. `arrived` as [`Self::open_settings_page`] takes it.
     fn run_module_command(
         &mut self,
         page: ActiveView,
         command: &'static str,
         arguments: &[ArgumentValue],
+        arrived: bool,
     ) -> bool {
         if let ActiveView::Settings(section) = page
-            && !self.open_settings_page(section)
+            && !self.open_settings_page(section, arrived)
         {
             return false;
         }
@@ -591,44 +592,48 @@ fn active_page<'a>(
     )
 }
 
-/// A new noun's view is a different (usually much shorter) length -- carrying over the old scroll
-/// offset could leave it scrolled past all its content, rendering blank. Every fresh noun starts
-/// scrolled to the top, and the View that is now the destination is told (`PageCue::Entered`), so
-/// it can reset its own scroll and focus. The Import step is the Transactions destination's second View:
-/// entering it closes the step, so the list it uncovers is told too.
-pub(super) fn reset_view_scroll(
+/// The person arrived on `view` as `arrival` says (#1955). A new noun's view is a different
+/// (usually much shorter) length -- carrying over the old scroll offset could leave it scrolled past
+/// all its content, rendering blank -- so every arrival starts scrolled to the top. The View is then
+/// cued: told it is entered (`PageCue::Entered`), so it can reset its own scroll and focus, for an
+/// arrival on another noun or one that opens what it shows, which Settings resumes nothing for;
+/// entered then re-entered (`PageCue::Reentered`) for a jump onto the noun showing, which sends
+/// Settings home to its index; and for a Back or Forward onto a place in Settings, the frame
+/// restores it. The Import step is the Transactions destination's second View: entering it closes
+/// the step, so the list it uncovers is told too.
+pub(super) fn arrive(
     view_x_scroll_handle: &ScrollHandle,
     view: ActiveView,
+    arrival: Arrival<crate::settings::SettingsPlace>,
     settings: &Entity<SettingsView>,
     open: Option<&OpenLedger>,
     cx: &mut App,
 ) {
     view_x_scroll_handle.set_offset(gpui::Point::default());
     // Leaving Settings for another View saves what its open page has open, as one input (or in
-    // the one that navigated), since a rail click is no input of its own.
+    // the one that navigated).
     if !matches!(view, ActiveView::Settings(_)) && settings.read(cx).page_has_open(cx) {
         crate::input::join_or_send(cx, |cx| {
             settings.update(cx, |settings, cx| settings.left(cx));
         });
     }
+    if let Arrival::Returned(place) = arrival {
+        settings.update(cx, |view, cx| view.restore(place, cx));
+        return;
+    }
+    let opening_settings =
+        matches!(arrival, Arrival::Opening(_)) && matches!(view, ActiveView::Settings(_));
     let views = open.map(|open| &open.views);
-    if let Some(page) = active::page(view, views, settings) {
+    let page = active::page(view, views, settings);
+    if let Some(page) = page
+        && !opening_settings
+    {
         page.cue(PageCue::Entered, cx);
     }
     if let (ActiveView::Import, Some(views)) = (view, views) {
         views.transactions.cue(PageCue::Entered, cx);
     }
-}
-
-/// The View showing `view` was jumped onto while it already showed, after [`reset_view_scroll`]:
-/// it hears [`PageCue::Reentered`], which sends Settings home to its index.
-pub(super) fn reenter_view(
-    view: ActiveView,
-    settings: &Entity<SettingsView>,
-    open: Option<&OpenLedger>,
-    cx: &mut App,
-) {
-    if let Some(page) = active::page(view, open.map(|open| &open.views), settings) {
+    if let (Arrival::Reentered(_), Some(page)) = (arrival, page) {
         page.cue(PageCue::Reentered, cx);
     }
 }
@@ -770,7 +775,6 @@ impl Root {
             folders,
             clock: presenter.clock().clone(),
             window_size,
-            settings_arrival: false,
             cx,
         };
         let acted = act(presenter, &mut router);

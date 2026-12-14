@@ -697,6 +697,10 @@ pub struct PaletteRun<E> {
     /// What running it does, worked out at select, so a run never asks again. Never
     /// [`Verdict::Refuse`] from select, which does nothing on one needing a Ledger with none open.
     pub verdict: Verdict,
+    /// Whether the Shell arrived on the destination for this run, from another View: a Settings
+    /// page the run opens is then an arrival, which the frame announces no place for. Set by the
+    /// Shell as it runs the Command; `false` as the palette returns it.
+    pub arrived: bool,
 }
 
 /// What a key did to the palette.
@@ -1708,6 +1712,7 @@ impl<E: Clone> PalettePresenter<E> {
             effect,
             arguments,
             verdict,
+            arrived: false,
         })
     }
 }
@@ -2386,6 +2391,7 @@ mod tests {
                 effect: "budgets",
                 arguments: Vec::new(),
                 verdict: Verdict::Run,
+                arrived: false,
             })
         );
     }
@@ -2557,6 +2563,7 @@ mod tests {
                 effect: "accounts delete",
                 arguments: vec![ArgumentValue::Text("Home Loan".to_string())],
                 verdict: Verdict::Run,
+                arrived: false,
             })
         );
     }
@@ -2578,6 +2585,7 @@ mod tests {
                 effect: "budgets",
                 arguments: Vec::new(),
                 verdict: Verdict::Run,
+                arrived: false,
             })
         );
         assert!(!palette.is_open());
@@ -3482,6 +3490,7 @@ mod tests {
                 effect: "settings tags",
                 arguments: Vec::new(),
                 verdict: Verdict::Run,
+                arrived: false,
             })
         );
 
@@ -3516,6 +3525,7 @@ mod tests {
                 effect: "accounts delete",
                 arguments: vec![ArgumentValue::Text("Home Loan".to_string())],
                 verdict: Verdict::Run,
+                arrived: false,
             })
         );
     }
@@ -3567,6 +3577,7 @@ mod tests {
                 effect: "cash",
                 arguments: Vec::new(),
                 verdict: Verdict::Placeholder(Noun::Cash),
+                arrived: false,
             })
         );
         assert!(!palette.is_open());
@@ -4011,6 +4022,7 @@ mod tests {
             effect: name,
             arguments,
             verdict: Verdict::Run,
+            arrived: false,
         })
     }
 

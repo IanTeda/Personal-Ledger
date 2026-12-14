@@ -48,11 +48,7 @@ impl Root {
             ViewEvent::HostDialog(dialog) => self.host_dialog(dialog, cx),
             ViewEvent::OpenImport => self.open_import(cx),
             ViewEvent::Navigate(noun) => {
-                let noun_before = self.nav().noun();
                 self.navigate(NavInput::Show(noun), cx);
-                if self.nav().noun() != noun_before {
-                    self.reset_view_scroll(cx);
-                }
             }
             ViewEvent::SetStatus(Some(text)) => {
                 self.send_shell(ShellInput::Notice(Notice::Status(text)), cx);
@@ -84,15 +80,21 @@ impl Root {
         }
     }
 
-    /// A cross-View jump: makes the record's destination active, then asks its View to show it.
+    /// A cross-View jump: makes the record's destination active, arriving as one that opens what
+    /// it shows (`NavInput::Reveal`), then asks its View to show it. Arriving in Settings from
+    /// another View is no move: the frame lands on the page as an arrival, announcing no place for
+    /// it, before the page is cued.
     pub(super) fn reveal(&mut self, reveal: Reveal, cx: &mut Context<'_, Self>) {
-        let arriving_in_settings =
-            reveal.noun() == Noun::Settings && self.nav().noun() != Noun::Settings;
-        self.navigate(NavInput::Show(reveal.noun()), cx);
-        self.reset_view_scroll(cx);
-        // Arriving in Settings is no move: the frame announces no place for the page it lands on.
-        if arriving_in_settings {
-            self.settings.update(cx, |settings, _| settings.arriving());
+        let noun = reveal.noun();
+        let arrived = self.navigate(NavInput::Reveal(noun), cx);
+        if arrived
+            && noun == Noun::Settings
+            && let Some(page) = crate::settings::for_reveal(&reveal)
+            && !self
+                .settings
+                .update(cx, |settings, cx| settings.arrive(page, cx))
+        {
+            return;
         }
         if let Some(page) = self.active_page(cx) {
             page.cue(PageCue::Reveal(reveal), cx);

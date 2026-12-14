@@ -63,8 +63,6 @@ pub struct SettingsView {
     pub(super) index_scroll: ScrollHandle,
     /// Whether the View zone has focus, told by `Root` as it draws the View.
     pub(super) zone_focused: bool,
-    /// Set by [`Self::arriving`] for the Reveal of the same input that follows it.
-    arriving: bool,
     /// The Window Size the View was last drawn at, told by `Root` as it draws the View, so the
     /// pages act on the layout on screen. At Medium, Settings is a drill-down: no index is docked
     /// and a page's heading carries the page picker (DESKTOP-119, 120), which the frame is told as
@@ -116,7 +114,6 @@ impl SettingsView {
             scroll_handle: ScrollHandle::new(),
             index_scroll: ScrollHandle::new(),
             zone_focused: false,
-            arriving: false,
             window_size,
             _page_subscriptions,
         }
@@ -530,24 +527,14 @@ impl SettingsView {
         self.handle(SettingsFrameEvent::Home, cx);
     }
 
-    /// Marks the Reveal that follows as an arrival from another View, which the frame announces no
-    /// place for. One input's worth: [`Self::reveal`] takes it.
-    pub fn arriving(&mut self) {
-        self.arriving = true;
-    }
-
-    /// Opens the page that owns the record, with focus in it, and has the page show it.
+    /// Opens the page that owns the record, with focus in it, and has the page show it. Arriving
+    /// from another View, `Root` has landed on the page first ([`Self::arrive`]), so opening it
+    /// again announces no move.
     pub fn reveal(&mut self, reveal: Reveal, cx: &mut Context<'_, Self>) {
-        let arriving = std::mem::take(&mut self.arriving);
         let Some(page) = super::for_reveal(&reveal) else {
             return;
         };
-        let shown = if arriving {
-            self.arrive(page, cx)
-        } else {
-            self.open_page(page, cx)
-        };
-        if shown {
+        if self.open_page(page, cx) {
             self.selected_page().cue(PageCue::Reveal(reveal), cx);
         }
     }

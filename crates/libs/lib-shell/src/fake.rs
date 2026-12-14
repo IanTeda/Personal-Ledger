@@ -12,13 +12,13 @@ use crate::explorer::{EntryKind, FolderEntry, LedgerFolders};
 use crate::help::HelpGroup;
 use crate::navigation::{Movement, Noun};
 use crate::palette::PaletteRun;
-use crate::protocols::{RailCounts, ShellDialog, ShellRailCounts, ShellRouter};
+use crate::protocols::{Arrival, RailCounts, ShellDialog, ShellRailCounts, ShellRouter};
 use crate::window_size::WindowSize;
 
 /// One call the Presenter made on its Router, in order. The Router's questions (whether a Ledger
 /// is open, the context rail's count, the folders) aren't calls.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Routed {
+pub enum Routed<S = ()> {
     MonthTurned(Date),
     Notice(Notice),
     WriteFailed(String),
@@ -29,8 +29,7 @@ pub enum Routed {
     SetToasts(bool),
     ViewBack(Noun),
     Moved(Noun, Movement),
-    ViewScrollReset(Noun),
-    ViewReentered(Noun),
+    Arrived(Arrival<S>),
     HelpGroup(Noun),
     Hosted(ShellDialog),
     ClosedLedger,
@@ -48,7 +47,7 @@ pub enum Routed {
 /// [`ShellRouter::settings_place`] answers from [`Self::settings_place`].
 #[derive(Debug)]
 pub struct RecordingRouter<S = ()> {
-    pub routed: Vec<Routed>,
+    pub routed: Vec<Routed<S>>,
     pub ledger_open: bool,
     pub takes_back: bool,
     pub context_rows: usize,
@@ -175,12 +174,8 @@ impl<S: Copy> ShellRouter for RecordingRouter<S> {
         self.context_rows
     }
 
-    fn reset_view_scroll(&mut self, noun: Noun) {
-        self.routed.push(Routed::ViewScrollReset(noun));
-    }
-
-    fn reenter_view(&mut self, noun: Noun) {
-        self.routed.push(Routed::ViewReentered(noun));
+    fn arrive(&mut self, arrival: Arrival<S>) {
+        self.routed.push(Routed::Arrived(arrival));
     }
 
     fn help_group(&mut self, noun: Noun) -> Option<HelpGroup> {

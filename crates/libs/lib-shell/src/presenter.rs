@@ -41,7 +41,9 @@ use crate::palette::{
     Availability, Destination, Listing, PaletteCommand, PaletteEffect, PaletteOutcome,
     PalettePresenter, PaletteRun, PaletteViewModel, Verdict, palette_keymap,
 };
-use crate::protocols::{PaletteRecords, RailCounts, ShellDialog, ShellRailCounts, ShellRouter};
+use crate::protocols::{
+    Arrival, PaletteRecords, RailCounts, ShellDialog, ShellRailCounts, ShellRouter,
+};
 use crate::rail::{RailMode, RailOverride};
 use crate::toast_history::ToastHistoryPresenter;
 use crate::window_size::WindowSize;
@@ -90,12 +92,16 @@ pub enum DialogInput {
 
 /// A change to where the person is: the View, focus or mode. The Client delivers them through
 /// [`ShellPresenter::navigate`] from inside the input that made them, with its Router, which a
-/// step reads the place in Settings from. `S` is the Client's place in Settings, which its Settings
-/// frame owns and the history holds snapshots of.
+/// step reads the place in Settings from and every arrival on a View goes through
+/// ([`ShellRouter::arrive`]). `S` is the Client's place in Settings, which its Settings frame owns
+/// and the history holds snapshots of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NavInput<S> {
     /// Shows `Noun`, a step in the Back history.
     Show(Noun),
+    /// Shows `Noun` for a record another View handed off, which the View then opens: always an
+    /// arrival ([`Arrival::Opening`]), whether or not the noun was showing.
+    Reveal(Noun),
     Back,
     Forward,
     /// The Settings frame moved the person within Settings, leaving `left`: a history step while
@@ -442,8 +448,8 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy> ShellPresenter<P,
         }
         self.exit_mode();
         match run.effect {
-            // A noun's Command resets the View's scroll only when it lands on another noun, as
-            // the rail's `enter` does.
+            // A noun's Command arrives only when it lands on another noun, as the rail's `enter`
+            // does, or on Settings, which it re-enters.
             PaletteEffect::Shell(ShellCommand::Jump(noun)) => self.jump(noun, false, router),
             PaletteEffect::Shell(command) => {
                 self.command(command, router);
@@ -453,24 +459,27 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy> ShellPresenter<P,
                 effect,
                 ..
             } => {
-                match destination {
+                let arrived = match destination {
                     Some(Destination::Noun(noun)) => self.show_noun(noun, router),
                     // The page is the Client's to open: from another View the noun's change is the
-                    // step, and inside Settings the frame announces the move.
+                    // step, and an arrival that opens the page, and inside Settings the frame
+                    // announces the move.
                     Some(Destination::Settings(_)) => {
-                        let before = self.nav.noun();
+                        let arrived = self.nav.noun() != Noun::Settings;
                         self.nav.set_noun(Noun::Settings, router.settings_place());
-                        if before != Noun::Settings {
-                            router.reset_view_scroll(Noun::Settings);
+                        if arrived {
+                            router.arrive(Arrival::Opening(Noun::Settings));
                         }
+                        arrived
                     }
-                    None => {}
-                }
+                    None => false,
+                };
                 router.run_effect(PaletteRun {
                     name: run.name,
                     effect,
                     arguments: run.arguments,
                     verdict: run.verdict,
+                    arrived,
                 });
             }
         }
@@ -529,39 +538,44 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy> ShellPresenter<P,
         );
     }
 
-    /// Shows `noun`, its scroll reset when it wasn't already showing.
+    /// Shows `noun`, arriving on it when it wasn't already showing. Whether it arrived.
     fn show_noun<R: ShellRouter<SettingsPlace = S> + ?Sized>(
         &mut self,
         noun: Noun,
         router: &mut R,
+    ) -> bool {
+        self.navigate(NavInput::Show(noun), router)
+    }
+
+    /// The primary rail's click on `noun`: refused with no Ledger open when the noun needs one, as
+    /// [`Self::gate`] refuses a Command, else a jump onto it. Settings' item while Settings shows
+    /// re-enters it, which goes home to the Settings index; another noun's item while it shows
+    /// does nothing.
+    pub fn rail_click<R: ShellRouter<SettingsPlace = S> + ?Sized>(
+        &mut self,
+        noun: Noun,
+        router: &mut R,
     ) {
-        let before = self.nav.noun();
-        self.nav.set_noun(noun, router.settings_place());
-        if self.nav.noun() != before {
-            router.reset_view_scroll(noun);
+        if noun.needs_ledger() && !router.ledger_open() {
+            router.refused_without_ledger();
+            return;
         }
+        self.jump(noun, false, router);
     }
 
     /// A `g` jump onto `noun`. Every way here has passed [`Self::gate`] first, which refuses a
     /// noun needing a Ledger with none open, so a not yet built screen's placeholder shows whatever
-    /// the Ledger. A jump key always resets the View's scroll; the palette's only when it lands on
-    /// another noun, or on Settings. Onto the noun already showing, the View is re-entered too,
-    /// which sends Settings home to its index.
+    /// the Ledger. Onto another noun it arrives as any show does. Onto the noun already showing, a
+    /// jump key re-enters the View, and the palette and the rail only Settings, which goes home to
+    /// its index.
     fn jump<R: ShellRouter<SettingsPlace = S> + ?Sized>(
         &mut self,
         noun: Noun,
-        always_reset: bool,
+        always_reenter: bool,
         router: &mut R,
     ) {
-        if always_reset || noun == Noun::Settings {
-            let before = self.nav.noun();
-            self.nav.set_noun(noun, router.settings_place());
-            router.reset_view_scroll(noun);
-            if before == noun {
-                router.reenter_view(noun);
-            }
-        } else {
-            self.show_noun(noun, router);
+        if !self.show_noun(noun, router) && (always_reenter || noun == Noun::Settings) {
+            router.arrive(Arrival::Reentered(noun));
         }
     }
 
@@ -940,18 +954,39 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy> ShellPresenter<P,
     }
 
     /// Moves the person to another View, zone or mode, reading the place in Settings through
-    /// `router` for a step that leaves it. A Back or Forward with nowhere to go does nothing; one
-    /// that lands in Settings returns the place it landed on, for the Client to restore.
+    /// `router` for a step that leaves it: the one door every arrival on a View goes through, each
+    /// input arriving at most once ([`ShellRouter::arrive`]). A show or browse-commit arrives only
+    /// on another noun; a Back or Forward arrives on every step it takes, and with nowhere to go
+    /// does nothing; a Reveal always arrives. Whether the noun showing changed.
     pub fn navigate<R: ShellRouter<SettingsPlace = S> + ?Sized>(
         &mut self,
         input: NavInput<S>,
-        router: &R,
-    ) -> Option<S> {
+        router: &mut R,
+    ) -> bool {
+        let before = self.nav.noun();
         let nav = &mut self.nav;
         match input {
             NavInput::Show(noun) => nav.set_noun(noun, router.settings_place()),
-            NavInput::Back => return in_settings(nav.go_back(router.settings_place())),
-            NavInput::Forward => return in_settings(nav.go_forward(router.settings_place())),
+            NavInput::Reveal(noun) => {
+                nav.set_noun(noun, router.settings_place());
+                router.arrive(Arrival::Opening(noun));
+                return nav.noun() != before;
+            }
+            NavInput::Back | NavInput::Forward => {
+                let here = router.settings_place();
+                let landed = if matches!(input, NavInput::Back) {
+                    nav.go_back(here)
+                } else {
+                    nav.go_forward(here)
+                };
+                if let Some(place) = landed {
+                    router.arrive(match place {
+                        Place::Settings(place) => Arrival::Returned(place),
+                        Place::Noun(noun) => Arrival::Entered(noun),
+                    });
+                }
+                return nav.noun() != before;
+            }
             // A move announced once Settings no longer shows was recorded as it was left.
             NavInput::SettingsMoved { left } => {
                 if nav.noun() == Noun::Settings {
@@ -978,7 +1013,11 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy> ShellPresenter<P,
             NavInput::EnterViewMode(mode) => self.enter_mode(mode, true),
             NavInput::ExitMode => self.exit_mode(),
         }
-        None
+        let noun = self.nav.noun();
+        if noun != before {
+            router.arrive(Arrival::Entered(noun));
+        }
+        noun != before
     }
 
     /// Enters `mode`, the active View's own when `view_owns`. The next key belongs to the mode, so
@@ -1167,9 +1206,6 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy> ShellPresenter<P,
             }
             FocusZone::View => router.move_selection(before, movement),
         }
-        if self.nav.noun() != before {
-            router.reset_view_scroll(self.nav.noun());
-        }
     }
 
     /// Whether a Dialog is open, so the Client hands it every key.
@@ -1298,13 +1334,6 @@ impl<P: Copy + Eq + Default, H, S> ShellPresenter<P, ClientCommand<P>, H, S> {
 }
 
 /// The place in Settings a Back or Forward landed on, `None` for a noun's.
-fn in_settings<S>(place: Option<Place<S>>) -> Option<S> {
-    match place? {
-        Place::Settings(place) => Some(place),
-        Place::Noun(_) => None,
-    }
-}
-
 /// The file explorer's mode for `:open` or `:new`.
 fn explorer_mode(command: ShellCommand) -> ExplorerMode {
     if command == ShellCommand::New {
@@ -1483,7 +1512,10 @@ mod tests {
     /// `:new`'s explorer with `teda` typed, chosen with `enter` on a Router whose files `open`.
     fn create_teda(opens: bool) -> (Shell, RecordingRouter) {
         let (mut shell, mut router) = exploring(ExplorerMode::New);
-        shell.navigate(NavInput::Show(Noun::Settings), &RecordingRouter::default());
+        shell.navigate(
+            NavInput::Show(Noun::Settings),
+            &mut RecordingRouter::default(),
+        );
         for edit in lib_viper::typed("teda") {
             shell.text_edit(edit, &mut router);
         }
@@ -1504,7 +1536,7 @@ mod tests {
             router.routed,
             [
                 Routed::CreatedLedger(PathBuf::from("/ledgers/teda.pldb")),
-                Routed::ViewScrollReset(Noun::Dashboard),
+                Routed::Arrived(Arrival::Entered(Noun::Dashboard)),
             ]
         );
         assert!(!shell.explorer_open());
@@ -1529,7 +1561,7 @@ mod tests {
     /// `/ledgers` and `/ledgers/finance`.
     fn picking_from_bills(ledger_open: bool) -> (Shell, RecordingRouter) {
         let mut shell = palette_on(PaletteEffect::Shell(ShellCommand::ChangeDataFolder));
-        shell.navigate(NavInput::Show(Noun::Bills), &RecordingRouter::default());
+        shell.navigate(NavInput::Show(Noun::Bills), &mut RecordingRouter::default());
         shell.set_explorer_start(Some(PathBuf::from("/ledgers")), None);
         let mut router = RecordingRouter {
             ledger_open,
@@ -1804,7 +1836,7 @@ mod tests {
     #[test]
     fn undo_and_redo_with_an_empty_history_say_so_on_the_status_line_and_change_nothing() {
         let mut shell = shell();
-        shell.navigate(NavInput::Show(Noun::Bills), &RecordingRouter::default());
+        shell.navigate(NavInput::Show(Noun::Bills), &mut RecordingRouter::default());
 
         let (undo, undo_routed) = press(&mut shell, &["u"]);
         let (redo, redo_routed) = press(&mut shell, &["ctrl+r"]);
@@ -1820,7 +1852,7 @@ mod tests {
     #[test]
     fn undo_reverses_the_newest_entry_and_redo_replays_it_without_navigating() {
         let mut shell = shell();
-        shell.navigate(NavInput::Show(Noun::Bills), &RecordingRouter::default());
+        shell.navigate(NavInput::Show(Noun::Bills), &mut RecordingRouter::default());
         shell.record(Entry {
             label: "Set Locale".to_string(),
             reversal: "locale",
@@ -2105,14 +2137,14 @@ mod tests {
 
         shell.navigate(
             NavInput::Focus(FocusZone::PrimaryRail),
-            &RecordingRouter::default(),
+            &mut RecordingRouter::default(),
         );
         assert_eq!(press(&mut shell, &["esc"]).1, []);
 
         let mut router = RecordingRouter::default();
         shell.navigate(
             NavInput::EnterViewMode(InputMode::Filter),
-            &RecordingRouter::default(),
+            &mut RecordingRouter::default(),
         );
         assert!(shell.command(ShellCommand::Back, &mut router));
         assert_eq!(router.routed, [Routed::ViewBack(Noun::Dashboard)]);
@@ -2130,16 +2162,16 @@ mod tests {
 
         assert_eq!(
             press(&mut shell, &["g", "w"]),
-            (ShellKey::Taken, vec![Routed::ViewScrollReset(Noun::Bills)])
+            (
+                ShellKey::Taken,
+                vec![Routed::Arrived(Arrival::Entered(Noun::Bills))]
+            )
         );
         assert_eq!(shell.nav().noun(), Noun::Bills);
         assert_eq!(
             press(&mut shell, &["g", "w"]).1,
-            [
-                Routed::ViewScrollReset(Noun::Bills),
-                Routed::ViewReentered(Noun::Bills)
-            ],
-            "a jump key resets even onto the noun showing, which it re-enters"
+            [Routed::Arrived(Arrival::Reentered(Noun::Bills)),],
+            "a jump key re-enters the noun showing"
         );
     }
 
@@ -2160,7 +2192,10 @@ mod tests {
         router.routed.clear();
         shell.key("g", &mut router);
         shell.key("s", &mut router);
-        assert_eq!(router.routed, [Routed::ViewScrollReset(Noun::Settings)]);
+        assert_eq!(
+            router.routed,
+            [Routed::Arrived(Arrival::Entered(Noun::Settings))]
+        );
     }
 
     #[test]
@@ -2170,7 +2205,7 @@ mod tests {
 
         shell.command(ShellCommand::Insert, &mut router);
         assert_eq!(shell.nav().mode(), InputMode::Insert);
-        shell.navigate(NavInput::ExitMode, &RecordingRouter::default());
+        shell.navigate(NavInput::ExitMode, &mut RecordingRouter::default());
         shell.command(ShellCommand::FocusNext, &mut router);
         assert_eq!(shell.nav().focus(), FocusZone::PrimaryRail);
 
@@ -2199,7 +2234,7 @@ mod tests {
         let mut shell = shell();
         shell.navigate(
             NavInput::Focus(FocusZone::PrimaryRail),
-            &RecordingRouter::default(),
+            &mut RecordingRouter::default(),
         );
         let mut router = RecordingRouter::default();
 
@@ -2209,7 +2244,10 @@ mod tests {
 
         shell.command(ShellCommand::Select, &mut router);
         assert_eq!(shell.nav().noun(), Noun::Transactions);
-        assert_eq!(router.routed, [Routed::ViewScrollReset(Noun::Transactions)]);
+        assert_eq!(
+            router.routed,
+            [Routed::Arrived(Arrival::Entered(Noun::Transactions))]
+        );
     }
 
     #[test]
@@ -2217,7 +2255,7 @@ mod tests {
         let mut shell = shell();
         shell.navigate(
             NavInput::Focus(FocusZone::PrimaryRail),
-            &RecordingRouter::default(),
+            &mut RecordingRouter::default(),
         );
         let mut router = RecordingRouter {
             ledger_open: false,
@@ -2236,7 +2274,7 @@ mod tests {
         let mut shell = shell();
         shell.navigate(
             NavInput::Focus(FocusZone::ContextRail),
-            &RecordingRouter::default(),
+            &mut RecordingRouter::default(),
         );
         let mut router = RecordingRouter {
             context_rows: 3,
@@ -2382,12 +2420,13 @@ mod tests {
         assert_eq!(
             router.routed,
             [
-                Routed::ViewScrollReset(Noun::Settings),
+                Routed::Arrived(Arrival::Opening(Noun::Settings)),
                 Routed::RanEffect(PaletteRun {
                     name: "run",
                     effect: "units set-base",
                     arguments: Vec::new(),
                     verdict: Verdict::Run,
+                    arrived: true,
                 }),
             ]
         );
@@ -2495,7 +2534,10 @@ mod tests {
 
         assert_eq!(shell.nav().noun(), Noun::Accounts);
         assert_eq!(shell.nav().mode(), InputMode::Normal);
-        assert_eq!(router.routed, [Routed::ViewScrollReset(Noun::Accounts)]);
+        assert_eq!(
+            router.routed,
+            [Routed::Arrived(Arrival::Entered(Noun::Accounts))]
+        );
     }
 
     #[test]
@@ -2509,7 +2551,10 @@ mod tests {
         run_on(&mut shell, &mut router);
 
         assert_eq!(shell.nav().noun(), Noun::Tags);
-        assert_eq!(router.routed, [Routed::ViewScrollReset(Noun::Tags)]);
+        assert_eq!(
+            router.routed,
+            [Routed::Arrived(Arrival::Entered(Noun::Tags))]
+        );
     }
 
     #[test]
@@ -2518,7 +2563,7 @@ mod tests {
             destination: Some(Destination::Settings(())),
             effect: "accounts deactivate",
         });
-        shell.navigate(NavInput::Show(Noun::Bills), &RecordingRouter::default());
+        shell.navigate(NavInput::Show(Noun::Bills), &mut RecordingRouter::default());
         let mut router = RecordingRouter::default();
 
         run_on(&mut shell, &mut router);
@@ -2610,7 +2655,7 @@ mod tests {
 
         assert_eq!(answer, ShellKey::Taken);
         assert_eq!(shell.nav().noun(), Noun::Accounts);
-        assert_eq!(routed, [Routed::ViewScrollReset(Noun::Accounts)]);
+        assert_eq!(routed, [Routed::Arrived(Arrival::Entered(Noun::Accounts))]);
         assert!(!shell.dialog_open());
     }
 
@@ -2654,7 +2699,10 @@ mod tests {
         assert!(handled);
         assert_eq!(shell.nav().noun(), Noun::Tags);
         assert_eq!(shell.nav().mode(), InputMode::Normal);
-        assert_eq!(router.routed, [Routed::ViewScrollReset(Noun::Tags)]);
+        assert_eq!(
+            router.routed,
+            [Routed::Arrived(Arrival::Entered(Noun::Tags))]
+        );
     }
 
     #[test]
@@ -2671,7 +2719,7 @@ mod tests {
         assert_eq!(shell.nav().noun(), Noun::BalanceChecks);
         assert_eq!(
             router.routed,
-            [Routed::ViewScrollReset(Noun::BalanceChecks)],
+            [Routed::Arrived(Arrival::Entered(Noun::BalanceChecks))],
             "the placeholder shows, with no refusal"
         );
     }
@@ -2679,7 +2727,7 @@ mod tests {
     #[test]
     fn the_gate_opens_the_dialog_for_a_command_not_yet_built_in_a_built_view() {
         let mut shell = shell();
-        shell.navigate(NavInput::Show(Noun::Bills), &RecordingRouter::default());
+        shell.navigate(NavInput::Show(Noun::Bills), &mut RecordingRouter::default());
         let mut router = RecordingRouter::default();
 
         let handled = shell.gate(
@@ -2769,7 +2817,7 @@ mod tests {
     #[test]
     fn close_lands_on_the_dashboard_with_no_history() {
         let mut shell = palette_on(PaletteEffect::Shell(ShellCommand::Close));
-        shell.navigate(NavInput::Show(Noun::Bills), &RecordingRouter::default());
+        shell.navigate(NavInput::Show(Noun::Bills), &mut RecordingRouter::default());
         let mut router = RecordingRouter::default();
 
         run_on(&mut shell, &mut router);
@@ -2778,7 +2826,7 @@ mod tests {
             router.routed,
             [
                 Routed::ClosedLedger,
-                Routed::ViewScrollReset(Noun::Dashboard)
+                Routed::Arrived(Arrival::Entered(Noun::Dashboard))
             ]
         );
         assert_eq!(shell.nav().noun(), Noun::Dashboard);
@@ -2811,17 +2859,17 @@ mod tests {
     #[test]
     fn a_palette_jump_onto_settings_showing_re_enters_it() {
         let mut shell = palette_on(PaletteEffect::Shell(ShellCommand::Jump(Noun::Settings)));
-        shell.navigate(NavInput::Show(Noun::Settings), &RecordingRouter::default());
+        shell.navigate(
+            NavInput::Show(Noun::Settings),
+            &mut RecordingRouter::default(),
+        );
         let mut router = RecordingRouter::default();
 
         run_on(&mut shell, &mut router);
 
         assert_eq!(
             router.routed,
-            [
-                Routed::ViewScrollReset(Noun::Settings),
-                Routed::ViewReentered(Noun::Settings)
-            ],
+            [Routed::Arrived(Arrival::Reentered(Noun::Settings)),],
             "`:settings` on a Settings page lands on the index"
         );
     }
@@ -2922,7 +2970,7 @@ mod tests {
             press(&mut shell, &["s"]),
             (
                 ShellKey::Taken,
-                vec![Routed::ViewScrollReset(Noun::Settings)]
+                vec![Routed::Arrived(Arrival::Entered(Noun::Settings))]
             )
         );
         assert_eq!(
@@ -2958,9 +3006,9 @@ mod tests {
         press(&mut shell, &["g"]);
         shell.navigate(
             NavInput::EnterMode(InputMode::Search),
-            &RecordingRouter::default(),
+            &mut RecordingRouter::default(),
         );
-        shell.navigate(NavInput::ExitMode, &RecordingRouter::default());
+        shell.navigate(NavInput::ExitMode, &mut RecordingRouter::default());
 
         assert_eq!(
             press(&mut shell, &["d"]),
@@ -3131,12 +3179,12 @@ mod tests {
         shell.toast(ToastInput::Hover(false));
         shell.navigate(
             NavInput::EnterMode(InputMode::Command),
-            &RecordingRouter::default(),
+            &mut RecordingRouter::default(),
         );
         shell.tick_toasts(start + Duration::from_secs(20));
         assert_eq!(texts(&shell), ["Synced"], "the palette is up");
 
-        shell.navigate(NavInput::ExitMode, &RecordingRouter::default());
+        shell.navigate(NavInput::ExitMode, &mut RecordingRouter::default());
         shell.tick_toasts(start + Duration::from_secs(30));
         assert!(texts(&shell).is_empty());
         assert!(!shell.toasts_ticking());
@@ -3216,21 +3264,21 @@ mod tests {
 
         shell.navigate(
             NavInput::FocusNext { ledger_open: true },
-            &RecordingRouter::default(),
+            &mut RecordingRouter::default(),
         );
         assert_eq!(shell.view_model().focus, FocusZone::PrimaryRail);
 
         shell.navigate(
             NavInput::EnterMode(InputMode::Search),
-            &RecordingRouter::default(),
+            &mut RecordingRouter::default(),
         );
         shell.navigate(
             NavInput::Focus(FocusZone::View),
-            &RecordingRouter::default(),
+            &mut RecordingRouter::default(),
         );
         assert_eq!(shell.view_model().mode, InputMode::Search);
 
-        shell.navigate(NavInput::ExitMode, &RecordingRouter::default());
+        shell.navigate(NavInput::ExitMode, &mut RecordingRouter::default());
         assert_eq!(shell.view_model().mode, InputMode::Normal);
         assert_eq!(shell.view_model().focus, FocusZone::PrimaryRail);
     }
@@ -3247,7 +3295,7 @@ mod tests {
 
         shell.navigate(
             NavInput::EnterMode(InputMode::Insert),
-            &RecordingRouter::default(),
+            &mut RecordingRouter::default(),
         );
         shell.dialog(DialogInput::Closed);
         assert_eq!(
@@ -3262,14 +3310,14 @@ mod tests {
         let mut shell = shell();
         shell.navigate(
             NavInput::FocusNext { ledger_open: true },
-            &RecordingRouter::default(),
+            &mut RecordingRouter::default(),
         );
 
-        shell.navigate(NavInput::Show(Noun::Bills), &RecordingRouter::default());
+        shell.navigate(NavInput::Show(Noun::Bills), &mut RecordingRouter::default());
         assert_eq!(shell.nav().noun(), Noun::Bills);
         assert_eq!(shell.view_model().focus, FocusZone::View);
 
-        shell.navigate(NavInput::Back, &RecordingRouter::default());
+        shell.navigate(NavInput::Back, &mut RecordingRouter::default());
         assert_eq!(shell.nav().noun(), Noun::Dashboard);
         assert!(!shell.nav().can_go_back(), "nowhere further back");
     }
@@ -3302,29 +3350,45 @@ mod tests {
         )
     }
 
+    /// Delivers `input` with the Settings frame at `place`, returning what the Router was asked.
+    fn arrivals(shell: &mut PlacedShell, input: NavInput<Spot>, place: Spot) -> Vec<Routed<Spot>> {
+        let mut router = frame_at(place);
+        shell.navigate(input, &mut router);
+        router.routed
+    }
+
+    fn returned(place: Spot) -> Vec<Routed<Spot>> {
+        vec![Routed::Arrived(Arrival::Returned(place))]
+    }
+
+    fn entered(noun: Noun) -> Vec<Routed<Spot>> {
+        vec![Routed::Arrived(Arrival::Entered(noun))]
+    }
+
     #[test]
     fn leaving_settings_records_the_frames_place_as_it_is_then_and_back_returns_it() {
         let mut shell = placed_shell();
-        shell.navigate(NavInput::Show(Noun::Settings), &frame_at(Spot::Home));
+        shell.navigate(NavInput::Show(Noun::Settings), &mut frame_at(Spot::Home));
 
         // The cursor moved on the index, which announces nothing.
-        let left = shell.navigate(NavInput::Show(Noun::Bills), &frame_at(Spot::Index(3)));
-
-        assert_eq!(left, None);
         assert_eq!(
-            shell.navigate(NavInput::Back, &frame_at(Spot::Home)),
-            Some(Spot::Index(3)),
+            arrivals(&mut shell, NavInput::Show(Noun::Bills), Spot::Index(3)),
+            entered(Noun::Bills)
+        );
+        assert_eq!(
+            arrivals(&mut shell, NavInput::Back, Spot::Home),
+            returned(Spot::Index(3)),
             "Back lands on the index with the cursor where it was left"
         );
         assert_eq!(shell.nav().noun(), Noun::Settings);
         assert_eq!(
-            shell.navigate(NavInput::Forward, &frame_at(Spot::Page(1))),
-            None,
+            arrivals(&mut shell, NavInput::Forward, Spot::Page(1)),
+            entered(Noun::Bills),
             "Forward lands on Bills, no place in Settings"
         );
         assert_eq!(
-            shell.navigate(NavInput::Back, &frame_at(Spot::Home)),
-            Some(Spot::Page(1)),
+            arrivals(&mut shell, NavInput::Back, Spot::Home),
+            returned(Spot::Page(1)),
             "Forward recorded the frame's place as it left Settings"
         );
     }
@@ -3332,44 +3396,76 @@ mod tests {
     #[test]
     fn a_move_in_settings_adds_the_place_left() {
         let mut shell = placed_shell();
-        shell.navigate(NavInput::Show(Noun::Settings), &frame_at(Spot::Home));
+        shell.navigate(NavInput::Show(Noun::Settings), &mut frame_at(Spot::Home));
 
-        shell.navigate(
-            NavInput::SettingsMoved {
-                left: Spot::Index(2),
-            },
-            &frame_at(Spot::Page(2)),
+        assert_eq!(
+            arrivals(
+                &mut shell,
+                NavInput::SettingsMoved {
+                    left: Spot::Index(2),
+                },
+                Spot::Page(2),
+            ),
+            [],
+            "a move inside Settings is the frame's, no arrival"
         );
 
         assert_eq!(
-            shell.navigate(NavInput::Back, &frame_at(Spot::Page(2))),
-            Some(Spot::Index(2))
+            arrivals(&mut shell, NavInput::Back, Spot::Page(2)),
+            returned(Spot::Index(2)),
+            "Back inside Settings arrives on the place left"
         );
         assert_eq!(
-            shell.navigate(NavInput::Forward, &frame_at(Spot::Index(2))),
-            Some(Spot::Page(2))
+            arrivals(&mut shell, NavInput::Forward, Spot::Index(2)),
+            returned(Spot::Page(2)),
+            "and Forward on the place Back left"
         );
     }
 
     #[test]
     fn a_move_announced_once_settings_no_longer_shows_adds_nothing() {
         let mut shell = placed_shell();
-        shell.navigate(NavInput::Show(Noun::Bills), &frame_at(Spot::Home));
+        shell.navigate(NavInput::Show(Noun::Bills), &mut frame_at(Spot::Home));
 
         shell.navigate(
             NavInput::SettingsMoved {
                 left: Spot::Index(2),
             },
-            &frame_at(Spot::Page(2)),
+            &mut frame_at(Spot::Page(2)),
         );
 
-        shell.navigate(NavInput::Back, &frame_at(Spot::Home));
+        shell.navigate(NavInput::Back, &mut frame_at(Spot::Home));
         assert_eq!(shell.nav().noun(), Noun::Dashboard);
         assert!(!shell.nav().can_go_back());
     }
 
     #[test]
-    fn a_settings_command_from_another_view_adds_only_the_nouns_place() {
+    fn back_and_forward_with_nowhere_to_go_arrive_nowhere() {
+        let mut shell = placed_shell();
+
+        assert_eq!(arrivals(&mut shell, NavInput::Back, Spot::Home), []);
+        assert_eq!(arrivals(&mut shell, NavInput::Forward, Spot::Home), []);
+    }
+
+    #[test]
+    fn back_onto_bills_arrives_entered_and_forward_onto_settings_returns_its_place() {
+        let mut shell = placed_shell();
+        shell.navigate(NavInput::Show(Noun::Bills), &mut frame_at(Spot::Home));
+        shell.navigate(NavInput::Show(Noun::Settings), &mut frame_at(Spot::Home));
+
+        assert_eq!(
+            arrivals(&mut shell, NavInput::Back, Spot::Page(5)),
+            entered(Noun::Bills)
+        );
+        assert_eq!(
+            arrivals(&mut shell, NavInput::Forward, Spot::Home),
+            returned(Spot::Page(5)),
+            "Forward from another View onto Settings returns the place it left"
+        );
+    }
+
+    /// A Shell whose palette lists one Command opening a Settings page, open on `noun`.
+    fn settings_command_on(noun: Noun) -> PlacedShell {
         let mut shell = placed_shell();
         shell.set_palette_listings(
             &[listing(
@@ -3383,24 +3479,181 @@ mod tests {
             )],
             true,
         );
-        shell.navigate(NavInput::Show(Noun::Bills), &frame_at(Spot::Home));
+        shell.navigate(NavInput::Show(noun), &mut frame_at(Spot::Home));
+        shell.command(ShellCommand::Command, &mut frame_at(Spot::Home));
+        shell
+    }
+
+    fn settings_command_run(arrived: bool) -> Routed<Spot> {
+        Routed::RanEffect(PaletteRun {
+            name: "run",
+            effect: "units set-base",
+            arguments: Vec::new(),
+            verdict: Verdict::Run,
+            arrived,
+        })
+    }
+
+    #[test]
+    fn a_settings_command_from_another_view_arrives_opening_settings() {
+        let mut shell = settings_command_on(Noun::Bills);
         let mut router = frame_at(Spot::Index(4));
-        shell.command(ShellCommand::Command, &mut router);
+
+        assert!(shell.palette_key("enter", &mut router));
+
+        assert_eq!(
+            router.routed,
+            [
+                Routed::Arrived(Arrival::Opening(Noun::Settings)),
+                settings_command_run(true),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_settings_command_inside_settings_arrives_nowhere() {
+        let mut shell = settings_command_on(Noun::Settings);
+        let mut router = frame_at(Spot::Index(4));
+
+        assert!(shell.palette_key("enter", &mut router));
+
+        assert_eq!(router.routed, [settings_command_run(false)]);
+    }
+
+    #[test]
+    fn a_settings_command_from_another_view_adds_only_the_nouns_place() {
+        let mut shell = settings_command_on(Noun::Bills);
+        let mut router = frame_at(Spot::Index(4));
 
         assert!(shell.palette_key("enter", &mut router));
 
         assert_eq!(shell.nav().noun(), Noun::Settings);
         assert_eq!(
-            shell.navigate(NavInput::Back, &frame_at(Spot::Page(4))),
-            None,
+            arrivals(&mut shell, NavInput::Back, Spot::Page(4)),
+            entered(Noun::Bills),
             "Back lands on Bills, the noun left"
         );
         assert_eq!(shell.nav().noun(), Noun::Bills);
-        assert_eq!(shell.navigate(NavInput::Back, &frame_at(Spot::Home)), None);
-        assert_eq!(shell.nav().noun(), Noun::Dashboard);
+        assert_eq!(
+            arrivals(&mut shell, NavInput::Back, Spot::Home),
+            entered(Noun::Dashboard)
+        );
         assert!(
             !shell.nav().can_go_back(),
             "the Command added no place of its own"
+        );
+    }
+
+    #[test]
+    fn a_reveal_always_arrives_opening() {
+        let mut shell = placed_shell();
+
+        assert_eq!(
+            arrivals(&mut shell, NavInput::Reveal(Noun::Bills), Spot::Home),
+            [Routed::Arrived(Arrival::Opening(Noun::Bills))]
+        );
+        assert_eq!(
+            arrivals(&mut shell, NavInput::Reveal(Noun::Bills), Spot::Home),
+            [Routed::Arrived(Arrival::Opening(Noun::Bills))],
+            "onto the noun showing too"
+        );
+        assert_eq!(
+            arrivals(&mut shell, NavInput::Reveal(Noun::Settings), Spot::Home),
+            [Routed::Arrived(Arrival::Opening(Noun::Settings))]
+        );
+    }
+
+    #[test]
+    fn a_reveal_onto_another_noun_is_a_back_step() {
+        let mut shell = placed_shell();
+        let mut router = frame_at(Spot::Home);
+
+        assert!(shell.navigate(NavInput::Reveal(Noun::Bills), &mut router));
+        assert!(!shell.navigate(NavInput::Reveal(Noun::Bills), &mut router));
+
+        assert_eq!(
+            arrivals(&mut shell, NavInput::Back, Spot::Home),
+            entered(Noun::Dashboard)
+        );
+    }
+
+    /// Clicks the rail's `noun` with the Settings frame at home, returning what the Router was
+    /// asked.
+    fn rail_click(shell: &mut PlacedShell, noun: Noun) -> Vec<Routed<Spot>> {
+        let mut router = frame_at(Spot::Home);
+        shell.rail_click(noun, &mut router);
+        router.routed
+    }
+
+    #[test]
+    fn the_rail_arrives_on_another_noun_and_reenters_only_settings() {
+        let mut shell = placed_shell();
+
+        assert_eq!(rail_click(&mut shell, Noun::Bills), entered(Noun::Bills));
+        assert_eq!(
+            rail_click(&mut shell, Noun::Bills),
+            [],
+            "the noun showing, not Settings, arrives nothing"
+        );
+        assert_eq!(
+            rail_click(&mut shell, Noun::Settings),
+            entered(Noun::Settings)
+        );
+        assert_eq!(
+            rail_click(&mut shell, Noun::Settings),
+            [Routed::Arrived(Arrival::Reentered(Noun::Settings))]
+        );
+    }
+
+    #[test]
+    fn the_rail_refuses_a_noun_needing_a_ledger_with_none_open() {
+        let mut shell = placed_shell();
+        let mut router = RecordingRouter {
+            ledger_open: false,
+            ..frame_at(Spot::Home)
+        };
+
+        shell.rail_click(Noun::Bills, &mut router);
+
+        assert_eq!(router.routed, [Routed::RefusedWithoutLedger]);
+        assert_eq!(shell.nav().noun(), Noun::Dashboard);
+    }
+
+    #[test]
+    fn g_s_while_settings_shows_reenters_it() {
+        let mut shell = placed_shell();
+        shell.navigate(NavInput::Show(Noun::Settings), &mut frame_at(Spot::Home));
+        let mut router = frame_at(Spot::Home);
+
+        shell.key("g", &mut router);
+        shell.key("s", &mut router);
+
+        assert_eq!(
+            router.routed,
+            [Routed::Arrived(Arrival::Reentered(Noun::Settings))]
+        );
+    }
+
+    #[test]
+    fn a_browse_commit_onto_the_noun_showing_arrives_nothing() {
+        let mut shell = placed_shell();
+        shell.navigate(
+            NavInput::Focus(FocusZone::PrimaryRail),
+            &mut frame_at(Spot::Home),
+        );
+
+        assert_eq!(
+            arrivals(&mut shell, NavInput::CommitHighlight, Spot::Home),
+            []
+        );
+        assert_eq!(shell.nav().noun(), Noun::Dashboard);
+        assert_eq!(
+            arrivals(&mut shell, NavInput::MoveHighlight(Step::Next), Spot::Home),
+            []
+        );
+        assert_eq!(
+            arrivals(&mut shell, NavInput::CommitHighlight, Spot::Home),
+            entered(Noun::Transactions)
         );
     }
 

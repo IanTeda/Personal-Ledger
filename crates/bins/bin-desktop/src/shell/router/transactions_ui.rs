@@ -14,7 +14,6 @@ impl Root {
     pub(super) fn open_import(&mut self, cx: &mut Context<'_, Self>) {
         self.navigate(NavInput::Show(Noun::Transactions), cx);
         self.navigate(NavInput::Focus(FocusZone::View), cx);
-        self.reset_view_scroll(cx);
         if let Some(open) = &self.open {
             open.views.import.update(cx, |view, cx| {
                 view.send(lib_transaction_import::presenter::ImportEvent::OpenStep, cx);

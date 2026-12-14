@@ -23,7 +23,8 @@ impl Root {
     }
 
     /// A click on Back, Forward, Undo or the History list (`shell::view::topbar::TopBar`'s
-    /// `on_action`). Back and Forward land the way a rail click does, scroll reset included.
+    /// `on_action`). Back and Forward land through the Shell's router as one arrival
+    /// (`ShellRouter::arrive`), which restores a place in Settings itself.
     /// Undo steps one entry, and a click on a History row undoes or redoes through it, each as one
     /// input that closes the list.
     pub(super) fn handle_topbar_action(
@@ -31,11 +32,10 @@ impl Root {
         action: TopBarAction,
         cx: &mut Context<'_, Self>,
     ) {
-        let noun_before = self.nav().noun();
-        let mut landed = None;
+        let mut noun_changed = false;
         match action {
-            TopBarAction::Back => landed = self.navigate(NavInput::Back, cx),
-            TopBarAction::Forward => landed = self.navigate(NavInput::Forward, cx),
+            TopBarAction::Back => noun_changed = self.navigate(NavInput::Back, cx),
+            TopBarAction::Forward => noun_changed = self.navigate(NavInput::Forward, cx),
             TopBarAction::Undo => {
                 self.close_undo_menu();
                 self.send_with_router(WindowSize::Large, cx, |presenter, router| {
@@ -68,15 +68,8 @@ impl Root {
                 self.close_undo_menu();
             }
         }
-        if self.nav().noun() != noun_before {
+        if noun_changed {
             self.close_undo_menu();
-            self.reset_view_scroll(cx);
-        }
-        // After the View is told it is entered, which resumes what Settings showed when left: Back
-        // and Forward show the place they landed on, the index or a page, itself. Only when
-        // Settings is where they landed: restoring a hidden page would hand it the keyboard.
-        if let Some(place) = landed {
-            self.settings.update(cx, |view, cx| view.restore(place, cx));
         }
         cx.notify();
     }

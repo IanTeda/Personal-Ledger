@@ -35,6 +35,7 @@ impl PresenterPage<NoLedgerCommand> for Root {
                     effect: PaletteEffect::Shell(command),
                     arguments: Vec::new(),
                     verdict: Verdict::Run,
+                    arrived: false,
                 },
                 router,
             );

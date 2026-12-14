@@ -66,7 +66,9 @@ pub use palette::{
 pub use presenter::{
     DialogInput, NavInput, ShellInput, ShellKey, ShellPresenter, ShellViewModel, ToastInput,
 };
-pub use protocols::{PaletteRecords, RailCounts, ShellDialog, ShellRailCounts, ShellRouter};
+pub use protocols::{
+    Arrival, PaletteRecords, RailCounts, ShellDialog, ShellRailCounts, ShellRouter,
+};
 pub use rail::RailMode;
 pub use toast_history::{
     ToastHistoryEvent, ToastHistoryPresenter, ToastHistoryRow, ToastHistoryViewModel,

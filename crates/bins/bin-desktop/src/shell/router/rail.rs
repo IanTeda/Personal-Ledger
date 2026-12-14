@@ -2,7 +2,6 @@
 //! rail itself (`shell::view::rail`).
 
 use gpui::{Context, Timer};
-use lib_shell::NavInput;
 
 use super::{Root, TOOLTIP_REVEAL_DELAY};
 use crate::{navigation::nav::Noun, shell::view::window_size::WindowSize};
@@ -60,25 +59,15 @@ impl Root {
         .detach();
     }
 
-    /// A primary-rail row's click (`shell::view::rail::primary::PrimaryRail`'s `on_row_click`), expanded or
-    /// collapsed alike. A direct `NavState::set_noun`, not a browse-then-commit -- the same
-    /// call `g`-jump (`Self::handle_key_down`'s pending-`g` arm) and the palette
-    /// (`Self::run_command`'s noun Commands, through `Self::show_noun`) both make, so rail click,
-    /// `g`-jump and the palette land in the same state per acceptance criterion 1.
+    /// A primary-rail row's click (`shell::view::rail::primary::PrimaryRail`'s `on_row_click`),
+    /// expanded or collapsed alike: the Shell's Presenter's `rail_click`, as one input, a jump as
+    /// `g` and the palette make, so rail click, `g`-jump and the palette land in the same state.
     /// With no Ledger open a noun that needs one is refused, and the Shell stays put. Settings'
     /// item while Settings shows re-enters it, which goes home to the Settings index.
     pub(super) fn handle_rail_click(&mut self, noun: Noun, cx: &mut Context<'_, Self>) {
-        if self.refuse_noun_without_ledger(noun) {
-            cx.notify();
-            return;
-        }
-        let noun_before = self.nav().noun();
-        self.navigate(NavInput::Show(noun), cx);
-        if self.nav().noun() != noun_before {
-            self.reset_view_scroll(cx);
-        } else if noun == Noun::Settings {
-            self.reenter_view(cx);
-        }
+        self.send_with_router(WindowSize::Large, cx, |presenter, router| {
+            presenter.rail_click(noun, router);
+        });
         cx.notify();
     }
 }
