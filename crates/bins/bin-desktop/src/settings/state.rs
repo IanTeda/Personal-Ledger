@@ -808,9 +808,8 @@ impl PageHandle for Entity<SettingsView> {
     /// on one.
     fn cue(&self, cue: PageCue, cx: &mut App) {
         self.update(cx, |view, cx| match cue {
-            // Onto Settings from another View, by `g s`, `:settings` or the rail item: what showed
-            // when it was left, a page with the keyboard in it and scrolled as it was left.
-            // `Root` hands Settings the arrival itself ([`SettingsView::arrived`]).
+            // `Root` hands Settings the arrival itself ([`SettingsView::arrived`]), so the cue has
+            // nothing to add.
             PageCue::Arrived => {}
             PageCue::Reveal(reveal) => view.reveal(reveal, cx),
             PageCue::Focused(focused) => view.set_zone_focused(focused),

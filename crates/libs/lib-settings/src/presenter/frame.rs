@@ -590,17 +590,11 @@ impl SettingsFramePresenter {
                 }
             }
             SettingsFrameEvent::ClickPicker(page) => opened = self.pick(page, router),
+            // A This Ledger page with no Ledger open resumes as `Resumed` does: the index on
+            // General, its cursor there.
             SettingsFrameEvent::Restore(SettingsPlace::Page(page)) => {
-                self.close_picker(router);
-                if self.can_show(page) {
-                    self.selected = page;
-                    self.focus = SettingsFocus::Page;
-                } else {
-                    // A This Ledger page with no Ledger open lands as `resume` does: the index on
-                    // General, its cursor there.
-                    self.selected = SettingsPage::General;
-                    self.focus = SettingsFocus::Index;
-                }
+                self.select_page(page, router);
+                self.resume(router);
             }
             SettingsFrameEvent::Restore(SettingsPlace::Index(page)) => {
                 self.close_picker(router);
@@ -611,9 +605,7 @@ impl SettingsFramePresenter {
             SettingsFrameEvent::LedgerClosed => {
                 self.ledger_open = false;
                 if !self.can_show(self.selected) {
-                    self.close_picker(router);
-                    self.selected = SettingsPage::General;
-                    self.focus = SettingsFocus::Index;
+                    self.resume(router);
                 }
             }
             SettingsFrameEvent::DrillDown(drill_down) => {
@@ -646,14 +638,20 @@ impl SettingsFramePresenter {
         false
     }
 
-    /// Lands on `page` with the keyboard in it, closing the picker, which an arrival and a page
-    /// opened by a key or a click share. A refused page runs [`Self::resume`] instead, so it lands
-    /// as a return from another View would. Whether `page` now shows.
-    fn land(&mut self, page: SettingsPage, router: &mut dyn SettingsRouter) -> bool {
+    /// Puts `page` on show with the keyboard in it, closing the picker. The one step every
+    /// landing shares; whether `page` may show is the caller's to check.
+    fn select_page(&mut self, page: SettingsPage, router: &mut dyn SettingsRouter) {
         self.close_picker(router);
+        self.selected = page;
+        self.focus = SettingsFocus::Page;
+    }
+
+    /// Lands on `page` with the keyboard in it, which an arrival and a page opened by a key or a
+    /// click share. A refused page runs [`Self::resume`] instead, so it lands as a return from
+    /// another View would. Whether `page` now shows.
+    fn land(&mut self, page: SettingsPage, router: &mut dyn SettingsRouter) -> bool {
         if self.allowed(page, router) {
-            self.selected = page;
-            self.focus = SettingsFocus::Page;
+            self.select_page(page, router);
             true
         } else {
             self.resume(router);
@@ -670,7 +668,7 @@ impl SettingsFramePresenter {
             return false;
         }
         let left = self.place();
-        self.land(page, router);
+        self.select_page(page, router);
         self.announce(left, router);
         true
     }
@@ -1568,27 +1566,28 @@ mod tests {
     }
 
     #[test]
-    fn with_no_ledger_a_restored_this_ledger_page_lands_as_a_return_from_another_view_does() {
-        let mut restored = no_ledger();
+    fn with_no_ledger_an_arrival_on_a_this_ledger_page_lands_where_resumed_does() {
+        let mut arrived = no_ledger();
         let mut resumed = no_ledger();
+        let mut restored = no_ledger();
         send(
             &mut resumed,
             [E::Restore(SettingsPlace::Page(SettingsPage::Units))],
         );
 
-        let arrived = send(&mut no_ledger(), [E::Arrive(SettingsPage::Units)]);
+        let arrived_router = send(&mut arrived, [E::Arrive(SettingsPage::Units)]);
         let resumed_router = send(&mut resumed, [E::Resumed]);
         let restored_router = send(
             &mut restored,
             [E::Restore(SettingsPlace::Page(SettingsPage::Units))],
         );
 
-        assert_eq!(restored.selected(), SettingsPage::General);
-        assert_eq!(restored.focus(), SettingsFocus::Index);
+        assert_eq!(arrived.place(), resumed.place());
         assert_eq!(restored.place(), resumed.place());
-        assert!(restored_router.shell().is_empty());
+        assert_eq!(arrived.place(), SettingsPlace::Index(SettingsPage::General));
+        assert_eq!(arrived_router.statuses().len(), 1);
         assert!(resumed_router.shell().is_empty());
-        assert_eq!(arrived.statuses().len(), 1);
+        assert!(restored_router.shell().is_empty());
     }
 
     #[test]
