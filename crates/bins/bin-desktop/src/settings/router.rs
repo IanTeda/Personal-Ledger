@@ -12,10 +12,10 @@ use std::path::PathBuf;
 
 use gpui::{Context, ScrollHandle};
 use lib_colour_theme::ColourAppearance;
+use lib_logs::{ClearLogsPresenter, LogListChange, LogScroll, LogsPresenter};
 use lib_settings::{
-    BackupsPresenter, ClearLogsPresenter, DisplayOutput, DisplayPresenter, GeneralPresenter,
-    LedgerPresenter, LogListChange, LogScroll, LogsPresenter, SettingsPage, SettingsPlace,
-    SettingsRouter,
+    BackupsPresenter, DisplayOutput, DisplayPresenter, GeneralPresenter, LedgerPresenter,
+    SettingsPage, SettingsPlace, SettingsRouter,
 };
 use lib_toast::{Notice, Notify};
 
@@ -134,10 +134,10 @@ impl<P: DevicePage> lib_settings::DeviceRouter for PageRouter<'_, '_, P> {
     }
 }
 
-/// `impl lib_settings::LogsRouter` for the Logs page: the log box's list and the Dialog it
+/// `impl lib_logs::LogsRouter` for the Logs page: the log box's list and the Dialog it
 /// opens. The list is the page's widget state, which the Router never holds: it queues what the
 /// Presenter asks of it in the Setup's `list_effects`, for its `PageView::after` to apply.
-impl lib_settings::LogsRouter for PageRouter<'_, '_, LogsPresenter> {
+impl lib_logs::LogsRouter for PageRouter<'_, '_, LogsPresenter> {
     fn scroll(&mut self, to: LogScroll) {
         self.setup.list_effects().push(LogListEffect::Scroll(to));
     }

@@ -31,11 +31,12 @@ use crate::{
 };
 use gpui::{AnyView, App, Context, Entity, EventEmitter, Keystroke, ScrollHandle, Subscription};
 use lib_list_cursor::Step;
+use lib_logs::{LogsLevel, TracingLog};
 use lib_settings::{
     ColourChoice, DataFolderOutcome, DevicePorts, DeviceSnapshot, DisplayEvent, DisplayOutput,
-    GeneralEvent, LedgerSummaries, LogsLevel, PageRows, PageSummary, RestoreSettings, ScopeFacts,
-    ScopeGroup, SettingsFrameEvent, SettingsFramePresenter, SettingsFrameSetup,
-    SettingsFrameViewModel, SummarySources, TracingLog, summarise,
+    GeneralEvent, LedgerSummaries, PageRows, PageSummary, RestoreSettings, ScopeFacts, ScopeGroup,
+    SettingsFrameEvent, SettingsFramePresenter, SettingsFrameSetup, SettingsFrameViewModel,
+    SummarySources, summarise,
 };
 use lib_shell::Arrival;
 use lib_viper::display::PageDisplay;
@@ -45,7 +46,7 @@ use lib_viper::presenter::Presenter;
 use lib_viper::text_field::TextEdit;
 use lib_viper::view::TextFieldView;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
+use std::sync::Arc;
 
 impl EventEmitter<ViewEvent> for SettingsView {}
 
@@ -183,7 +184,7 @@ impl SettingsView {
     /// Hands the Logs page the app's live log capture, opening on `level`.
     pub fn set_log_capture(
         &mut self,
-        log: Rc<dyn TracingLog>,
+        log: Arc<dyn TracingLog>,
         level: LogsLevel,
         cx: &mut Context<'_, Self>,
     ) {
@@ -877,6 +878,8 @@ impl PresenterPage<SettingsFrameEvent> for SettingsView {
 
 #[cfg(test)]
 mod tests {
+    use std::rc::Rc;
+
     use gpui::{AppContext as _, EntityId, TestAppContext};
 
     use lib_accounts::presenter::AccountsPagePresenter;
@@ -884,10 +887,11 @@ mod tests {
     use lib_documents::presenter::DocumentTypesPagePresenter;
     use lib_institutions::presenter::InstitutionsPagePresenter;
     use lib_inventory::presenter::InventoryPagePresenter;
+    use lib_logs::LogsPresenter;
     use lib_payees::presenter::PayeesPagePresenter;
     use lib_settings::{
         AboutPresenter, BackupsPresenter, DisplayPresenter, GeneralPresenter, LedgerPresenter,
-        LogsPresenter, SyncServerPresenter,
+        SyncServerPresenter,
     };
     use lib_tags::presenter::TagsPagePresenter;
     use lib_units::presenter::UnitsPagePresenter;

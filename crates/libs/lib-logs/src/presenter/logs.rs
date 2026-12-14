@@ -10,6 +10,7 @@
 
 use std::collections::VecDeque;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use lib_core::Clock;
 use lib_list_cursor::Step;
@@ -23,7 +24,6 @@ use crate::keymap::{CLEAR_LOGS, NEXT_CHOICE, PREVIOUS_CHOICE};
 use crate::log::{LogLine, LogsLevel};
 use crate::msg;
 use crate::protocols::{LogsRouter, TracingLog};
-use crate::summary::SummaryRow;
 
 /// How the log box scrolls.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,7 +71,7 @@ pub enum LogsEvent {
 
 /// What the Client hands Logs as it builds it.
 pub struct LogsSetup {
-    pub log: Rc<dyn TracingLog>,
+    pub log: Arc<dyn TracingLog>,
     /// The radio the page opens on: the configured `log` level, clamped to the four offered.
     pub level: LogsLevel,
     /// What each entry's time is read in local time through, as the entry is taken in.
@@ -82,7 +82,7 @@ pub struct LogsSetup {
 /// the Presenter took it in, so drawing a row formats nothing.
 #[derive(Debug)]
 pub struct LogRow {
-    pub line: Rc<LogLine>,
+    pub line: Arc<LogLine>,
     pub time: String,
 }
 
@@ -104,7 +104,7 @@ pub struct LogsViewModel {
 
 /// The entries the page knows about and the filter over them.
 struct Mirror {
-    log: Rc<dyn TracingLog>,
+    log: Arc<dyn TracingLog>,
     capacity: usize,
     /// Oldest first, as in the capture.
     entries: VecDeque<Rc<LogRow>>,
@@ -118,7 +118,7 @@ struct Mirror {
 }
 
 impl Mirror {
-    fn new(log: Rc<dyn TracingLog>, level: LogsLevel, clock: Clock) -> Self {
+    fn new(log: Arc<dyn TracingLog>, level: LogsLevel, clock: Clock) -> Self {
         let mut mirror = Self {
             capacity: log.capacity(),
             log,
@@ -190,7 +190,7 @@ impl Mirror {
 
 /// Settings › Logs's Presenter.
 pub struct LogsPresenter {
-    log: Rc<dyn TracingLog>,
+    log: Arc<dyn TracingLog>,
     mirror: Mirror,
     keymap: Keymap<LogsEvent>,
     back_chord: String,
@@ -221,7 +221,7 @@ impl LogsPresenter {
 
     /// Reads `log` from now on, opening on `level`. The Client restarts its list at the top, at
     /// [`Self::visible_count`].
-    pub fn configure(&mut self, log: Rc<dyn TracingLog>, level: LogsLevel) {
+    pub fn configure(&mut self, log: Arc<dyn TracingLog>, level: LogsLevel) {
         self.mirror = Mirror::new(log.clone(), level, self.mirror.clock.clone());
         self.log = log;
     }
@@ -230,13 +230,14 @@ impl LogsPresenter {
         self.mirror.level
     }
 
-    /// What the Settings index's detail pane quotes of Logs: the level radio and how many
-    /// entries the log keeps, as the log says.
-    pub fn summary_rows(&self) -> Vec<SummaryRow> {
+    /// What the Settings index's detail pane quotes of Logs, each a label and its value: the level
+    /// radio and how many entries the log keeps, as the log says. The Client makes each a row of
+    /// the pane, since this crate names nothing of the Settings frame.
+    pub fn summary_rows(&self) -> Vec<(String, String)> {
         vec![
-            SummaryRow::new(msg::settings_summary_log_level(), self.level().label()),
-            SummaryRow::new(
-                msg::settings_summary_log_entries(),
+            (msg::logs_summary_level(), self.level().label()),
+            (
+                msg::logs_summary_entries(),
                 self.mirror.capacity.to_string(),
             ),
         ]
@@ -293,9 +294,9 @@ impl Presenter for LogsPresenter {
         let mirror = &self.mirror;
         let empty = mirror.visible.is_empty().then(|| {
             if mirror.hidden() == 0 {
-                msg::settings_logs_empty()
+                msg::logs_empty()
             } else {
-                msg::settings_logs_all_hidden(
+                msg::logs_all_hidden(
                     &mirror.level.label(),
                     i64::try_from(mirror.hidden()).unwrap_or(i64::MAX),
                 )
@@ -310,24 +311,24 @@ impl Presenter for LogsPresenter {
                 })
                 .collect(),
             level: mirror.level,
-            clear_label: msg::settings_logs_clear(),
+            clear_label: msg::logs_clear(),
             entries: mirror.visible.clone(),
             hidden: mirror.hidden(),
             empty,
             hints: vec![
                 Hint::new(
                     self.keymap.hint_chords(&[PREVIOUS_CHOICE, NEXT_CHOICE]),
-                    msg::settings_logs_hint_level(),
+                    msg::logs_hint_level(),
                 ),
                 Hint::new(
                     self.keymap.hint_chords(&[MOVE_DOWN, MOVE_UP]),
-                    msg::settings_logs_hint_scroll(),
+                    msg::logs_hint_scroll(),
                 ),
                 Hint::new(
                     self.keymap.hint_chord(CLEAR_LOGS),
-                    msg::settings_logs_hint_clear_logs(),
+                    msg::logs_hint_clear_logs(),
                 ),
-                Hint::new(self.back_chord.clone(), msg::settings_hint_index()),
+                Hint::new(self.back_chord.clone(), msg::logs_hint_index()),
             ],
         }
     }
@@ -386,7 +387,8 @@ mod tests {
         }
     }
 
-    fn presenter(log: &Rc<InMemoryTracingLog>, level: LogsLevel) -> LogsPresenter {
+    fn presenter(log: &Arc<InMemoryTracingLog>, level: LogsLevel) -> LogsPresenter {
+        lib_locale::init_with_layers("en-US", &[msg::LAYER]);
         LogsPresenter::new(
             LogsSetup {
                 log: log.clone(),
@@ -400,13 +402,13 @@ mod tests {
     #[test]
     fn tracing_summarises_its_level_and_the_entries_kept() {
         lib_locale::init_with_layers("en-US", &[msg::LAYER]);
-        let log = Rc::new(InMemoryTracingLog::new(8));
+        let log = Arc::new(InMemoryTracingLog::new(8));
 
         let rows = presenter(&log, LogsLevel::Info).summary_rows();
 
         let pairs: Vec<_> = rows
             .iter()
-            .map(|row| (row.label.as_str(), row.value.as_str()))
+            .map(|(label, value)| (label.as_str(), value.as_str()))
             .collect();
         assert_eq!(pairs, [("Log level", "info"), ("Entries kept", "8")]);
     }
@@ -421,14 +423,14 @@ mod tests {
     }
 
     /// A capture holding the one line it is given.
-    struct OneLine(Rc<LogLine>);
+    struct OneLine(Arc<LogLine>);
 
     impl TracingLog for OneLine {
         fn capacity(&self) -> usize {
             8
         }
 
-        fn since(&self, from: u64) -> Vec<Rc<LogLine>> {
+        fn since(&self, from: u64) -> Vec<Arc<LogLine>> {
             (self.0.seq >= from)
                 .then(|| self.0.clone())
                 .into_iter()
@@ -444,7 +446,7 @@ mod tests {
 
     #[test]
     fn each_entry_carries_its_local_time_read_through_the_clock() {
-        let line = Rc::new(LogLine {
+        let line = Arc::new(LogLine {
             seq: 0,
             time: lib_core::Timestamp::at(
                 lib_core::Date::ymd(2026, 9, 28),
@@ -458,7 +460,7 @@ mod tests {
         let now = line.time;
         let presenter = LogsPresenter::new(
             LogsSetup {
-                log: Rc::new(OneLine(line)),
+                log: Arc::new(OneLine(line)),
                 level: LogsLevel::Info,
                 // 15:04:05 UTC is 01:04:05 the next morning ten hours east.
                 clock: Clock::east_of_utc(move || now, 10),
@@ -471,7 +473,7 @@ mod tests {
 
     #[test]
     fn it_opens_on_the_level_with_what_is_captured_newest_first() {
-        let log = Rc::new(InMemoryTracingLog::new(8));
+        let log = Arc::new(InMemoryTracingLog::new(8));
         log.push(LogLevel::Info, "bin_desktop::shell", "first");
         log.push(LogLevel::Debug, "bin_desktop::shell", "noise");
         log.push(LogLevel::Warn, "bin_desktop::shell", "second");
@@ -485,7 +487,7 @@ mod tests {
 
     #[test]
     fn a_level_filters_at_once_and_resets_the_list() {
-        let log = Rc::new(InMemoryTracingLog::new(8));
+        let log = Arc::new(InMemoryTracingLog::new(8));
         log.push(LogLevel::Debug, "bin_desktop::shell", "noise");
         log.push(LogLevel::Error, "bin_desktop::shell", "failed");
         let mut presenter = presenter(&log, LogsLevel::Warn);
@@ -501,7 +503,7 @@ mod tests {
 
     #[test]
     fn the_level_keys_step_and_stop_at_either_end() {
-        let log = Rc::new(InMemoryTracingLog::new(8));
+        let log = Arc::new(InMemoryTracingLog::new(8));
         let mut presenter = presenter(&log, LogsLevel::Info);
         let mut router = Recording::default();
 
@@ -518,7 +520,7 @@ mod tests {
 
     #[test]
     fn log_changed_reports_only_visible_additions() {
-        let log = Rc::new(InMemoryTracingLog::new(8));
+        let log = Arc::new(InMemoryTracingLog::new(8));
         let mut presenter = presenter(&log, LogsLevel::Warn);
         let mut router = Recording::default();
         log.push(LogLevel::Warn, "bin_desktop::shell", "a");
@@ -539,7 +541,7 @@ mod tests {
 
     #[test]
     fn log_changed_drops_the_oldest_past_capacity() {
-        let log = Rc::new(InMemoryTracingLog::new(2));
+        let log = Arc::new(InMemoryTracingLog::new(2));
         let mut presenter = presenter(&log, LogsLevel::Info);
         let mut router = Recording::default();
         log.push(LogLevel::Info, "bin_desktop::shell", "a");
@@ -560,7 +562,7 @@ mod tests {
 
     #[test]
     fn cleared_empties_the_mirror_and_later_entries_still_arrive() {
-        let log = Rc::new(InMemoryTracingLog::new(8));
+        let log = Arc::new(InMemoryTracingLog::new(8));
         log.push(LogLevel::Info, "bin_desktop::shell", "old");
         let mut presenter = presenter(&log, LogsLevel::Info);
         let mut router = Recording::default();
@@ -578,7 +580,7 @@ mod tests {
 
     #[test]
     fn an_entry_logged_between_the_clear_and_cleared_still_arrives() {
-        let log = Rc::new(InMemoryTracingLog::new(8));
+        let log = Arc::new(InMemoryTracingLog::new(8));
         log.push(LogLevel::Info, "bin_desktop::shell", "old");
         let mut presenter = presenter(&log, LogsLevel::Info);
         let mut router = Recording::default();
@@ -593,7 +595,7 @@ mod tests {
 
     #[test]
     fn clear_logs_asks_the_router_for_its_dialog() {
-        let log = Rc::new(InMemoryTracingLog::new(8));
+        let log = Arc::new(InMemoryTracingLog::new(8));
         let mut presenter = presenter(&log, LogsLevel::Info);
         let mut router = Recording::default();
 
@@ -605,7 +607,7 @@ mod tests {
 
     #[test]
     fn scrolling_goes_to_the_router() {
-        let log = Rc::new(InMemoryTracingLog::new(8));
+        let log = Arc::new(InMemoryTracingLog::new(8));
         let mut presenter = presenter(&log, LogsLevel::Info);
         let mut router = Recording::default();
 
@@ -616,7 +618,7 @@ mod tests {
 
     #[test]
     fn the_empty_states_say_why() {
-        let log = Rc::new(InMemoryTracingLog::new(8));
+        let log = Arc::new(InMemoryTracingLog::new(8));
         let mut presenter = presenter(&log, LogsLevel::Error);
         assert_eq!(
             presenter.view_model().empty.as_deref(),
@@ -633,7 +635,7 @@ mod tests {
 
     #[test]
     fn the_legend_follows_the_keymap() {
-        let log = Rc::new(InMemoryTracingLog::new(8));
+        let log = Arc::new(InMemoryTracingLog::new(8));
         let hints = presenter(&log, LogsLevel::Info).view_model().hints;
         let shown: Vec<(&str, &str)> = hints
             .iter()

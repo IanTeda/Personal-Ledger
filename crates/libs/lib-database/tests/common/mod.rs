@@ -60,6 +60,7 @@ pub const FEATURE_CRATES: &[&str] = &[
     "lib_documents",
     "lib_institutions",
     "lib_inventory",
+    "lib_logs",
     "lib_payees",
     "lib_settings",
     "lib_tags",

@@ -11,6 +11,7 @@ use gpui::{App, AppContext as _, Context, Entity, Subscription};
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use lib_settings::{DevicePorts, DeviceSnapshot, LedgerCounts, LedgerSummaries};
 use lib_viper::keymap::KeyBindingConfig;
@@ -35,11 +36,7 @@ use crate::{
         display::{DisplayPage, display_page},
         general::{GeneralPage, general_page},
         ledger::{LedgerPage, ledger_page},
-        logs::{
-            LogsPage,
-            log::{CaptureLog, LogFeed},
-            logs_page,
-        },
+        logs::{LogsPage, log::LogFeed, logs_page},
         state::SettingsView,
         sync_server::{SyncServerPage, sync_server_page},
     },
@@ -231,10 +228,10 @@ impl SettingsPages {
             // A private, empty capture until `set_log_capture` hands over the real one.
             tracing: cx.new(|cx| {
                 logs_page(
-                    Rc::new(CaptureLog::new(lib_tracing::LogBuffer::new(
+                    Arc::new(lib_tracing::CaptureLog::new(lib_tracing::LogBuffer::new(
                         lib_tracing::LOG_CAPACITY,
                     ))),
-                    lib_settings::LogsLevel::default(),
+                    lib_logs::LogsLevel::default(),
                     clock,
                     config,
                     log_feed.clone(),

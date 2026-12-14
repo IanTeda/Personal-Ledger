@@ -14,11 +14,8 @@ use lib_core::{FinancialYearStart, LedgerName, Money, Owner, UnitId, UnitRef};
 use lib_toast::Notify;
 
 use crate::error::Error;
-use crate::log::LogLine;
 use crate::page::{SettingsPage, SettingsPlace};
-use crate::presenter::{
-    ClearLogsPresenter, DisplayOutput, GeneralSettings, LogListChange, LogScroll,
-};
+use crate::presenter::{DisplayOutput, GeneralSettings};
 
 /// What only the Shell does for the Settings frame.
 pub trait SettingsRouter: Notify {
@@ -192,39 +189,6 @@ pub enum DeviceRefusal {
     Shadowed { source: String },
     /// Not written, for the reason given.
     Refused(Error),
-}
-
-/// What only the Shell does for Settings › Logs: the log box's list is the Client's, and Clear
-/// logs is a Dialog it hosts.
-pub trait LogsRouter: Notify {
-    /// Scrolls the log box.
-    fn scroll(&mut self, scroll: LogScroll);
-
-    /// The rows the log box shows changed, so the Client keeps its list in step.
-    fn log_changed(&mut self, change: LogListChange);
-
-    /// Opens the Clear logs Dialog, which `dialog` is the Presenter of.
-    fn open_clear_logs(&mut self, dialog: ClearLogsPresenter);
-}
-
-/// The log capture Settings › Logs reads and Clear logs empties. The Client answers it over its
-/// capture ring, which fills from any thread and signals the page ([`LogsEvent::LogChanged`])
-/// when entries arrive.
-///
-/// [`LogsEvent::LogChanged`]: crate::LogsEvent::LogChanged
-pub trait TracingLog {
-    /// How many entries the capture keeps before it evicts the oldest.
-    fn capacity(&self) -> usize;
-
-    /// The entries whose `seq` is `from` or later, oldest first: what arrived since a reader last
-    /// saw [`Self::next_seq`].
-    fn since(&self, from: u64) -> Vec<Rc<LogLine>>;
-
-    /// The `seq` the next entry will get.
-    fn next_seq(&self) -> u64;
-
-    /// Empties the capture for every reader. Sequence numbers keep counting up.
-    fn clear(&self);
 }
 
 /// What the Client hands the Ledger page and the Settings index as one value: the Ledger read, the

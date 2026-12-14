@@ -1,5 +1,5 @@
 //! The **Logs** Settings page (ADR-0037, and its amendment's one folder per page): the
-//! live log capture. `lib-settings`' Logs Presenter is the [`PageView`] the generic `ModulePage`
+//! live log capture. `lib-logs`' Logs Presenter is the [`PageView`] the generic `ModulePage`
 //! hosts (ADR-0056), with the virtualised list that shows its rows as the page's widget state
 //! ([`LogList`]). The Presenter tells its Router (`super::router`'s `LogsRouter` impl on the
 //! generic page Router) how the rows changed and where to scroll, queued in the page's
@@ -15,13 +15,14 @@ mod render;
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, Context, Entity, ListAlignment, ListOffset, ListState, Pixels, Subscription,
     Window, px,
 };
 use lib_database::Domain;
-use lib_settings::{
+use lib_logs::{
     LogChange, LogListChange, LogScroll, LogsEvent, LogsLevel, LogsPresenter, LogsSetup,
     LogsViewModel, TracingLog,
 };
@@ -50,7 +51,7 @@ pub type LogsPage = ModulePage<LogsPresenter>;
 /// `config`'s keys, told of new entries by `feed`. Logs reads no Ledger, so it stands before one
 /// is open.
 pub fn logs_page(
-    log: Rc<dyn TracingLog>,
+    log: Arc<dyn TracingLog>,
     level: LogsLevel,
     clock: lib_core::Clock,
     config: &KeyBindingConfig,
@@ -163,7 +164,12 @@ impl PageView for LogsPresenter {
     }
 
     fn summary_rows(&self) -> Option<Vec<lib_settings::SummaryRow>> {
-        Some(Self::summary_rows(self))
+        Some(
+            Self::summary_rows(self)
+                .into_iter()
+                .map(|(label, value)| lib_settings::SummaryRow::new(label, value))
+                .collect(),
+        )
     }
 }
 
@@ -175,7 +181,7 @@ impl SettingsPageView for LogsPresenter {
 /// shows: the level is chosen afresh, which is how the Presenter restarts the list.
 pub fn configure(
     page: &mut LogsPage,
-    log: Rc<dyn TracingLog>,
+    log: Arc<dyn TracingLog>,
     level: LogsLevel,
     cx: &mut Context<'_, LogsPage>,
 ) {

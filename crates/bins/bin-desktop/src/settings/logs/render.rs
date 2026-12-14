@@ -3,8 +3,7 @@ use gpui::{
     prelude::*, px,
 };
 use gpui_component::scroll::{Scrollbar, ScrollbarShow};
-use lib_settings::log::LogLevel;
-use lib_settings::{LogRow, LogsEvent, LogsLevel, LogsViewModel};
+use lib_logs::{LogLevel, LogRow, LogsEvent, LogsLevel, LogsViewModel};
 
 use crate::{
     dialog::OnClick, form::fields::radio_dot, settings::logs::LogsPage,

@@ -76,6 +76,9 @@ allow-wildcard-paths = true
 # `lib_settings` is the Desktop's Settings module: only the two Clients and `lib_database`, which answers
 # its Ledger page's ports, reach it. The TUI keeps its own Settings pages until #805, but reads and
 # writes Settings › Ledger through those ports (#1359).
+# `lib_logs` is the device's log as a feature crate (ADR-0079): only the two Clients, `lib_commands`,
+# which lists its `logs clear`, and `lib_tracing`, which answers its `TracingLog` port over the
+# capture ring, reach it.
 # `lib_balance_checks` is a feature crate the Desktop lists before it builds the page (#1605), so
 # only the Desktop, `lib_commands`, which lists it for both Clients, and `lib_database`, which will
 # answer its ports, reach it.
@@ -121,6 +124,7 @@ deny = [
   { crate = "reqwest", wrappers = ["lib_prices_fetch", "bin_sync_server", "lib_mcp"], reason = "HTTP: only the price feed adapter, and the Sync Server's and the MCP adapter's tests, may depend on it (ADR-0062, ADR-0071)" },
   { crate = "lib_prices_fetch", wrappers = ["bin_desktop", "bin_tui"], reason = "price fetch adapter: only the two Clients may depend on it (ADR-0062)" },
   { crate = "lib_prices", wrappers = ["bin_desktop", "bin_tui", "lib_commands", "lib_prices_fetch"], reason = "cross-domain module: only the two Clients, the Command set both Clients list (its Settings › Price Sources keymap, #1858) and its adapter may depend on it (ADR-0077, VIPER Dependencies rule)" },
+  { crate = "lib_logs", wrappers = ["bin_desktop", "bin_tui", "lib_commands", "lib_tracing"], reason = "the device's log as a feature crate: only the two Clients, the Command set both Clients list and lib_tracing, the adapter answering its TracingLog port, may depend on it (ADR-0079, VIPER Dependencies rule)" },
   { crate = "lib_settings", wrappers = ["bin_desktop", "bin_tui", "lib_commands", "lib_database"], reason = "the Settings module: only the two Clients and the adapter answering its ports may depend on it (VIPER Dependencies rule)" },
   { crate = "lib_config", wrappers = ["bin_desktop", "bin_tui", "bin_sync_server", "lib_database", "lib_mcp", "lib_prices_fetch"], reason = "Configuration: only the bins and the adapters (lib_mcp for the Assistants' sections and [AI-Assistants], ADR-0071, ADR-0076; lib_prices_fetch for the Price Source sections, #1855) may depend on it, a feature crate takes KeyBindingConfig from lib_core (VIPER Dependencies rule)" },
   { crate = "lib_tracing", wrappers = ["bin_desktop", "bin_tui", "bin_sync_server", "lib_config"], reason = "telemetry: only the bins and lib_config may depend on it (VIPER Dependencies rule)" },

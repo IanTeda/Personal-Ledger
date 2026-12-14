@@ -2,12 +2,12 @@
 //! view model and keymap, [`SettingsPage`], the pages and their This device / This Ledger
 //! grouping, and the config pages' Presenters as each moves here (General and Display, #1039).
 //! Toolkit-free and I/O-free, it depends on no feature crate, nor on `lib-config`, `lib-tracing`
-//! or `lib-units`: the config pages reach Configuration, the log and the Units through its own
-//! ports, such as [`DeviceFile`] (#1036).
+//! or `lib-units`: the config pages reach Configuration and the Units through its own ports, such
+//! as [`DeviceFile`] (#1036).
 //!
-//! The domain pages (Units, Institutions, Accounts, …) stay in their own modules; the frame only
-//! chooses which page shows and where focus sits. A page's icon is the Client's (ADR-0037,
-//! 2026-10-30).
+//! The domain pages (Units, Institutions, Accounts, …) and Logs (`lib-logs`, ADR-0079) stay in
+//! their own modules; the frame only chooses which page shows and where focus sits. A page's icon
+//! is the Client's (ADR-0037, 2026-10-30).
 
 #[cfg(any(test, feature = "contract-tests"))]
 #[expect(
@@ -20,7 +20,6 @@ mod error;
 pub mod fake;
 pub mod interactor;
 pub mod keymap;
-pub mod log;
 pub mod msg;
 pub mod page;
 pub mod presenter;
@@ -33,23 +32,20 @@ pub use crate::interactor::{
     ChooseBaseUnit, RemoveSetting, RenameLedger, RestoreSetting, RestoreSettings, Restored,
     SetFinancialYearStart, SetLedgerOwner, WriteSetting,
 };
-pub use crate::log::{LogLevel, LogLine, LogsLevel};
 pub use crate::page::{ScopeFacts, ScopeGroup, SettingsPage, SettingsPlace};
 pub use crate::presenter::{
     AboutEvent, AboutPresenter, AboutSetup, AboutViewModel, BackupsEvent, BackupsPresenter,
-    BackupsRow, BackupsViewModel, BaseUnitView, Breadcrumb, ClearLogsEvent, ClearLogsOutcome,
-    ClearLogsPresenter, ClearLogsViewModel, DataFolderOutcome, DisplayEvent, DisplayField,
-    DisplayOutput, DisplayPresenter, DisplaySettings, DisplaySetup, DisplayViewModel, GeneralEvent,
-    GeneralField, GeneralPresenter, GeneralSettings, GeneralSetup, GeneralViewModel, IndexGroup,
-    IndexRow, LedgerEvent, LedgerField, LedgerPresenter, LedgerSetup, LedgerViewModel, LocaleLine,
-    LogChange, LogListChange, LogRow, LogScroll, LogsEvent, LogsPresenter, LogsSetup,
-    LogsViewModel, PickerGroup, PickerRow, PickerView, SettingsFocus, SettingsFrameEvent,
+    BackupsRow, BackupsViewModel, BaseUnitView, Breadcrumb, DataFolderOutcome, DisplayEvent,
+    DisplayField, DisplayOutput, DisplayPresenter, DisplaySettings, DisplaySetup, DisplayViewModel,
+    GeneralEvent, GeneralField, GeneralPresenter, GeneralSettings, GeneralSetup, GeneralViewModel,
+    IndexGroup, IndexRow, LedgerEvent, LedgerField, LedgerPresenter, LedgerSetup, LedgerViewModel,
+    LocaleLine, PickerGroup, PickerRow, PickerView, SettingsFocus, SettingsFrameEvent,
     SettingsFramePresenter, SettingsFrameSetup, SettingsFrameViewModel, SyncServerEvent,
     SyncServerPresenter, SyncServerViewModel, device_status,
 };
 pub use crate::protocols::{
     BackupsRouter, ColourChoice, DeviceAnswer, DeviceRefusal, DeviceRouter, DeviceSnapshot,
     HeadlineAmount, KeyState, LedgerCounts, LedgerFigures, LedgerPreferences, LedgerReads,
-    LedgerRouter, LedgerSummaries, LogsRouter, SettingsLedger, SettingsRouter, TracingLog,
+    LedgerRouter, LedgerSummaries, SettingsLedger, SettingsRouter,
 };
 pub use crate::summary::{PageRows, PageSummary, SummaryRow, SummarySources, summarise};

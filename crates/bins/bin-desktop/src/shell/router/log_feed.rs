@@ -1,15 +1,13 @@
 //! The log-capture feed of `Root`, which keeps the Settings › Logs page current. An `impl Root`
-//! block; the page's Presenter pulls the entries in through `settings::logs::log::CaptureLog`.
+//! block; the page's Presenter pulls the entries in through `lib_tracing::CaptureLog`.
 
-use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::Context;
-use lib_settings::LogsLevel;
+use lib_logs::LogsLevel;
 
 use super::Root;
-use crate::settings::logs::log::CaptureLog;
 
 /// How long the Logs page lets a burst of log events settle before redrawing, capping live
 /// updates at about ten a second. Public so the headless tests advance past exactly this.
@@ -29,7 +27,7 @@ impl Root {
         let waker = notify.clone();
         // Runs on whichever thread logged: only signal. One stored permit absorbs a burst.
         buffer.set_waker(move || waker.notify_one());
-        let log = Rc::new(CaptureLog::new(buffer));
+        let log = Arc::new(lib_tracing::CaptureLog::new(buffer));
         self.settings
             .update(cx, |settings, cx| settings.set_log_capture(log, level, cx));
         cx.spawn(async move |this, cx| {

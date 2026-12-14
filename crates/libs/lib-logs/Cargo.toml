@@ -1,0 +1,34 @@
+[package]
+name = "lib_logs"
+version = "0.1.0"
+edition = "2024"
+# Never published to crates.io; also lets cargo-deny skip licence checks on workspace crates.
+publish = false
+license.workspace = true
+
+[lib]
+# Usage is specified by unit tests, not doctests (see CLAUDE.md Conventions).
+doctest = false
+
+[features]
+# The port contract suite (`contract`), for an adapter to run against its own `TracingLog`.
+contract-tests = []
+
+[dependencies]
+## -- Internal Dependencies --
+# Never `lib_tracing`: it is the adapter, and answers `TracingLog` over its capture (ADR-0079).
+lib_core = { path = "../lib-core" }
+# `Step`, which the level keys and the log box's scrolls carry, as every list View's moves do.
+lib_list_cursor = { path = "../lib-list-cursor" }
+lib_locale = { path = "../lib-locale" }
+lib_toast = { path = "../lib-toast" }
+lib_viper = { path = "../lib-viper" }
+
+## -- Workspace Dependencies --
+thiserror = { workspace = true }
+
+[build-dependencies]
+lib_locale_build = { path = "../lib-locale-build" }
+
+[lints]
+workspace = true

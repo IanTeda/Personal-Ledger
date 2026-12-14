@@ -1,8 +1,8 @@
-//! A recording Router, an in-memory [`DeviceFile`] and an in-memory [`TracingLog`], for the Presenters' tests and a
-//! Client's UI-first work.
+//! A recording Router and an in-memory [`DeviceFile`], for the Presenters' tests and a Client's
+//! UI-first work.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -13,10 +13,9 @@ use lib_toast::{Notice, Notify};
 
 use crate::device::{ChangeLog, DeviceFile, snapshot};
 use crate::error::{Error, Result};
-use crate::log::{LogLevel, LogLine};
 use crate::page::{SettingsPage, SettingsPlace};
-use crate::presenter::{ClearLogsPresenter, DisplayOutput, LogListChange, LogScroll};
-use crate::protocols::{DeviceRouter, DeviceSnapshot, LogsRouter, SettingsRouter, TracingLog};
+use crate::presenter::DisplayOutput;
+use crate::protocols::{DeviceRouter, DeviceSnapshot, SettingsRouter};
 use crate::protocols::{
     HeadlineAmount, LedgerCounts, LedgerPreferences, LedgerReads, LedgerRouter, LedgerSummaries,
 };
@@ -39,9 +38,6 @@ pub enum Routed {
     DataFolderChanged(PathBuf),
     TestToasts,
     PickDataFolder,
-    LogScrolled(LogScroll),
-    LogChanged(LogListChange),
-    ClearLogsOpened,
     BaseUnitChanged,
     Notice(Notice),
 }
@@ -304,20 +300,6 @@ impl LedgerPreferences for InMemoryLedgerUnits {
     }
 }
 
-impl LogsRouter for RecordingRouter {
-    fn scroll(&mut self, scroll: LogScroll) {
-        self.routed.push(Routed::LogScrolled(scroll));
-    }
-
-    fn log_changed(&mut self, change: LogListChange) {
-        self.routed.push(Routed::LogChanged(change));
-    }
-
-    fn open_clear_logs(&mut self, _dialog: ClearLogsPresenter) {
-        self.routed.push(Routed::ClearLogsOpened);
-    }
-}
-
 /// What a [`DeviceFile`] holds, a value per key it sets.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StoredDevice(pub HashMap<ConfigKey, ConfigValue>);
@@ -517,71 +499,6 @@ impl JournalFake {
 impl ChangeLog for JournalFake {
     fn record(&self, key: ConfigKey, before: Option<String>, after: Option<String>) {
         self.0.borrow_mut().push((key, before, after));
-    }
-}
-
-/// A log capture in memory: a ring of `capacity` lines whose `seq` keeps counting up past a clear.
-#[derive(Debug)]
-pub struct InMemoryTracingLog {
-    capacity: usize,
-    lines: RefCell<VecDeque<Rc<LogLine>>>,
-    next_seq: RefCell<u64>,
-}
-
-impl InMemoryTracingLog {
-    pub fn new(capacity: usize) -> Self {
-        Self {
-            capacity,
-            lines: RefCell::default(),
-            next_seq: RefCell::default(),
-        }
-    }
-
-    /// Captures an event with no fields, evicting the oldest line when the ring is full.
-    pub fn push(&self, level: LogLevel, target: &str, message: &str) {
-        let mut next_seq = self.next_seq.borrow_mut();
-        let mut lines = self.lines.borrow_mut();
-        if self.capacity == 0 {
-            return;
-        }
-        if lines.len() == self.capacity {
-            lines.pop_front();
-        }
-        lines.push_back(Rc::new(LogLine {
-            seq: *next_seq,
-            time: lib_core::Timestamp::at(
-                lib_core::Date::ymd(1970, 1, 1),
-                lib_core::TimeOfDay::MIDNIGHT,
-            ),
-            level,
-            target: target.to_string(),
-            message: message.to_string(),
-            fields: Vec::new(),
-        }));
-        *next_seq += 1;
-    }
-}
-
-impl TracingLog for InMemoryTracingLog {
-    fn capacity(&self) -> usize {
-        self.capacity
-    }
-
-    fn since(&self, from: u64) -> Vec<Rc<LogLine>> {
-        self.lines
-            .borrow()
-            .iter()
-            .filter(|line| line.seq >= from)
-            .cloned()
-            .collect()
-    }
-
-    fn next_seq(&self) -> u64 {
-        *self.next_seq.borrow()
-    }
-
-    fn clear(&self) {
-        self.lines.borrow_mut().clear();
     }
 }
 

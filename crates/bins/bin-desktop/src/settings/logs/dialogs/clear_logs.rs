@@ -1,17 +1,17 @@
 //! The Logs page's **Clear logs** confirm (issue #502), on the shared `crate::dialog` frame's
 //! destructive variant, an Entity in the Dialog host (`shell::view::dialog_entity`). Nothing to
 //! type: `enter` or the button clears, `esc` or Cancel keeps. Every Dialog command reaches
-//! `lib-settings`' `ClearLogsPresenter` as a `DialogInput`; this draws its view model, hands a
+//! `lib-logs`' `ClearLogsPresenter` as a `DialogInput`; this draws its view model, hands a
 //! confirm back to the page and tells the host to close.
 
 use gpui::{AnyElement, App, div, prelude::*, px};
-use lib_settings::{ClearLogsPresenter, ClearLogsViewModel};
+use lib_logs::{ClearLogsPresenter, ClearLogsViewModel};
 use lib_shell::Hint;
 
 use crate::dialog;
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks};
 
-/// `lib-settings`' [`ClearLogsPresenter`] hosted in a `ModuleDialog`: its confirm lands on the
+/// `lib-logs`' [`ClearLogsPresenter`] hosted in a `ModuleDialog`: its confirm lands on the
 /// Logs page that opened it.
 impl DialogView for ClearLogsPresenter {
     type Widgets = ();

@@ -3,19 +3,16 @@
 
 mod about;
 pub(crate) mod backups;
-mod clear_logs;
 mod device;
 pub mod display;
 mod form;
 mod frame;
 pub mod general;
 pub mod ledger;
-pub mod logs;
 pub(crate) mod sync_server;
 
 pub use about::{AboutEvent, AboutPresenter, AboutSetup, AboutViewModel};
 pub use backups::{BackupsEvent, BackupsPresenter, BackupsRow, BackupsViewModel};
-pub use clear_logs::{ClearLogsEvent, ClearLogsOutcome, ClearLogsPresenter, ClearLogsViewModel};
 pub use device::device_status;
 pub use display::{
     ColourCardView, ColourThemeView, DisplayEvent, DisplayField, DisplayOutput, DisplayPresenter,
@@ -33,8 +30,5 @@ pub use general::{
 pub use ledger::{
     BaseUnitView, FinancialYearView, LedgerEvent, LedgerField, LedgerPresenter, LedgerSetup,
     LedgerTextView, LedgerViewModel,
-};
-pub use logs::{
-    LogChange, LogListChange, LogRow, LogScroll, LogsEvent, LogsPresenter, LogsSetup, LogsViewModel,
 };
 pub use sync_server::{SyncServerEvent, SyncServerPresenter, SyncServerViewModel};

@@ -1,7 +1,6 @@
 //! What Settings › Logs shows of the log capture, `gpui`-free: a captured [`LogLine`], the
 //! [`LogsLevel`] view filter over it and the one-line entry format (issue #499). The capture
-//! itself is `lib-tracing`'s, which this crate may not depend on, so the Client hands lines in
-//! through [`TracingLog`](crate::TracingLog).
+//! itself is `lib-tracing`'s, which answers [`TracingLog`](crate::TracingLog) over its ring.
 //!
 //! The format (`[hh:mm:ss] LEVEL subsystem: message key=value`) is diagnostic output and so not a
 //! Message, per `docs/localisation-design.md`; only the empty states are. A line holds the instant
@@ -104,10 +103,10 @@ impl LogsLevel {
 
     pub fn label(self) -> String {
         match self {
-            Self::Error => msg::settings_logs_level_error(),
-            Self::Warn => msg::settings_logs_level_warn(),
-            Self::Info => msg::settings_logs_level_info(),
-            Self::Debug => msg::settings_logs_level_debug(),
+            Self::Error => msg::logs_level_error(),
+            Self::Warn => msg::logs_level_warn(),
+            Self::Info => msg::logs_level_info(),
+            Self::Debug => msg::logs_level_debug(),
         }
     }
 

@@ -743,6 +743,7 @@ dependencies = [
  "lib_list_cursor",
  "lib_locale",
  "lib_locale_build",
+ "lib_logs",
  "lib_mcp",
  "lib_payees",
  "lib_prices",
@@ -4910,6 +4911,7 @@ dependencies = [
  "lib_institutions",
  "lib_inventory",
  "lib_locale",
+ "lib_logs",
  "lib_payees",
  "lib_prices",
  "lib_settings",
@@ -5120,6 +5122,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "lib_logs"
+version = "0.1.0"
+dependencies = [
+ "lib_core",
+ "lib_list_cursor",
+ "lib_locale",
+ "lib_locale_build",
+ "lib_toast",
+ "lib_viper",
+ "thiserror 2.0.20",
+]
+
+[[package]]
 name = "lib_mcp"
 version = "0.1.0"
 dependencies = [
@@ -5282,6 +5297,7 @@ version = "0.1.0"
 dependencies = [
  "fake",
  "lib_core",
+ "lib_logs",
  "log",
  "thiserror 2.0.20",
  "tracing",

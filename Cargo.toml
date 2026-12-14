@@ -85,6 +85,7 @@ members = [
   "./crates/libs/lib-budgets",
   "./crates/libs/lib-dashboard",
   "./crates/libs/lib-settings",
+  "./crates/libs/lib-logs",
   "./crates/libs/lib-categories",
   "./crates/libs/lib-institutions",
   "./crates/libs/lib-documents",

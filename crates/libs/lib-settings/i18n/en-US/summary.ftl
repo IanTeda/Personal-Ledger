@@ -33,8 +33,6 @@ settings-pane-this-ledger = This Ledger settings live in the Ledger file and syn
 
 settings-summary-locale = Locale
 settings-summary-appearance = Appearance
-settings-summary-log-level = Log level
-settings-summary-log-entries = Entries kept
 settings-summary-version = Version
 settings-summary-built-with = Built with
 settings-summary-units = Units

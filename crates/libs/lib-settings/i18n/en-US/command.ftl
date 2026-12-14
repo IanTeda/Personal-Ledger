@@ -24,7 +24,6 @@ settings-command-sync-edit = edit the Sync Server's address and access token
 settings-command-backups-create = back up the Ledger now
 settings-command-backups-export = export the Ledger as CSV
 settings-command-backups-edit-git = set up or edit Git backup
-settings-command-logs-clear = clear the log list
 settings-command-colour-theme = use a Colour Theme
 settings-command-colour-appearance = use the Light, Dark or System appearance
 

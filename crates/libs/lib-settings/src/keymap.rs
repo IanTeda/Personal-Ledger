@@ -27,8 +27,7 @@ use crate::msg;
 
 use crate::page::SettingsPage;
 use crate::presenter::{
-    BackupsEvent, DisplayEvent, GeneralEvent, LedgerEvent, LogScroll, LogsEvent,
-    SettingsFrameEvent, SyncServerEvent,
+    BackupsEvent, DisplayEvent, GeneralEvent, LedgerEvent, SettingsFrameEvent, SyncServerEvent,
 };
 use crate::protocols::ColourChoice;
 
@@ -539,59 +538,6 @@ pub fn backups_keymap(config: &KeyBindingConfig) -> Keymap<BackupsEvent> {
     Keymap::new(BACKUPS_BINDINGS, config)
 }
 
-/// On Settings › Logs, a page of the log box down.
-pub const PAGE_DOWN: &str = "settings.log_page_down";
-/// On Settings › Logs, a page of the log box up.
-pub const PAGE_UP: &str = "settings.log_page_up";
-/// On Settings › Logs, the log box's oldest entry.
-pub const OLDEST: &str = "settings.log_oldest";
-/// On Settings › Logs, Clear logs.
-pub const CLEAR_LOGS: &str = "settings.clear_logs";
-
-/// Settings › Logs's commands, with today's keys: `h`/`l` the level, `j`/`k` a line, `J`/`K` a
-/// page, `G` the oldest entry and `c` Clear logs, which the palette lists as `logs clear`.
-pub const LOGS_BINDINGS: &[Binding<LogsEvent>] = &[
-    Binding::hidden(PREVIOUS_CHOICE, "h", LogsEvent::Level(Step::Prev)),
-    Binding::hidden(NEXT_CHOICE, "l", LogsEvent::Level(Step::Next)),
-    Binding::hidden(CHOICE_LEFT, "left", LogsEvent::Level(Step::Prev)),
-    Binding::hidden(CHOICE_RIGHT, "right", LogsEvent::Level(Step::Next)),
-    Binding::hidden(
-        MOVE_DOWN,
-        "j",
-        LogsEvent::Scroll(LogScroll::Line(Step::Next)),
-    ),
-    Binding::hidden(MOVE_UP, "k", LogsEvent::Scroll(LogScroll::Line(Step::Prev))),
-    Binding::hidden(
-        ARROW_DOWN,
-        "down",
-        LogsEvent::Scroll(LogScroll::Line(Step::Next)),
-    ),
-    Binding::hidden(
-        ARROW_UP,
-        "up",
-        LogsEvent::Scroll(LogScroll::Line(Step::Prev)),
-    ),
-    Binding::hidden(
-        PAGE_DOWN,
-        "J",
-        LogsEvent::Scroll(LogScroll::Page(Step::Next)),
-    ),
-    Binding::hidden(PAGE_UP, "K", LogsEvent::Scroll(LogScroll::Page(Step::Prev))),
-    Binding::hidden(OLDEST, "G", LogsEvent::Scroll(LogScroll::Oldest)),
-    Binding::listed(
-        CLEAR_LOGS,
-        "c",
-        LogsEvent::ClearLogs,
-        "logs clear",
-        msg::settings_command_logs_clear,
-    ),
-];
-
-/// Settings › Logs's keymap under `config`'s overrides.
-pub fn logs_keymap(config: &KeyBindingConfig) -> Keymap<LogsEvent> {
-    Keymap::new(LOGS_BINDINGS, config)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -690,33 +636,6 @@ mod tests {
 
         assert_eq!(keymap.event("ctrl+p"), Some(SettingsFrameEvent::OpenPicker));
         assert_eq!(keymap.event("p"), None);
-    }
-
-    #[test]
-    fn the_tracing_defaults_are_todays_keys() {
-        let keymap = logs_keymap(&KeyBindingConfig::default());
-
-        for (chord, event) in [
-            ("h", LogsEvent::Level(Step::Prev)),
-            ("left", LogsEvent::Level(Step::Prev)),
-            ("l", LogsEvent::Level(Step::Next)),
-            ("right", LogsEvent::Level(Step::Next)),
-            ("j", LogsEvent::Scroll(LogScroll::Line(Step::Next))),
-            ("up", LogsEvent::Scroll(LogScroll::Line(Step::Prev))),
-            ("J", LogsEvent::Scroll(LogScroll::Page(Step::Next))),
-            ("K", LogsEvent::Scroll(LogScroll::Page(Step::Prev))),
-            ("G", LogsEvent::Scroll(LogScroll::Oldest)),
-            ("c", LogsEvent::ClearLogs),
-        ] {
-            assert_eq!(keymap.event(chord), Some(event), "{chord}");
-        }
-        assert_eq!(
-            keymap
-                .listed()
-                .map(|listed| listed.name)
-                .collect::<Vec<_>>(),
-            ["logs clear"]
-        );
     }
 
     #[test]

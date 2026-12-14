@@ -22,6 +22,8 @@ lib_locale = { path = "../lib-locale" }
 lib_viper = { path = "../lib-viper" }
 lib_shell = { path = "../lib-shell" }
 lib_settings = { path = "../lib-settings" }
+# Settings › Logs's keymap, whose `logs clear` the palette lists.
+lib_logs = { path = "../lib-logs" }
 lib_accounts = { path = "../lib-accounts" }
 lib_assistant = { path = "../lib-assistant" }
 lib_balance_checks = { path = "../lib-balance-checks" }

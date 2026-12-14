@@ -40,6 +40,7 @@ pub type Effect = PaletteEffect<SettingsPage, ClientCommand<SettingsPage>>;
 /// keymap reads `lib-locale`'s shared Catalogue, which every Client already has.
 pub const LAYERS: &[lib_locale::runtime::Layer] = &[
     lib_settings::msg::LAYER,
+    lib_logs::msg::LAYER,
     lib_accounts::msg::LAYER,
     lib_assistant::msg::LAYER,
     lib_balance_checks::msg::LAYER,
@@ -180,7 +181,7 @@ pub fn module_pages(config: &KeyBindingConfig) -> Vec<(ModulePage, Vec<PageBindi
         ),
         (
             ModulePage::Settings(SettingsPage::Logs),
-            PageBinding::all_of(&settings_keymap::logs_keymap(config)),
+            PageBinding::all_of(&lib_logs::keymap::logs_keymap(config)),
         ),
         (
             ModulePage::Settings(SettingsPage::SyncServer),

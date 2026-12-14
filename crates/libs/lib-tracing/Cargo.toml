@@ -13,6 +13,9 @@ doctest = false
 [dependencies]
 ## -- Internal Dependencies --
 lib_core = { path = "../lib-core" }
+# The adapter for `lib-logs`' `TracingLog` port, answered over the capture ring (ADR-0079). Never
+# `lib_viper` or `lib_locale` directly.
+lib_logs = { path = "../lib-logs" }
 
 #-- Workspace Dependencies --
 thiserror = { workspace = true }
@@ -24,6 +27,8 @@ tracing-log = { version = "0.2.0" }
 tracing-subscriber = { version = "0.3.20", features = ["env-filter", "std"] }
 
 [dev-dependencies]
+# The `TracingLog` contract, which the capture keeps.
+lib_logs = { path = "../lib-logs", features = ["contract-tests"] }
 log = { version = "0.4" }
 fake = { workspace = true }
 

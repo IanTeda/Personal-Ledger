@@ -2,7 +2,7 @@
 //! since the capture is emptied for good. `Enter` or Confirm clears it through [`TracingLog`] and
 //! raises the Toast; `Esc` or Cancel keeps it. The Client hosts it as a module Dialog.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
@@ -43,23 +43,20 @@ pub struct ClearLogsViewModel {
 
 /// The Clear logs Dialog's Presenter.
 pub struct ClearLogsPresenter {
-    log: Rc<dyn TracingLog>,
+    log: Arc<dyn TracingLog>,
     keys: DialogKeys,
 }
 
 impl ClearLogsPresenter {
     /// The Dialog over `log`. `keys` are the Dialog keymap's chords, which its hints show.
-    pub fn new(log: Rc<dyn TracingLog>, keys: DialogKeys) -> Self {
+    pub fn new(log: Arc<dyn TracingLog>, keys: DialogKeys) -> Self {
         Self { log, keys }
     }
 
     /// Empties the capture, says so and closes. Nothing can refuse it.
     fn clear(&mut self, router: &mut dyn DialogRouter<ClearLogsOutcome>) {
         self.log.clear();
-        router.notify(Notice::Toast(
-            ToastKind::Info,
-            msg::settings_logs_toast_cleared(),
-        ));
+        router.notify(Notice::Toast(ToastKind::Info, msg::logs_toast_cleared()));
         router.close(Some(ClearLogsOutcome::Cleared));
     }
 }
@@ -82,9 +79,9 @@ impl Presenter for ClearLogsPresenter {
 
     fn view_model(&self) -> ClearLogsViewModel {
         ClearLogsViewModel {
-            title: msg::settings_logs_clear_title(),
-            warning: msg::settings_logs_clear_warning(),
-            confirm: msg::settings_logs_clear(),
+            title: msg::logs_clear_title(),
+            warning: msg::logs_clear_warning(),
+            confirm: msg::logs_clear(),
             // A plain confirm has at most the one confirm field, so no `tab`.
             hints: vec![
                 self.keys.hint(BACK, lib_locale::msg::dialog_hint_cancel()),
@@ -142,8 +139,9 @@ mod tests {
         }
     }
 
-    fn presenter() -> (ClearLogsPresenter, Rc<InMemoryTracingLog>) {
-        let log = Rc::new(InMemoryTracingLog::new(8));
+    fn presenter() -> (ClearLogsPresenter, Arc<InMemoryTracingLog>) {
+        lib_locale::init_with_layers("en-US", &[msg::LAYER]);
+        let log = Arc::new(InMemoryTracingLog::new(8));
         log.push(LogLevel::Info, "bin_desktop::shell", "hello");
         (
             ClearLogsPresenter::new(log.clone(), DialogKeys::default()),
