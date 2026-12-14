@@ -457,7 +457,6 @@ impl ServerHandler for Handler {
                     .await
                     .ok_or_else(unknown_tool);
             }
-            Route::Withheld => return Err(unknown_tool()),
             Route::Ledger(tool) => Some(tool),
             Route::Unknown => None,
         };

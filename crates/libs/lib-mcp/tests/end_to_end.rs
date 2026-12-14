@@ -1311,6 +1311,19 @@ async fn an_assistant_the_ledger_gives_no_permission_lists_nothing_and_is_told_w
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_denied_assistant_gets_the_same_answer_for_a_withheld_device_tool_as_for_an_unknown_one()
+{
+    let (_toolbox, _server, url) = started();
+    let told = json!(no_permission_message("Assistant 5"));
+
+    let withheld = rpc(&url, STRANGER, &call_tool("read_log")).await;
+    let unknown = rpc(&url, STRANGER, &call_tool("drop_tables")).await;
+
+    assert_eq!(failure_text(&withheld), &told, "{withheld}");
+    assert_eq!(failure_text(&withheld), failure_text(&unknown));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn with_no_ledger_open_every_tool_is_listed_and_a_call_says_none_is_open() {
     let (_toolbox, server, url) = started();
     server.set_ledger(None);

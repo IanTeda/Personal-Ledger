@@ -47,10 +47,8 @@ pub(crate) enum Route<'a> {
     Ledger(&'a ToolDescriptor),
     /// One of the device's tools the caller's device settings let it see, and its toolbox.
     Device(&'a ToolDescriptor, &'a Arc<dyn DeviceToolbox>),
-    /// One of the device's tools the caller's device settings withhold: answered as an unknown
-    /// tool, with no Ledger read.
-    Withheld,
-    /// No toolbox has it.
+    /// No toolbox the caller may use has it: no tool of that name, or a device tool the caller's
+    /// device settings withhold, which is answered the same way.
     Unknown,
 }
 
@@ -133,7 +131,7 @@ impl ServedTools {
             return if device.sees(tool) {
                 Route::Device(tool, toolbox)
             } else {
-                Route::Withheld
+                Route::Unknown
             };
         }
         self.ledger_tools
@@ -267,7 +265,7 @@ mod tests {
             served.route("read_log", LOG_ON),
             Route::Device(tool, _) if tool.name == "read_log"
         ));
-        assert!(matches!(served.route("read_log", LOG_OFF), Route::Withheld));
+        assert!(matches!(served.route("read_log", LOG_OFF), Route::Unknown));
     }
 
     #[test]
