@@ -268,8 +268,8 @@ impl SettingsPage {
     }
 }
 
-/// Where Settings is, as one Back/Forward stop: the index with its cursor on a page, or a page on
-/// show (#1948). `Default` is the index on General, where Settings starts with no page saved.
+/// Where Settings is, as one Back/Forward place: the index with its cursor on a page, or a page on
+/// show (#1948). The frame owns it; the Shell's history holds snapshots of it (#1954). `Default` is the index on General, where Settings starts with no page saved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SettingsPlace {
     /// The Settings index shows, its cursor on the page.

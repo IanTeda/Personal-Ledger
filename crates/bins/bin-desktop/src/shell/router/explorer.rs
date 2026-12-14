@@ -65,7 +65,7 @@ impl Root {
     /// Command mode the same way its `back` key does.
     pub(super) fn handle_explorer_cancel(&mut self, cx: &mut Context<'_, Self>) {
         self.presenter.close_explorer();
-        self.navigate(NavInput::ExitMode);
+        self.navigate(NavInput::ExitMode, cx);
         self.keep_explorer_scroll();
         cx.notify();
     }

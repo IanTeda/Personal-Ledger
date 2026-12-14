@@ -1,6 +1,7 @@
 //! The Settings View driven by keys, across its pages: the Settings index at every Window Size,
 //! opening a page and returning to the index, coming back to what was left and going home to the
-//! index while Settings shows (#1947), Back and Forward with the index a stop of its own (#1948),
+//! index while Settings shows (#1947), Back and Forward with the index a place of its own (#1948),
+//! the frame owning the place and the history holding snapshots of it (#1954),
 //! and the Medium drill-down with its page
 //! picker. Each page's own
 //! keys are in its `settings_<page>_keyboard.rs`. State is read back from `Root`.
@@ -639,7 +640,7 @@ fn back_and_forward_show_the_page_itself(app: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_index_is_a_stop_of_its_own_between_back_and_forward(app: &mut TestAppContext) {
+fn the_index_is_a_place_of_its_own_between_back_and_forward(app: &mut TestAppContext) {
     for leave in ["escape", "h", "left", "g s", ": s e t t i n g s enter"] {
         let mut ui = Harness::new(app);
         // About has no key of its own for `h` or `left`.
@@ -685,7 +686,55 @@ fn back_from_another_view_shows_the_index_when_it_was_showing_when_left(app: &mu
 }
 
 #[gpui::test]
-fn at_large_and_x_large_stepping_the_docked_index_over_three_pages_leaves_three_stops(
+fn back_from_another_view_shows_the_index_with_its_cursor_where_it_was_left(
+    app: &mut TestAppContext,
+) {
+    let mut ui = Harness::new(app);
+    ui.press("g s j enter escape");
+    // Moving the cursor announces nothing: leaving reads where it is.
+    ui.press("j");
+    assert_eq!(ui.settings_frame().page, "AiAssistants");
+    ui.press("g d");
+
+    ui.click("topbar-back");
+
+    let settings = ui.settings_frame();
+    assert_eq!(ui.noun(), Noun::Settings);
+    assert!(ui.is_drawn("settings-index-page"));
+    assert_eq!(
+        settings.page, "AiAssistants",
+        "the cursor where it was left"
+    );
+}
+
+#[gpui::test]
+fn back_from_a_page_the_palette_opened_from_the_index_shows_the_moved_cursor(
+    app: &mut TestAppContext,
+) {
+    let mut ui = Harness::new(app);
+    ui.press("g s j j");
+    assert_eq!(ui.settings_frame().page, "AiAssistants");
+    ui.press(": s e t t i n g s space u n i t s enter");
+    assert_eq!(ui.settings_frame().page, "Units");
+
+    ui.click("topbar-back");
+
+    let settings = ui.settings_frame();
+    assert_eq!(ui.noun(), Noun::Settings);
+    assert!(ui.is_drawn("settings-index-page"));
+    assert_eq!(
+        settings.page, "AiAssistants",
+        "the cursor where it was moved"
+    );
+
+    ui.click("topbar-forward");
+    let settings = ui.settings_frame();
+    assert_eq!(settings.page, "Units");
+    assert!(settings.page_focused);
+}
+
+#[gpui::test]
+fn at_large_and_x_large_stepping_the_docked_index_over_three_pages_leaves_three_places(
     app: &mut TestAppContext,
 ) {
     for window_size in [WindowSize::Large, WindowSize::XLarge] {

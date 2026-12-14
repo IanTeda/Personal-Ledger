@@ -34,7 +34,7 @@ use crate::explorer::{
 use crate::help::HelpPresenter;
 use crate::history::{Entry, History, HistoryViewModel, Step as HistoryStep};
 use crate::keymap::{HELP, OPEN_COMMAND_POPUP, ShellCommand, TOGGLE_RAIL, global_keymap};
-use crate::nav::{ContextSelection, FocusZone, InputMode, NavState};
+use crate::nav::{ContextSelection, FocusZone, InputMode, NavState, Place};
 use crate::navigation::{ActiveView, Movement, Noun};
 use crate::not_yet_built::NotYetBuiltPresenter;
 use crate::palette::{
@@ -88,19 +88,21 @@ pub enum DialogInput {
     Closed,
 }
 
-/// A change to where the person is: the View, focus or mode. None asks the Router anything, so the
-/// Client delivers them through [`ShellPresenter::navigate`] from inside the input that made them.
-/// `S` is the Client's place in Settings, which the history steps between.
+/// A change to where the person is: the View, focus or mode. The Client delivers them through
+/// [`ShellPresenter::navigate`] from inside the input that made them, with its Router, which a
+/// step reads the place in Settings from. `S` is the Client's place in Settings, which its Settings
+/// frame owns and the history holds snapshots of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NavInput<S> {
     /// Shows `Noun`, a step in the Back history.
     Show(Noun),
     Back,
     Forward,
-    /// The place showing in Settings changed, a history step while Settings shows.
-    SettingsPage(S),
-    /// The place in Settings changed without a history step: the launch restoring the last page.
-    RestoreSettingsPage(S),
+    /// The Settings frame moved the person within Settings, leaving `left`: a history step while
+    /// Settings shows.
+    SettingsMoved {
+        left: S,
+    },
     /// Moves the primary rail's browsed row, leaving the Noun until [`NavInput::CommitHighlight`].
     MoveHighlight(Step),
     /// Shows the primary rail's browsed row.
@@ -168,8 +170,9 @@ const HINTS: [(&str, ShellCommand, Label); 3] = [
 /// The Shell's Presenter. `P` is the Client's Settings page, which a palette Command names, `E`
 /// what one of the Client's own palette Commands does, which its Router acts on, `H` what reverses
 /// a History entry ([`ShellRouter::Reversal`]), and `S` the Client's place in Settings, which the
-/// Back history steps between: the page itself unless the Client has stops that aren't pages, such
-/// as the Desktop's Settings index (#1948, #1950). A Command's page is recorded as `S::from(page)`.
+/// Back history holds snapshots of: the page itself unless the Client has places that aren't
+/// pages, such as the Desktop's Settings index (#1948, #1950). The Client's Settings frame owns it,
+/// and the Shell reads it through [`ShellRouter::settings_place`] as it takes a snapshot (#1954).
 pub struct ShellPresenter<P, E = (), H = (), S = P> {
     clock: Clock,
     /// The calendar month the Shell last saw the Clock read.
@@ -207,9 +210,7 @@ pub struct ShellPresenter<P, E = (), H = (), S = P> {
     history: History<H>,
 }
 
-impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy + Eq + Default + From<P>>
-    ShellPresenter<P, E, H, S>
-{
+impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy> ShellPresenter<P, E, H, S> {
     /// The Shell on the month `clock` reads now, which the Client generated the Schedule for as
     /// it started, and at `nav`, where the launch restored the person to. `availability` is the
     /// Client's not-yet-built answer, the Ledger rule and its placeholders, which the palette
@@ -284,7 +285,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy + Eq + Default + F
 
     /// `:`: opens the palette in Command mode, on an empty input.
     pub fn open_palette(&mut self) {
-        self.navigate(NavInput::EnterMode(InputMode::Command));
+        self.enter_mode(InputMode::Command, false);
         self.palette.open();
     }
 
@@ -319,7 +320,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy + Eq + Default + F
     /// A key while the palette is open, `chord` as `[keybindings]` writes it. Closing it leaves
     /// Command mode; a Command chosen is run ([`Self::run_palette`]). Whether it changed anything:
     /// a key it doesn't take is the Client's to type into the input ([`Self::text_edit`]).
-    pub fn palette_key<R: ShellRouter<Effect = E, Reversal = H> + ?Sized>(
+    pub fn palette_key<R: ShellRouter<Effect = E, Reversal = H, SettingsPlace = S> + ?Sized>(
         &mut self,
         chord: &str,
         router: &mut R,
@@ -334,7 +335,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy + Eq + Default + F
     /// on a row, so a Select the keymap leaves unbound still runs it. A Command refused is refused
     /// with enter's reason and the palette left open. Whether the palette changed: a closed
     /// palette answers `false`.
-    pub fn palette_submit<R: ShellRouter<Effect = E, Reversal = H> + ?Sized>(
+    pub fn palette_submit<R: ShellRouter<Effect = E, Reversal = H, SettingsPlace = S> + ?Sized>(
         &mut self,
         router: &mut R,
     ) -> bool {
@@ -344,7 +345,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy + Eq + Default + F
 
     /// What the palette's outcome does to the Shell: the mode left on a close, the Command run on
     /// a run. Whether anything changed.
-    fn palette_outcome<R: ShellRouter<Effect = E, Reversal = H> + ?Sized>(
+    fn palette_outcome<R: ShellRouter<Effect = E, Reversal = H, SettingsPlace = S> + ?Sized>(
         &mut self,
         outcome: PaletteOutcome<PaletteEffect<P, E>>,
         router: &mut R,
@@ -353,7 +354,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy + Eq + Default + F
             PaletteOutcome::Ignored => false,
             PaletteOutcome::Changed => true,
             PaletteOutcome::Closed => {
-                self.navigate(NavInput::ExitMode);
+                self.exit_mode();
                 true
             }
             PaletteOutcome::Run(run) => {
@@ -368,7 +369,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy + Eq + Default + F
     /// `2` or more) then runs it as [`Self::palette_submit`] does, so it runs exactly what enter
     /// runs and an Unavailable row is refused with the same reason. A header, or a row out of
     /// view, does nothing. Whether the palette changed.
-    pub fn palette_click<R: ShellRouter<Effect = E, Reversal = H> + ?Sized>(
+    pub fn palette_click<R: ShellRouter<Effect = E, Reversal = H, SettingsPlace = S> + ?Sized>(
         &mut self,
         row: usize,
         click_count: usize,
@@ -408,7 +409,11 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy + Eq + Default + F
     /// One edit to the Shell's focused text field ([`Self::text_field`]): the palette's input, or
     /// `:new`'s File name, checked against the folder browsed through the Router's folders.
     /// Whether a field took it.
-    pub fn text_edit<R: ShellRouter + ?Sized>(&mut self, edit: TextEdit, router: &mut R) -> bool {
+    pub fn text_edit<R: ShellRouter<SettingsPlace = S> + ?Sized>(
+        &mut self,
+        edit: TextEdit,
+        router: &mut R,
+    ) -> bool {
         if self.palette.is_open() {
             return !matches!(self.palette.edit(edit), PaletteOutcome::Ignored);
         }
@@ -422,7 +427,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy + Eq + Default + F
     /// The file explorer stays in Command mode while it is open; every
     /// other Command leaves it first, then runs: the Shell's own here, and a Client's through the
     /// Router once its destination shows, as its key would.
-    pub fn run_palette<R: ShellRouter<Effect = E, Reversal = H> + ?Sized>(
+    pub fn run_palette<R: ShellRouter<Effect = E, Reversal = H, SettingsPlace = S> + ?Sized>(
         &mut self,
         run: PaletteRun<PaletteEffect<P, E>>,
         router: &mut R,
@@ -435,7 +440,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy + Eq + Default + F
             self.explorer.open(explorer_mode(command), router.folders());
             return;
         }
-        self.navigate(NavInput::ExitMode);
+        self.exit_mode();
         match run.effect {
             // A noun's Command resets the View's scroll only when it lands on another noun, as
             // the rail's `enter` does.
@@ -450,10 +455,11 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy + Eq + Default + F
             } => {
                 match destination {
                     Some(Destination::Noun(noun)) => self.show_noun(noun, router),
-                    Some(Destination::Settings(page)) => {
+                    // The page is the Client's to open: from another View the noun's change is the
+                    // step, and inside Settings the frame announces the move.
+                    Some(Destination::Settings(_)) => {
                         let before = self.nav.noun();
-                        self.nav.record_settings_page(S::from(page));
-                        self.nav.set_noun(Noun::Settings);
+                        self.nav.set_noun(Noun::Settings, router.settings_place());
                         if before != Noun::Settings {
                             router.reset_view_scroll(Noun::Settings);
                         }
@@ -476,7 +482,11 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy + Eq + Default + F
     /// A placeholder leaves Command mode and shows that screen; one not yet built leaves it and
     /// opens the "not yet built" Dialog over the View showing. One refused for want of a Ledger is
     /// refused. One that runs is not handled.
-    pub fn gate<R: ShellRouter + ?Sized>(&mut self, verdict: &Verdict, router: &mut R) -> bool {
+    pub fn gate<R: ShellRouter<SettingsPlace = S> + ?Sized>(
+        &mut self,
+        verdict: &Verdict,
+        router: &mut R,
+    ) -> bool {
         match verdict {
             Verdict::Run => false,
             Verdict::Placeholder(noun) => {
@@ -500,7 +510,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy + Eq + Default + F
     /// keeps.
     fn leave_command_mode(&mut self) {
         if self.nav.mode() == InputMode::Command {
-            self.navigate(NavInput::ExitMode);
+            self.exit_mode();
         }
     }
 
@@ -508,7 +518,11 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy + Eq + Default + F
     /// as the palette lists it, or the key's description for a key with no Command. What running a
     /// Command the Client hasn't built does when it belongs to no screen not yet built, from the
     /// palette, a global key or a module's key (ADR-0065's 2026-12-02 amendment).
-    pub fn open_not_yet_built<R: ShellRouter + ?Sized>(&mut self, title: &str, router: &mut R) {
+    pub fn open_not_yet_built<R: ShellRouter<SettingsPlace = S> + ?Sized>(
+        &mut self,
+        title: &str,
+        router: &mut R,
+    ) {
         self.host(
             ShellDialog::NotYetBuilt(NotYetBuiltPresenter::open(title)),
             router,
@@ -516,9 +530,13 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy + Eq + Default + F
     }
 
     /// Shows `noun`, its scroll reset when it wasn't already showing.
-    fn show_noun<R: ShellRouter + ?Sized>(&mut self, noun: Noun, router: &mut R) {
+    fn show_noun<R: ShellRouter<SettingsPlace = S> + ?Sized>(
+        &mut self,
+        noun: Noun,
+        router: &mut R,
+    ) {
         let before = self.nav.noun();
-        self.nav.set_noun(noun);
+        self.nav.set_noun(noun, router.settings_place());
         if self.nav.noun() != before {
             router.reset_view_scroll(noun);
         }
@@ -529,10 +547,15 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy + Eq + Default + F
     /// the Ledger. A jump key always resets the View's scroll; the palette's only when it lands on
     /// another noun, or on Settings. Onto the noun already showing, the View is re-entered too,
     /// which sends Settings home to its index.
-    fn jump<R: ShellRouter + ?Sized>(&mut self, noun: Noun, always_reset: bool, router: &mut R) {
+    fn jump<R: ShellRouter<SettingsPlace = S> + ?Sized>(
+        &mut self,
+        noun: Noun,
+        always_reset: bool,
+        router: &mut R,
+    ) {
         if always_reset || noun == Noun::Settings {
             let before = self.nav.noun();
-            self.nav.set_noun(noun);
+            self.nav.set_noun(noun, router.settings_place());
             router.reset_view_scroll(noun);
             if before == noun {
                 router.reenter_view(noun);
@@ -545,7 +568,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy + Eq + Default + F
     /// `:open` or `:new`: opens the file explorer in `mode`, in Command mode, which it stays in
     /// while open, reading its start through `folders`.
     pub fn open_explorer(&mut self, mode: ExplorerMode, folders: &dyn LedgerFolders) {
-        self.navigate(NavInput::EnterMode(InputMode::Command));
+        self.enter_mode(InputMode::Command, false);
         self.explorer.open(mode, folders);
     }
 
@@ -567,7 +590,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy + Eq + Default + F
     /// A key while the explorer is open, as [`Self::palette_key`] takes one. Closing it leaves
     /// Command mode; a file it chooses is opened or created through the Router
     /// ([`Self::explorer_chosen`]).
-    pub fn explorer_key<R: ShellRouter + ?Sized>(
+    pub fn explorer_key<R: ShellRouter<SettingsPlace = S> + ?Sized>(
         &mut self,
         chord: &str,
         router: &mut R,
@@ -579,7 +602,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy + Eq + Default + F
     }
 
     /// A click on one of the explorer's rows, `click_count` `2` for a double-click.
-    pub fn explorer_click<R: ShellRouter + ?Sized>(
+    pub fn explorer_click<R: ShellRouter<SettingsPlace = S> + ?Sized>(
         &mut self,
         path: &Path,
         click_count: usize,
@@ -592,7 +615,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy + Eq + Default + F
     }
 
     /// A click on one of the explorer's breadcrumbs, browsing `folder`.
-    pub fn explorer_browse<R: ShellRouter + ?Sized>(
+    pub fn explorer_browse<R: ShellRouter<SettingsPlace = S> + ?Sized>(
         &mut self,
         folder: PathBuf,
         router: &mut R,
@@ -603,13 +626,13 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy + Eq + Default + F
 
     /// Follows what an input did to the explorer: closing it leaves Command mode, and a file it
     /// chose is opened or created through the Router.
-    fn explorer_outcome<R: ShellRouter + ?Sized>(
+    fn explorer_outcome<R: ShellRouter<SettingsPlace = S> + ?Sized>(
         &mut self,
         outcome: ExplorerOutcome,
         router: &mut R,
     ) -> ExplorerOutcome {
         match &outcome {
-            ExplorerOutcome::Closed => self.navigate(NavInput::ExitMode),
+            ExplorerOutcome::Closed => self.exit_mode(),
             ExplorerOutcome::Chosen(choice) => {
                 let opened = match choice.mode {
                     ExplorerMode::Open => router.open_ledger(&choice.path),
@@ -626,7 +649,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy + Eq + Default + F
                     self.explorer.set_start_folder(Some(folder.clone()));
                 }
                 self.explorer.close();
-                self.navigate(NavInput::ExitMode);
+                self.exit_mode();
             }
             ExplorerOutcome::Ignored | ExplorerOutcome::Changed => {}
         }
@@ -639,7 +662,10 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy + Eq + Default + F
     }
 
     /// The explorer's Open or Create button.
-    pub fn explorer_confirm<R: ShellRouter + ?Sized>(&mut self, router: &mut R) -> ExplorerOutcome {
+    pub fn explorer_confirm<R: ShellRouter<SettingsPlace = S> + ?Sized>(
+        &mut self,
+        router: &mut R,
+    ) -> ExplorerOutcome {
         let outcome = self.explorer.confirm();
         self.explorer_outcome(outcome, router)
     }
@@ -648,10 +674,14 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy + Eq + Default + F
     /// lands on the new Ledger's Dashboard; one that failed leaves it open for another pick. A
     /// Client that finishes a `:new` after the explorer returned (the Desktop's Create ledger
     /// Dialog) reports it here.
-    pub fn explorer_chosen<R: ShellRouter + ?Sized>(&mut self, opened: bool, router: &mut R) {
+    pub fn explorer_chosen<R: ShellRouter<SettingsPlace = S> + ?Sized>(
+        &mut self,
+        opened: bool,
+        router: &mut R,
+    ) {
         self.explorer.chosen(opened);
         if opened {
-            self.navigate(NavInput::ExitMode);
+            self.exit_mode();
             self.show_noun(Noun::Dashboard, router);
         }
     }
@@ -738,7 +768,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy + Eq + Default + F
     /// Undoes the newest `count` entries as one input: `u` steps one, a click on the dropdown's
     /// Undo row steps down to and including it. Undo never navigates, since the View the change
     /// came from repaints itself. A step that fails stops it, and the status line says why.
-    pub fn undo_through<R: ShellRouter<Reversal = H> + ?Sized>(
+    pub fn undo_through<R: ShellRouter<Reversal = H, SettingsPlace = S> + ?Sized>(
         &mut self,
         count: usize,
         router: &mut R,
@@ -747,7 +777,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy + Eq + Default + F
     }
 
     /// Redoes the next `count` entries as one input, as [`Self::undo_through`] undoes them.
-    pub fn redo_through<R: ShellRouter<Reversal = H> + ?Sized>(
+    pub fn redo_through<R: ShellRouter<Reversal = H, SettingsPlace = S> + ?Sized>(
         &mut self,
         count: usize,
         router: &mut R,
@@ -757,7 +787,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy + Eq + Default + F
 
     /// Steps `count` entries one way as one input, then says what it came to on the status line:
     /// how many stepped, and why the next didn't if one failed.
-    fn step_through<R: ShellRouter<Reversal = H> + ?Sized>(
+    fn step_through<R: ShellRouter<Reversal = H, SettingsPlace = S> + ?Sized>(
         &mut self,
         step: HistoryStep,
         count: usize,
@@ -909,20 +939,25 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy + Eq + Default + F
         }
     }
 
-    /// Moves the person to another View, zone or mode. A Back or Forward with nowhere to go does
-    /// nothing.
-    pub fn navigate(&mut self, input: NavInput<S>) {
+    /// Moves the person to another View, zone or mode, reading the place in Settings through
+    /// `router` for a step that leaves it. A Back or Forward with nowhere to go does nothing; one
+    /// that lands in Settings returns the place it landed on, for the Client to restore.
+    pub fn navigate<R: ShellRouter<SettingsPlace = S> + ?Sized>(
+        &mut self,
+        input: NavInput<S>,
+        router: &R,
+    ) -> Option<S> {
         let nav = &mut self.nav;
         match input {
-            NavInput::Show(noun) => nav.set_noun(noun),
-            NavInput::Back => {
-                nav.go_back();
+            NavInput::Show(noun) => nav.set_noun(noun, router.settings_place()),
+            NavInput::Back => return in_settings(nav.go_back(router.settings_place())),
+            NavInput::Forward => return in_settings(nav.go_forward(router.settings_place())),
+            // A move announced once Settings no longer shows was recorded as it was left.
+            NavInput::SettingsMoved { left } => {
+                if nav.noun() == Noun::Settings {
+                    nav.settings_moved(left);
+                }
             }
-            NavInput::Forward => {
-                nav.go_forward();
-            }
-            NavInput::SettingsPage(page) => nav.record_settings_page(page),
-            NavInput::RestoreSettingsPage(page) => nav.restore_settings_page(page),
             NavInput::MoveHighlight(step) => match step {
                 Step::Next => nav.move_primary_highlight_next(),
                 Step::Prev => nav.move_primary_highlight_prev(),
@@ -934,32 +969,40 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy + Eq + Default + F
                 }
                 Step::HalfPageUp => (0..HALF_PAGE).for_each(|_| nav.move_primary_highlight_prev()),
             },
-            NavInput::CommitHighlight => nav.commit_primary_highlight(),
+            NavInput::CommitHighlight => nav.commit_primary_highlight(router.settings_place()),
             NavInput::Context(context) => nav.set_context(context),
             NavInput::FocusNext { ledger_open } => nav.cycle_focus_forward(ledger_open),
             NavInput::FocusPrevious { ledger_open } => nav.cycle_focus_backward(ledger_open),
             NavInput::Focus(zone) => nav.set_focus(zone),
-            // The next key belongs to the mode, or to the one left, so a waiting prefix can't
-            // finish on it; a Dialog opening drops it the same way.
-            NavInput::EnterMode(mode) => {
-                self.prefix = None;
-                nav.enter_mode(mode);
-            }
-            NavInput::EnterViewMode(mode) => {
-                self.prefix = None;
-                nav.enter_view_mode(mode);
-            }
-            NavInput::ExitMode => {
-                self.prefix = None;
-                nav.exit_mode();
-            }
+            NavInput::EnterMode(mode) => self.enter_mode(mode, false),
+            NavInput::EnterViewMode(mode) => self.enter_mode(mode, true),
+            NavInput::ExitMode => self.exit_mode(),
         }
+        None
+    }
+
+    /// Enters `mode`, the active View's own when `view_owns`. The next key belongs to the mode, so
+    /// a waiting prefix can't finish on it; a Dialog opening drops it the same way.
+    fn enter_mode(&mut self, mode: InputMode, view_owns: bool) {
+        self.prefix = None;
+        if view_owns {
+            self.nav.enter_view_mode(mode);
+        } else {
+            self.nav.enter_mode(mode);
+        }
+    }
+
+    /// Leaves the mode, restoring the focus from before it. The next key belongs to the mode left,
+    /// so a waiting prefix can't finish on it.
+    fn exit_mode(&mut self) {
+        self.prefix = None;
+        self.nav.exit_mode();
     }
 
     /// Resolves `chord`, a key as `[keybindings]` writes it, through the global keymap. A key
     /// after a prefix finishes the sequence: a kept command runs, one the Shell falls back on is
     /// passed on whole, and an unbound one is no jump. `back` after a prefix only drops it.
-    pub fn key<R: ShellRouter<Reversal = H> + ?Sized>(
+    pub fn key<R: ShellRouter<Reversal = H, SettingsPlace = S> + ?Sized>(
         &mut self,
         chord: &str,
         router: &mut R,
@@ -983,7 +1026,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy + Eq + Default + F
     }
 
     /// Runs a kept command, or passes the key on with the command the Shell falls back on.
-    fn resolve<R: ShellRouter<Reversal = H> + ?Sized>(
+    fn resolve<R: ShellRouter<Reversal = H, SettingsPlace = S> + ?Sized>(
         &mut self,
         chord: String,
         router: &mut R,
@@ -1004,7 +1047,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy + Eq + Default + F
     /// declined the key, or a click on its status-line hint. The commands that change only the
     /// Shell's own state run here; the rest reach the View or the frame through the Router's typed
     /// methods. Whether what the window draws may have changed.
-    pub fn command<R: ShellRouter<Reversal = H> + ?Sized>(
+    pub fn command<R: ShellRouter<Reversal = H, SettingsPlace = S> + ?Sized>(
         &mut self,
         command: ShellCommand,
         router: &mut R,
@@ -1034,12 +1077,14 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy + Eq + Default + F
                 let (window_size, start_hidden) = router.toggle_rail();
                 self.toggle_rail(window_size, start_hidden);
             }
-            ShellCommand::FocusPrevious => self.navigate(NavInput::FocusPrevious {
-                ledger_open: router.ledger_open(),
-            }),
-            ShellCommand::FocusNext => self.navigate(NavInput::FocusNext {
-                ledger_open: router.ledger_open(),
-            }),
+            ShellCommand::FocusPrevious => {
+                let ledger_open = router.ledger_open();
+                self.navigate(NavInput::FocusPrevious { ledger_open }, router);
+            }
+            ShellCommand::FocusNext => {
+                let ledger_open = router.ledger_open();
+                self.navigate(NavInput::FocusNext { ledger_open }, router);
+            }
             // Only the View knows what of its own is open, and it holds `esc` only while it has
             // the keys or entered the mode itself.
             ShellCommand::Back => {
@@ -1060,7 +1105,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy + Eq + Default + F
                 self.palette.close();
                 self.open_explorer(ExplorerMode::PickFolder, router.folders());
             }
-            ShellCommand::Insert => self.navigate(NavInput::EnterMode(InputMode::Insert)),
+            ShellCommand::Insert => self.enter_mode(InputMode::Insert, false),
             ShellCommand::Move(_) | ShellCommand::Select => {
                 if let Some(movement) = Movement::of(command) {
                     self.movement(movement, router);
@@ -1071,7 +1116,11 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy + Eq + Default + F
     }
 
     /// Hosts one of the Shell's own Dialogs, over a closed palette, in `Dialog` mode.
-    fn host<R: ShellRouter + ?Sized>(&mut self, dialog: ShellDialog, router: &mut R) {
+    fn host<R: ShellRouter<SettingsPlace = S> + ?Sized>(
+        &mut self,
+        dialog: ShellDialog,
+        router: &mut R,
+    ) {
         self.palette.close();
         router.host_dialog(dialog);
         self.dialog(DialogInput::Opened);
@@ -1079,7 +1128,11 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy + Eq + Default + F
 
     /// A movement through the focused zone: the rails' rows are the Shell's, the View's are its
     /// own. Landing on another noun resets its scroll.
-    fn movement<R: ShellRouter + ?Sized>(&mut self, movement: Movement, router: &mut R) {
+    fn movement<R: ShellRouter<SettingsPlace = S> + ?Sized>(
+        &mut self,
+        movement: Movement,
+        router: &mut R,
+    ) {
         let before = self.nav.noun();
         match self.nav.focus() {
             FocusZone::PrimaryRail => {
@@ -1096,7 +1149,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy + Eq + Default + F
                     Some(step) => NavInput::MoveHighlight(step),
                     None => NavInput::CommitHighlight,
                 };
-                self.navigate(input);
+                self.navigate(input, router);
             }
             FocusZone::ContextRail => {
                 let count = router.context_rail_count(before);
@@ -1110,7 +1163,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy + Eq + Default + F
                 let next = movement.step().map_or(current, |step| {
                     lib_list_cursor::step_by(current, count, step, (count / 2).max(1))
                 });
-                self.navigate(NavInput::Context(Some(next)));
+                self.navigate(NavInput::Context(Some(next)), router);
             }
             FocusZone::View => router.move_selection(before, movement),
         }
@@ -1187,7 +1240,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy + Eq + Default + F
         drawn(&self.toasts) != before
     }
 
-    pub fn handle<R: ShellRouter + ?Sized>(
+    pub fn handle<R: ShellRouter<SettingsPlace = S> + ?Sized>(
         &mut self,
         input: ShellInput<R::Failure>,
         router: &mut R,
@@ -1241,6 +1294,14 @@ impl<P: Copy + Eq + Default, H, S> ShellPresenter<P, ClientCommand<P>, H, S> {
     /// [`Verdict::Run`] it hands the key to its View.
     pub fn module_key_verdict(&self, page: ActiveView<P>, binding: &PageBinding) -> Verdict {
         self.palette.module_key_verdict(page, binding)
+    }
+}
+
+/// The place in Settings a Back or Forward landed on, `None` for a noun's.
+fn in_settings<S>(place: Option<Place<S>>) -> Option<S> {
+    match place? {
+        Place::Settings(place) => Some(place),
+        Place::Noun(_) => None,
     }
 }
 
@@ -1422,7 +1483,7 @@ mod tests {
     /// `:new`'s explorer with `teda` typed, chosen with `enter` on a Router whose files `open`.
     fn create_teda(opens: bool) -> (Shell, RecordingRouter) {
         let (mut shell, mut router) = exploring(ExplorerMode::New);
-        shell.navigate(NavInput::Show(Noun::Settings));
+        shell.navigate(NavInput::Show(Noun::Settings), &RecordingRouter::default());
         for edit in lib_viper::typed("teda") {
             shell.text_edit(edit, &mut router);
         }
@@ -1468,7 +1529,7 @@ mod tests {
     /// `/ledgers` and `/ledgers/finance`.
     fn picking_from_bills(ledger_open: bool) -> (Shell, RecordingRouter) {
         let mut shell = palette_on(PaletteEffect::Shell(ShellCommand::ChangeDataFolder));
-        shell.navigate(NavInput::Show(Noun::Bills));
+        shell.navigate(NavInput::Show(Noun::Bills), &RecordingRouter::default());
         shell.set_explorer_start(Some(PathBuf::from("/ledgers")), None);
         let mut router = RecordingRouter {
             ledger_open,
@@ -1743,7 +1804,7 @@ mod tests {
     #[test]
     fn undo_and_redo_with_an_empty_history_say_so_on_the_status_line_and_change_nothing() {
         let mut shell = shell();
-        shell.navigate(NavInput::Show(Noun::Bills));
+        shell.navigate(NavInput::Show(Noun::Bills), &RecordingRouter::default());
 
         let (undo, undo_routed) = press(&mut shell, &["u"]);
         let (redo, redo_routed) = press(&mut shell, &["ctrl+r"]);
@@ -1759,7 +1820,7 @@ mod tests {
     #[test]
     fn undo_reverses_the_newest_entry_and_redo_replays_it_without_navigating() {
         let mut shell = shell();
-        shell.navigate(NavInput::Show(Noun::Bills));
+        shell.navigate(NavInput::Show(Noun::Bills), &RecordingRouter::default());
         shell.record(Entry {
             label: "Set Locale".to_string(),
             reversal: "locale",
@@ -1805,7 +1866,7 @@ mod tests {
             router.routed,
             [
                 Routed::Reversed("locale"),
-                Routed::Notice(status(&failure_message(&RecordingRouter::refusal()))),
+                Routed::Notice(status(&failure_message(&<RecordingRouter>::refusal()))),
                 Routed::Reversed("locale"),
                 Routed::Notice(status("Undid Set Locale"))
             ]
@@ -1927,7 +1988,7 @@ mod tests {
 
         shell.undo_through(4, &mut router);
 
-        let why = failure_message(&RecordingRouter::refusal());
+        let why = failure_message(&<RecordingRouter>::refusal());
         assert_eq!(
             router.routed.last(),
             Some(&Routed::Notice(status(&msg::status_undid_then_failed(
@@ -1949,7 +2010,7 @@ mod tests {
 
         shell.redo_through(4, &mut router);
 
-        let why = failure_message(&RecordingRouter::refusal());
+        let why = failure_message(&<RecordingRouter>::refusal());
         assert_eq!(
             router.routed.last(),
             Some(&Routed::Notice(status(&msg::status_redid_then_failed(
@@ -1974,7 +2035,7 @@ mod tests {
             router.routed,
             [
                 Routed::Reversed("Start view: Last"),
-                Routed::Notice(status(&failure_message(&RecordingRouter::refusal()))),
+                Routed::Notice(status(&failure_message(&<RecordingRouter>::refusal()))),
             ]
         );
         assert_eq!(shell.history().undo.len(), 2);
@@ -2042,11 +2103,17 @@ mod tests {
             [Routed::ViewBack(Noun::Dashboard)]
         );
 
-        shell.navigate(NavInput::Focus(FocusZone::PrimaryRail));
+        shell.navigate(
+            NavInput::Focus(FocusZone::PrimaryRail),
+            &RecordingRouter::default(),
+        );
         assert_eq!(press(&mut shell, &["esc"]).1, []);
 
         let mut router = RecordingRouter::default();
-        shell.navigate(NavInput::EnterViewMode(InputMode::Filter));
+        shell.navigate(
+            NavInput::EnterViewMode(InputMode::Filter),
+            &RecordingRouter::default(),
+        );
         assert!(shell.command(ShellCommand::Back, &mut router));
         assert_eq!(router.routed, [Routed::ViewBack(Noun::Dashboard)]);
 
@@ -2103,7 +2170,7 @@ mod tests {
 
         shell.command(ShellCommand::Insert, &mut router);
         assert_eq!(shell.nav().mode(), InputMode::Insert);
-        shell.navigate(NavInput::ExitMode);
+        shell.navigate(NavInput::ExitMode, &RecordingRouter::default());
         shell.command(ShellCommand::FocusNext, &mut router);
         assert_eq!(shell.nav().focus(), FocusZone::PrimaryRail);
 
@@ -2130,7 +2197,10 @@ mod tests {
     #[test]
     fn a_movement_on_the_primary_rail_browses_and_enter_shows_the_row() {
         let mut shell = shell();
-        shell.navigate(NavInput::Focus(FocusZone::PrimaryRail));
+        shell.navigate(
+            NavInput::Focus(FocusZone::PrimaryRail),
+            &RecordingRouter::default(),
+        );
         let mut router = RecordingRouter::default();
 
         shell.command(ShellCommand::Move(Step::Next), &mut router);
@@ -2145,7 +2215,10 @@ mod tests {
     #[test]
     fn enter_on_a_rail_row_needing_a_ledger_is_refused_with_none_open() {
         let mut shell = shell();
-        shell.navigate(NavInput::Focus(FocusZone::PrimaryRail));
+        shell.navigate(
+            NavInput::Focus(FocusZone::PrimaryRail),
+            &RecordingRouter::default(),
+        );
         let mut router = RecordingRouter {
             ledger_open: false,
             ..RecordingRouter::default()
@@ -2161,7 +2234,10 @@ mod tests {
     #[test]
     fn a_movement_on_the_context_rail_steps_through_its_rows() {
         let mut shell = shell();
-        shell.navigate(NavInput::Focus(FocusZone::ContextRail));
+        shell.navigate(
+            NavInput::Focus(FocusZone::ContextRail),
+            &RecordingRouter::default(),
+        );
         let mut router = RecordingRouter {
             context_rows: 3,
             ..RecordingRouter::default()
@@ -2442,7 +2518,7 @@ mod tests {
             destination: Some(Destination::Settings(())),
             effect: "accounts deactivate",
         });
-        shell.navigate(NavInput::Show(Noun::Bills));
+        shell.navigate(NavInput::Show(Noun::Bills), &RecordingRouter::default());
         let mut router = RecordingRouter::default();
 
         run_on(&mut shell, &mut router);
@@ -2603,7 +2679,7 @@ mod tests {
     #[test]
     fn the_gate_opens_the_dialog_for_a_command_not_yet_built_in_a_built_view() {
         let mut shell = shell();
-        shell.navigate(NavInput::Show(Noun::Bills));
+        shell.navigate(NavInput::Show(Noun::Bills), &RecordingRouter::default());
         let mut router = RecordingRouter::default();
 
         let handled = shell.gate(
@@ -2693,7 +2769,7 @@ mod tests {
     #[test]
     fn close_lands_on_the_dashboard_with_no_history() {
         let mut shell = palette_on(PaletteEffect::Shell(ShellCommand::Close));
-        shell.navigate(NavInput::Show(Noun::Bills));
+        shell.navigate(NavInput::Show(Noun::Bills), &RecordingRouter::default());
         let mut router = RecordingRouter::default();
 
         run_on(&mut shell, &mut router);
@@ -2735,7 +2811,7 @@ mod tests {
     #[test]
     fn a_palette_jump_onto_settings_showing_re_enters_it() {
         let mut shell = palette_on(PaletteEffect::Shell(ShellCommand::Jump(Noun::Settings)));
-        shell.navigate(NavInput::Show(Noun::Settings));
+        shell.navigate(NavInput::Show(Noun::Settings), &RecordingRouter::default());
         let mut router = RecordingRouter::default();
 
         run_on(&mut shell, &mut router);
@@ -2880,8 +2956,11 @@ mod tests {
         let mut shell = shell();
 
         press(&mut shell, &["g"]);
-        shell.navigate(NavInput::EnterMode(InputMode::Search));
-        shell.navigate(NavInput::ExitMode);
+        shell.navigate(
+            NavInput::EnterMode(InputMode::Search),
+            &RecordingRouter::default(),
+        );
+        shell.navigate(NavInput::ExitMode, &RecordingRouter::default());
 
         assert_eq!(
             press(&mut shell, &["d"]),
@@ -3050,11 +3129,14 @@ mod tests {
         assert_eq!(texts(&shell), ["Synced"], "hovered");
 
         shell.toast(ToastInput::Hover(false));
-        shell.navigate(NavInput::EnterMode(InputMode::Command));
+        shell.navigate(
+            NavInput::EnterMode(InputMode::Command),
+            &RecordingRouter::default(),
+        );
         shell.tick_toasts(start + Duration::from_secs(20));
         assert_eq!(texts(&shell), ["Synced"], "the palette is up");
 
-        shell.navigate(NavInput::ExitMode);
+        shell.navigate(NavInput::ExitMode, &RecordingRouter::default());
         shell.tick_toasts(start + Duration::from_secs(30));
         assert!(texts(&shell).is_empty());
         assert!(!shell.toasts_ticking());
@@ -3132,14 +3214,23 @@ mod tests {
         let mut shell = shell();
         assert_eq!(shell.view_model().focus, FocusZone::View);
 
-        shell.navigate(NavInput::FocusNext { ledger_open: true });
+        shell.navigate(
+            NavInput::FocusNext { ledger_open: true },
+            &RecordingRouter::default(),
+        );
         assert_eq!(shell.view_model().focus, FocusZone::PrimaryRail);
 
-        shell.navigate(NavInput::EnterMode(InputMode::Search));
-        shell.navigate(NavInput::Focus(FocusZone::View));
+        shell.navigate(
+            NavInput::EnterMode(InputMode::Search),
+            &RecordingRouter::default(),
+        );
+        shell.navigate(
+            NavInput::Focus(FocusZone::View),
+            &RecordingRouter::default(),
+        );
         assert_eq!(shell.view_model().mode, InputMode::Search);
 
-        shell.navigate(NavInput::ExitMode);
+        shell.navigate(NavInput::ExitMode, &RecordingRouter::default());
         assert_eq!(shell.view_model().mode, InputMode::Normal);
         assert_eq!(shell.view_model().focus, FocusZone::PrimaryRail);
     }
@@ -3154,7 +3245,10 @@ mod tests {
         shell.dialog(DialogInput::Closed);
         assert_eq!(shell.view_model().mode, InputMode::Normal);
 
-        shell.navigate(NavInput::EnterMode(InputMode::Insert));
+        shell.navigate(
+            NavInput::EnterMode(InputMode::Insert),
+            &RecordingRouter::default(),
+        );
         shell.dialog(DialogInput::Closed);
         assert_eq!(
             shell.view_model().mode,
@@ -3166,15 +3260,148 @@ mod tests {
     #[test]
     fn showing_a_noun_moves_focus_to_the_view_and_back_returns() {
         let mut shell = shell();
-        shell.navigate(NavInput::FocusNext { ledger_open: true });
+        shell.navigate(
+            NavInput::FocusNext { ledger_open: true },
+            &RecordingRouter::default(),
+        );
 
-        shell.navigate(NavInput::Show(Noun::Bills));
+        shell.navigate(NavInput::Show(Noun::Bills), &RecordingRouter::default());
         assert_eq!(shell.nav().noun(), Noun::Bills);
         assert_eq!(shell.view_model().focus, FocusZone::View);
 
-        shell.navigate(NavInput::Back);
+        shell.navigate(NavInput::Back, &RecordingRouter::default());
         assert_eq!(shell.nav().noun(), Noun::Dashboard);
         assert!(!shell.nav().can_go_back(), "nowhere further back");
+    }
+
+    /// A Client's place in Settings with a place that isn't a page: its index, with a cursor.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+    enum Spot {
+        #[default]
+        Home,
+        Index(u8),
+        Page(u8),
+    }
+
+    /// A Shell whose Back history holds [`Spot`]s.
+    type PlacedShell = ShellPresenter<(), &'static str, &'static str, Spot>;
+
+    /// The Settings frame, as the Router answers for it, at `place`.
+    fn frame_at(place: Spot) -> RecordingRouter<Spot> {
+        RecordingRouter {
+            settings_place: place,
+            ..RecordingRouter::default()
+        }
+    }
+
+    fn placed_shell() -> PlacedShell {
+        ShellPresenter::new(
+            Clock::fixed(Date::ymd(2026, 9, 19)),
+            NavState::new(),
+            shell_rule(),
+        )
+    }
+
+    #[test]
+    fn leaving_settings_records_the_frames_place_as_it_is_then_and_back_returns_it() {
+        let mut shell = placed_shell();
+        shell.navigate(NavInput::Show(Noun::Settings), &frame_at(Spot::Home));
+
+        // The cursor moved on the index, which announces nothing.
+        let left = shell.navigate(NavInput::Show(Noun::Bills), &frame_at(Spot::Index(3)));
+
+        assert_eq!(left, None);
+        assert_eq!(
+            shell.navigate(NavInput::Back, &frame_at(Spot::Home)),
+            Some(Spot::Index(3)),
+            "Back lands on the index with the cursor where it was left"
+        );
+        assert_eq!(shell.nav().noun(), Noun::Settings);
+        assert_eq!(
+            shell.navigate(NavInput::Forward, &frame_at(Spot::Page(1))),
+            None,
+            "Forward lands on Bills, no place in Settings"
+        );
+        assert_eq!(
+            shell.navigate(NavInput::Back, &frame_at(Spot::Home)),
+            Some(Spot::Page(1)),
+            "Forward recorded the frame's place as it left Settings"
+        );
+    }
+
+    #[test]
+    fn a_move_in_settings_adds_the_place_left() {
+        let mut shell = placed_shell();
+        shell.navigate(NavInput::Show(Noun::Settings), &frame_at(Spot::Home));
+
+        shell.navigate(
+            NavInput::SettingsMoved {
+                left: Spot::Index(2),
+            },
+            &frame_at(Spot::Page(2)),
+        );
+
+        assert_eq!(
+            shell.navigate(NavInput::Back, &frame_at(Spot::Page(2))),
+            Some(Spot::Index(2))
+        );
+        assert_eq!(
+            shell.navigate(NavInput::Forward, &frame_at(Spot::Index(2))),
+            Some(Spot::Page(2))
+        );
+    }
+
+    #[test]
+    fn a_move_announced_once_settings_no_longer_shows_adds_nothing() {
+        let mut shell = placed_shell();
+        shell.navigate(NavInput::Show(Noun::Bills), &frame_at(Spot::Home));
+
+        shell.navigate(
+            NavInput::SettingsMoved {
+                left: Spot::Index(2),
+            },
+            &frame_at(Spot::Page(2)),
+        );
+
+        shell.navigate(NavInput::Back, &frame_at(Spot::Home));
+        assert_eq!(shell.nav().noun(), Noun::Dashboard);
+        assert!(!shell.nav().can_go_back());
+    }
+
+    #[test]
+    fn a_settings_command_from_another_view_adds_only_the_nouns_place() {
+        let mut shell = placed_shell();
+        shell.set_palette_listings(
+            &[listing(
+                "run",
+                crate::CommandGroup::Navigation,
+                "",
+                PaletteEffect::Client {
+                    destination: Some(Destination::Settings(())),
+                    effect: "units set-base",
+                },
+            )],
+            true,
+        );
+        shell.navigate(NavInput::Show(Noun::Bills), &frame_at(Spot::Home));
+        let mut router = frame_at(Spot::Index(4));
+        shell.command(ShellCommand::Command, &mut router);
+
+        assert!(shell.palette_key("enter", &mut router));
+
+        assert_eq!(shell.nav().noun(), Noun::Settings);
+        assert_eq!(
+            shell.navigate(NavInput::Back, &frame_at(Spot::Page(4))),
+            None,
+            "Back lands on Bills, the noun left"
+        );
+        assert_eq!(shell.nav().noun(), Noun::Bills);
+        assert_eq!(shell.navigate(NavInput::Back, &frame_at(Spot::Home)), None);
+        assert_eq!(shell.nav().noun(), Noun::Dashboard);
+        assert!(
+            !shell.nav().can_go_back(),
+            "the Command added no place of its own"
+        );
     }
 
     fn counts(bills: usize, budgets: usize, documents: usize) -> RailCounts {

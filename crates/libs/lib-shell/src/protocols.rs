@@ -47,6 +47,14 @@ pub trait ShellRouter: Notify {
     /// Ledger's or the Configuration's writes ([`crate::History`]).
     type Reversal;
 
+    /// The Client's place in Settings, which its Settings frame owns and the Back/Forward history
+    /// holds snapshots of ([`crate::Place`]).
+    type SettingsPlace;
+
+    /// Where in Settings the person is now, as the Settings frame holds it: read live each time the
+    /// history takes a snapshot of it, so nothing the Shell keeps can drift from it (#1954).
+    fn settings_place(&self) -> Self::SettingsPlace;
+
     /// The Clock has crossed into a new calendar month, now `today`: generate its Bill Schedule
     /// and move every View dated by the month on to it.
     fn month_turned(&mut self, today: Date);

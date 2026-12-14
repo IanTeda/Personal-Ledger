@@ -32,7 +32,7 @@ impl Root {
                 cx.notify();
             },
             |shell, cx| {
-                shell.navigate(NavInput::Focus(FocusZone::View));
+                shell.navigate(NavInput::Focus(FocusZone::View), cx);
                 cx.notify();
             },
         )
@@ -49,7 +49,7 @@ impl Root {
             ViewEvent::OpenImport => self.open_import(cx),
             ViewEvent::Navigate(noun) => {
                 let noun_before = self.nav().noun();
-                self.navigate(NavInput::Show(noun));
+                self.navigate(NavInput::Show(noun), cx);
                 if self.nav().noun() != noun_before {
                     self.reset_view_scroll(cx);
                 }
@@ -61,12 +61,12 @@ impl Root {
             ViewEvent::SetStatus(None) => self.presenter.clear_status(),
             ViewEvent::Reveal(reveal) => self.reveal(reveal, cx),
             ViewEvent::EnterMode(mode) => {
-                self.navigate(NavInput::EnterViewMode(mode.input_mode()));
+                self.navigate(NavInput::EnterViewMode(mode.input_mode()), cx);
             }
             // Only the View's own mode: a mode entered since (a Dialog) is left alone.
             ViewEvent::ExitMode => {
                 if self.view_owns_mode() {
-                    self.navigate(NavInput::ExitMode);
+                    self.navigate(NavInput::ExitMode, cx);
                 }
             }
             ViewEvent::DisplayChanged(display) => self.push_display_preferences(display, cx),
@@ -88,7 +88,7 @@ impl Root {
     pub(super) fn reveal(&mut self, reveal: Reveal, cx: &mut Context<'_, Self>) {
         let arriving_in_settings =
             reveal.noun() == Noun::Settings && self.nav().noun() != Noun::Settings;
-        self.navigate(NavInput::Show(reveal.noun()));
+        self.navigate(NavInput::Show(reveal.noun()), cx);
         self.reset_view_scroll(cx);
         // Arriving in Settings is no move: the frame announces no place for the page it lands on.
         if arriving_in_settings {
@@ -96,12 +96,6 @@ impl Root {
         }
         if let Some(page) = self.active_page(cx) {
             page.cue(PageCue::Reveal(reveal), cx);
-        }
-        // The Shell still holds its own copy of the place until the frame owns it (#1954), so it
-        // notes the page landed on, with no step of its own.
-        if arriving_in_settings {
-            let place = self.settings.read(cx).place();
-            self.navigate(NavInput::RestoreSettingsPage(place));
         }
     }
 

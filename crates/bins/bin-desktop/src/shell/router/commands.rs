@@ -28,7 +28,7 @@ impl PresenterPage<NoLedgerCommand> for Root {
         };
         // `open` and `new` read no Window Size: only the rail toggle does.
         self.send_with_router(WindowSize::Large, cx, |presenter, router| {
-            presenter.navigate(NavInput::EnterMode(InputMode::Command));
+            presenter.navigate(NavInput::EnterMode(InputMode::Command), router);
             presenter.run_palette(
                 PaletteRun {
                     name: event.name(),

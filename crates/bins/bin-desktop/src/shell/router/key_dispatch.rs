@@ -88,13 +88,13 @@ impl Root {
 
     /// `Esc` in a mode, once the View has kept nothing open: closes the palette, the file explorer
     /// and any Dialog without applying it, and leaves the mode.
-    fn close_popups_and_exit_mode(&mut self) {
+    fn close_popups_and_exit_mode(&mut self, cx: &mut Context<'_, Self>) {
         self.presenter.close_palette();
         self.presenter.close_explorer();
         // The README's own Dialog lifecycle table: "`esc` closes any dialog without saving" --
         // discards whatever was typed, same as Cancel.
         self.close_dialog();
-        self.navigate(NavInput::ExitMode);
+        self.navigate(NavInput::ExitMode, cx);
     }
 
     /// Starts the timer that ends a waiting prefix with [`ShellInput::PrefixExpired`]. The
@@ -456,7 +456,7 @@ impl KeyRoute for Keys<'_, '_> {
                     .active_page(self.cx)
                     .is_some_and(|page| page.escape(self.cx)))
             {
-                shell.close_popups_and_exit_mode();
+                shell.close_popups_and_exit_mode(self.cx);
             }
             return Some(true);
         }

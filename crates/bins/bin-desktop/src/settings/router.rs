@@ -2,8 +2,8 @@
 //! of the Shell, and the generic page Router's impls of what the pages' Presenters ask:
 //! `DeviceRouter` for the This device pages ([`DevicePage`]), `LogsRouter` for Logs and
 //! `LedgerRouter` for Ledger. Each goes through its Entity's gpui context, which is why a Router is
-//! built for each `handle` call. A place change reaches the root Router as [`PageChanged`], which
-//! feeds the Shell's history; the picker's mode is the View's own (`ViewEvent::EnterMode`); Toasts
+//! built for each `handle` call. A move within Settings reaches the root Router as [`PageChanged`],
+//! carrying the place left, which feeds the Shell's history; the picker's mode is the View's own (`ViewEvent::EnterMode`); Toasts
 //! the Display output and a Data folder put back reach the root Router as [`ViewEvent`]s; a colour change is applied once
 //! the current update ends; a Notice goes onto the bin's queue (`crate::notices`), which the
 //! input's `send` drains.
@@ -26,8 +26,9 @@ use crate::shell::view::module_page::{PageCue, PageView};
 use crate::shell::view::page_router::PageRouter;
 use crate::view::event::{ViewEvent, ViewMode};
 
-/// Where Settings is changed by the person's hand, a page or the index, for the root Router to
-/// record in the Shell's history (`NavInput::SettingsPage`), so Back and Forward step through it.
+/// The person moved within Settings by their hand, leaving this place, a page or the index, for the
+/// root Router to record in the Shell's history (`NavInput::SettingsMoved`), so Back returns to it.
+/// The frame keeps where Settings is now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PageChanged(pub SettingsPlace);
 
@@ -53,8 +54,8 @@ impl FrameRouter<'_, '_> {
 }
 
 impl SettingsRouter for FrameRouter<'_, '_> {
-    fn page_changed(&mut self, place: SettingsPlace) {
-        self.cx.emit(PageChanged(place));
+    fn moved(&mut self, left: SettingsPlace) {
+        self.cx.emit(PageChanged(left));
     }
 
     /// The picker reads every key while it is open, as a filter popover does.

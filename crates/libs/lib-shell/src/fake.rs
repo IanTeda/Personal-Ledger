@@ -44,9 +44,10 @@ pub enum Routed {
 
 /// A root Router that records each call and answers as a test set it: by default a Ledger is
 /// open, every View takes `esc`, every file opens, every Data folder applies and
-/// every Undo and Redo applies.
+/// every Undo and Redo applies. `S` is the Client's place in Settings, which
+/// [`ShellRouter::settings_place`] answers from [`Self::settings_place`].
 #[derive(Debug)]
-pub struct RecordingRouter {
+pub struct RecordingRouter<S = ()> {
     pub routed: Vec<Routed>,
     pub ledger_open: bool,
     pub takes_back: bool,
@@ -61,9 +62,11 @@ pub struct RecordingRouter {
     /// The step whose reversal matches this is refused by [`ShellRouter::step`], either
     /// way, with [`Self::refusal`]; every other step applies.
     pub refuses: Option<&'static str>,
+    /// Where in Settings the Settings frame says the person is.
+    pub settings_place: S,
 }
 
-impl RecordingRouter {
+impl<S> RecordingRouter<S> {
     /// What a refused step returns.
     #[must_use]
     pub fn refusal() -> crate::Error {
@@ -81,7 +84,7 @@ impl RecordingRouter {
     }
 }
 
-impl Default for RecordingRouter {
+impl<S: Default> Default for RecordingRouter<S> {
     fn default() -> Self {
         Self {
             routed: Vec::new(),
@@ -94,23 +97,29 @@ impl Default for RecordingRouter {
             data_folder_applies: true,
             folders: FakeLedgerFolders::default(),
             refuses: None,
+            settings_place: S::default(),
         }
     }
 }
 
-impl Notify for RecordingRouter {
+impl<S> Notify for RecordingRouter<S> {
     fn notify(&mut self, notice: Notice) {
         self.routed.push(Routed::Notice(notice));
     }
 }
 
-impl ShellRouter for RecordingRouter {
+impl<S: Copy> ShellRouter for RecordingRouter<S> {
     /// A test's failure is its description.
     type Failure = String;
     /// A test's Client effect is its name.
     type Effect = &'static str;
     /// A test's reversal is its name.
     type Reversal = &'static str;
+    type SettingsPlace = S;
+
+    fn settings_place(&self) -> S {
+        self.settings_place
+    }
 
     fn month_turned(&mut self, today: Date) {
         self.routed.push(Routed::MonthTurned(today));

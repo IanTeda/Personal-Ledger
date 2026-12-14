@@ -85,6 +85,12 @@ impl ShellRouter for RootRouter<'_, '_> {
     type Failure = WriteFailure;
     type Effect = ClientCommand<crate::settings::SettingsPage>;
     type Reversal = Reversal;
+    type SettingsPlace = crate::settings::SettingsPlace;
+
+    /// The Settings frame's place, which it owns: the history reads it live (#1954).
+    fn settings_place(&self) -> crate::settings::SettingsPlace {
+        self.settings.read(self.cx).place()
+    }
 
     /// Generates the new month's Bill Schedule, committed as the day poll's one write. The Dashboard
     /// keeps its view model by the day, so it rebuilds on its own. The Budgets page moves a month on

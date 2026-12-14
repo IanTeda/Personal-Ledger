@@ -4,7 +4,6 @@
 use gpui::Context;
 
 use super::Root;
-use crate::navigation::nav::Noun;
 use crate::shell::view::topbar::{HistoryPick, TopBarAction};
 use crate::shell::view::window_size::WindowSize;
 use lib_shell::NavInput;
@@ -33,13 +32,10 @@ impl Root {
         cx: &mut Context<'_, Self>,
     ) {
         let noun_before = self.nav().noun();
+        let mut landed = None;
         match action {
-            TopBarAction::Back => {
-                self.navigate(NavInput::Back);
-            }
-            TopBarAction::Forward => {
-                self.navigate(NavInput::Forward);
-            }
+            TopBarAction::Back => landed = self.navigate(NavInput::Back, cx),
+            TopBarAction::Forward => landed = self.navigate(NavInput::Forward, cx),
             TopBarAction::Undo => {
                 self.close_undo_menu();
                 self.send_with_router(WindowSize::Large, cx, |presenter, router| {
@@ -77,12 +73,9 @@ impl Root {
             self.reset_view_scroll(cx);
         }
         // After the View is told it is entered, which resumes what Settings showed when left: Back
-        // and Forward show the place the history holds, the index or a page, itself. Only when
+        // and Forward show the place they landed on, the index or a page, itself. Only when
         // Settings is where they landed: restoring a hidden page would hand it the keyboard.
-        if matches!(action, TopBarAction::Back | TopBarAction::Forward)
-            && self.nav().noun() == Noun::Settings
-        {
-            let place = self.nav().settings_page();
+        if let Some(place) = landed {
             self.settings.update(cx, |view, cx| view.restore(place, cx));
         }
         cx.notify();

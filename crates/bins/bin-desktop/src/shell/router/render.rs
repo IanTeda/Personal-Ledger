@@ -298,7 +298,7 @@ impl Render for Root {
                                     &self.view_x_scroll_handle,
                                     focus == FocusZone::View,
                                     cx.listener(|shell, _: &MouseDownEvent, _window, cx| {
-                                        shell.navigate(NavInput::Focus(FocusZone::View));
+                                        shell.navigate(NavInput::Focus(FocusZone::View), cx);
                                         cx.notify();
                                     }),
                                     cx,

@@ -54,7 +54,7 @@ pub use explorer::{
 pub use help::{HelpEvent, HelpGroup, HelpPresenter, HelpViewModel};
 pub use history::{Entry, History, HistoryRow, HistoryViewModel, Step, Stepped, Steps};
 pub use keymap::{ShellCommand, global_keymap};
-pub use nav::{ContextSelection, FocusZone, InputMode, NavState};
+pub use nav::{ContextSelection, FocusZone, InputMode, NavState, Place};
 pub use navigation::{ActiveView, Movement, Noun};
 pub use not_yet_built::{NotYetBuiltEvent, NotYetBuiltPresenter, NotYetBuiltViewModel};
 pub use palette::{

@@ -15,10 +15,12 @@
 //! arrival is never a move, so the frame announces nothing. Only moves made while Settings shows
 //! are announced.
 //!
-//! The index is a Back/Forward stop of its own (#1948): the frame announces a [`SettingsPlace`]
-//! each time a page opens or shows, and each time a page gives way to the index (`esc`, `h`,
-//! `left`, the breadcrumb's **Settings**, going home), and Back and Forward restore one
-//! ([`SettingsFrameEvent::Restore`]). Moving the index's cursor announces nothing.
+//! The frame owns the place in Settings ([`SettingsFramePresenter::place`]), and the index is a
+//! Back/Forward place of its own (#1948). Each time a page opens or shows, and each time a page
+//! gives way to the index (`esc`, `h`, `left`, the breadcrumb's **Settings**, going home), the
+//! frame announces the [`SettingsPlace`] left, which the Shell's history keeps as a snapshot; Back
+//! and Forward restore one ([`SettingsFrameEvent::Restore`]) (#1954). Moving the index's cursor
+//! announces nothing: the history reads the cursor as it is when it next takes a snapshot.
 //!
 //! At Large and X-Large a click on the docked index while a page shows opens the clicked page and
 //! keeps the keyboard on the docked index ([`SettingsFocus::Dock`], #1110): `j` and `k` then show
@@ -322,8 +324,8 @@ impl SettingsFramePresenter {
         self.selected
     }
 
-    /// Where Settings is, as the Shell's Back/Forward history holds it: the index with its cursor,
-    /// or the page on show, the keyboard in it or on the docked index.
+    /// Where Settings is, which the Shell's Back/Forward history reads as it takes a snapshot: the
+    /// index with its cursor, or the page on show, the keyboard in it or on the docked index.
     pub fn place(&self) -> SettingsPlace {
         if self.focus == SettingsFocus::Index {
             SettingsPlace::Index(self.selected)
@@ -553,11 +555,15 @@ impl SettingsFramePresenter {
             SettingsFrameEvent::ClickIndex(page) if self.focus != SettingsFocus::Index => {
                 self.show_docked(page, router);
             }
-            SettingsFrameEvent::ClickIndex(page)
-            | SettingsFrameEvent::ClickIndexPage(page)
-            | SettingsFrameEvent::OpenPage(page) => {
+            // A click on a row of the index on show puts its cursor there first, as `j` and `k`
+            // would, so the index Back returns to has its cursor on the page clicked.
+            SettingsFrameEvent::ClickIndex(page) | SettingsFrameEvent::ClickIndexPage(page) => {
+                if self.focus == SettingsFocus::Index && self.can_show(page) {
+                    self.selected = page;
+                }
                 opened = self.open_page(page, router);
             }
+            SettingsFrameEvent::OpenPage(page) => opened = self.open_page(page, router),
             SettingsFrameEvent::ClickCaret => {
                 if self.picker.is_some() {
                     self.close_picker(router);
@@ -623,39 +629,47 @@ impl SettingsFramePresenter {
     }
 
     /// Shows `page` with the keyboard in it, a page with nothing to focus included, and announces
-    /// it for the Shell's history. The Shell ignores a place it already holds, so the page on show
-    /// reopened is no new stop. Whether `page` now shows.
+    /// the place left for the Shell's history. The page on show reopened, or given the keyboard
+    /// from the docked index, is the same place, so no move. Whether `page` now shows.
     fn open_page(&mut self, page: SettingsPage, router: &mut dyn SettingsRouter) -> bool {
         if !self.allowed(page, router) {
             return false;
         }
+        let left = self.place();
         self.selected = page;
         self.focus = SettingsFocus::Page;
-        router.page_changed(SettingsPlace::Page(page));
+        self.announce(left, router);
         true
     }
 
-    /// Shows the index, its cursor on the page that showed, and announces it for the Shell's
-    /// history when a page gave way to it: the index is a stop of its own. Going home with the
-    /// picker open shows the index too, so a picker left open would swallow its keys.
+    /// Shows the index, its cursor on the page that showed, and announces the page left for the
+    /// Shell's history when a page gave way to it: the index is a place of its own. Going home
+    /// with the picker open shows the index too, so a picker left open would swallow its keys.
     fn show_index(&mut self, router: &mut dyn SettingsRouter) {
         self.close_picker(router);
-        if self.focus != SettingsFocus::Index {
-            self.focus = SettingsFocus::Index;
-            router.page_changed(SettingsPlace::Index(self.selected));
-        }
+        let left = self.place();
+        self.focus = SettingsFocus::Index;
+        self.announce(left, router);
     }
 
-    /// Shows `page` with the keyboard left on the docked index, announcing it for the Shell's
-    /// history as any page shown is. A refused page leaves the frame as it was.
+    /// Shows `page` with the keyboard left on the docked index, announcing the page left for the
+    /// Shell's history as any page shown does. A refused page leaves the frame as it was.
     fn show_docked(&mut self, page: SettingsPage, router: &mut dyn SettingsRouter) {
         if !self.allowed(page, router) {
             return;
         }
+        let left = self.place();
         self.focus = SettingsFocus::Dock;
-        if self.selected != page {
-            self.selected = page;
-            router.page_changed(SettingsPlace::Page(page));
+        self.selected = page;
+        self.announce(left, router);
+    }
+
+    /// Announces a move for the Shell's history, carrying `left`, the place the person was on, when
+    /// the place has changed since. The frame owns the place; the history keeps what it is told was
+    /// left, and reads where Settings is now from [`Self::place`] (#1954).
+    fn announce(&self, left: SettingsPlace, router: &mut dyn SettingsRouter) {
+        if self.place() != left {
+            router.moved(left);
         }
     }
 
@@ -871,10 +885,7 @@ mod tests {
         let router = send(&mut frame, [E::Move(Step::Next), E::Move(Step::Next)]);
 
         assert_eq!(frame.selected(), SettingsPage::AiAssistants);
-        assert!(
-            router.pages_changed().is_empty(),
-            "moving the cursor is no stop"
-        );
+        assert!(router.moves().is_empty(), "moving the cursor is no move");
         assert_eq!(
             frame.focus(),
             SettingsFocus::Index,
@@ -897,19 +908,20 @@ mod tests {
         assert_eq!(frame.focus(), SettingsFocus::Page);
         assert!(!frame.view_model().index_page);
         assert_eq!(
-            router.pages_changed(),
-            [SettingsPlace::Page(SettingsPage::Display)]
+            router.moves(),
+            [SettingsPlace::Index(SettingsPage::Display)],
+            "the place left, the cursor where it was moved to"
         );
         assert_eq!(rows(&frame), (vec![SettingsPage::Display], vec![]));
 
         let router = send(&mut frame, [E::Back, E::EnterPage]);
         assert_eq!(
-            router.pages_changed(),
+            router.moves(),
             [
-                SettingsPlace::Index(SettingsPage::Display),
-                SettingsPlace::Page(SettingsPage::Display)
+                SettingsPlace::Page(SettingsPage::Display),
+                SettingsPlace::Index(SettingsPage::Display)
             ],
-            "the index and the page reopened from it are a stop each"
+            "the page and the index it gave way to are a place each"
         );
     }
 
@@ -919,10 +931,7 @@ mod tests {
 
         let router = send(&mut frame, [E::Move(Step::Prev)]);
         assert_eq!(frame.selected(), SettingsPage::General);
-        assert!(
-            router.pages_changed().is_empty(),
-            "no change, no announcement"
-        );
+        assert!(router.moves().is_empty(), "no change, no announcement");
 
         send(&mut frame, [E::Move(Step::Last), E::Move(Step::Next)]);
         assert_eq!(frame.selected(), SettingsPage::Backups);
@@ -942,10 +951,35 @@ mod tests {
             assert_eq!(frame.focus(), SettingsFocus::Page);
             assert!(!frame.view_model().index_page);
             assert_eq!(
-                router.pages_changed(),
-                [SettingsPlace::Page(SettingsPage::Payees)]
+                router.moves(),
+                [SettingsPlace::Index(SettingsPage::Payees)],
+                "the click put the index's cursor on the row first"
             );
         }
+    }
+
+    #[test]
+    fn a_command_from_the_index_announces_the_index_with_its_cursor_where_it_was_moved() {
+        let mut frame = frame();
+        send(&mut frame, [E::Move(Step::Last)]);
+
+        let router = send(&mut frame, [E::OpenPage(SettingsPage::Tags)]);
+
+        assert_eq!(
+            router.moves(),
+            [SettingsPlace::Index(SettingsPage::Backups)]
+        );
+        assert_eq!(frame.place(), SettingsPlace::Page(SettingsPage::Tags));
+    }
+
+    #[test]
+    fn reopening_the_page_on_show_is_no_move() {
+        let mut frame = frame();
+        send(&mut frame, [E::OpenPage(SettingsPage::Tags)]);
+
+        let router = send(&mut frame, [E::OpenPage(SettingsPage::Tags)]);
+
+        assert!(router.moves().is_empty());
     }
 
     /// The frame with Tags open, then Payees clicked in the docked index.
@@ -970,7 +1004,7 @@ mod tests {
 
         assert_eq!(frame.selected(), before);
         assert_eq!(frame.focus(), SettingsFocus::Index);
-        assert!(router.pages_changed().is_empty());
+        assert!(router.moves().is_empty());
         assert!(router.statuses().is_empty());
     }
 
@@ -989,10 +1023,7 @@ mod tests {
             (vec![SettingsPage::Payees], vec![]),
             "the docked row is drawn selected, not tinted"
         );
-        assert_eq!(
-            router.pages_changed(),
-            [SettingsPlace::Page(SettingsPage::Payees)]
-        );
+        assert_eq!(router.moves(), [SettingsPlace::Page(SettingsPage::Tags)]);
         assert_eq!(
             frame.hints(),
             frame.index_hints(),
@@ -1011,19 +1042,19 @@ mod tests {
         assert!(!frame.view_model().index_page);
         assert_eq!(rows(&frame), (vec![SettingsPage::Inventory], vec![]));
         assert_eq!(
-            router.pages_changed(),
+            router.moves(),
             [
-                SettingsPlace::Page(SettingsPage::Documents),
-                SettingsPlace::Page(SettingsPage::Inventory)
+                SettingsPlace::Page(SettingsPage::Payees),
+                SettingsPlace::Page(SettingsPage::Documents)
             ],
-            "each page shown is a history entry"
+            "each page shown is a history entry, announcing the page left"
         );
 
         let router = send(&mut frame, [E::Move(Step::Prev)]);
         assert_eq!(frame.selected(), SettingsPage::Documents);
         assert_eq!(
-            router.pages_changed(),
-            [SettingsPlace::Page(SettingsPage::Documents)]
+            router.moves(),
+            [SettingsPlace::Page(SettingsPage::Inventory)]
         );
     }
 
@@ -1062,10 +1093,8 @@ mod tests {
             );
             assert_eq!(
                 router.shell(),
-                [Routed::PageChanged(SettingsPlace::Index(
-                    SettingsPage::Payees
-                ))],
-                "the index is a stop of its own"
+                [Routed::Moved(SettingsPlace::Page(SettingsPage::Payees))],
+                "the index is a place of its own, announcing the page left"
             );
         }
     }
@@ -1123,7 +1152,7 @@ mod tests {
 
         assert_eq!(frame.selected(), SettingsPage::About);
         assert_eq!(frame.focus(), SettingsFocus::Dock);
-        assert!(router.pages_changed().is_empty());
+        assert!(router.moves().is_empty());
         assert_eq!(router.statuses().len(), 2);
     }
 
@@ -1171,7 +1200,7 @@ mod tests {
         );
 
         assert_eq!(frame.selected(), SettingsPage::General);
-        assert!(router.pages_changed().is_empty());
+        assert!(router.moves().is_empty());
         assert_eq!(
             router.statuses(),
             vec!["No Ledger open: :open or :new first".to_string(); 3],
@@ -1218,7 +1247,7 @@ mod tests {
         );
         assert_eq!(frame.focus(), SettingsFocus::Index);
         assert!(frame.view_model().index_page);
-        assert!(router.pages_changed().is_empty());
+        assert!(router.moves().is_empty());
     }
 
     #[test]
@@ -1311,10 +1340,8 @@ mod tests {
                 assert_eq!(model.selected, SettingsPage::Tags, "the cursor stays");
                 assert_eq!(
                     router.shell(),
-                    [Routed::PageChanged(SettingsPlace::Index(
-                        SettingsPage::Tags
-                    ))],
-                    "the index is a stop of its own, its cursor on the page left"
+                    [Routed::Moved(SettingsPlace::Page(SettingsPage::Tags))],
+                    "the index is a place of its own, and the move announces the page left"
                 );
             }
         }
@@ -1333,15 +1360,13 @@ mod tests {
         assert_eq!(frame.selected(), SettingsPage::Display, "the cursor stays");
         assert_eq!(
             router.shell(),
-            [Routed::PageChanged(SettingsPlace::Index(
-                SettingsPage::Display
-            ))]
+            [Routed::Moved(SettingsPlace::Page(SettingsPage::Display))]
         );
 
         let router = send(&mut frame, [E::Home]);
         assert!(
             router.shell().is_empty(),
-            "going home on the index is no new stop"
+            "going home on the index is no move"
         );
     }
 
@@ -1369,7 +1394,7 @@ mod tests {
 
         assert_eq!(frame.selected(), SettingsPage::Tags);
         assert_eq!(frame.focus(), SettingsFocus::Page);
-        assert!(router.pages_changed().is_empty());
+        assert!(router.moves().is_empty());
         assert!(
             router
                 .keyboard()
@@ -1396,7 +1421,7 @@ mod tests {
 
         assert_eq!(frame.selected(), SettingsPage::General);
         assert_eq!(frame.focus(), SettingsFocus::Index);
-        assert!(router.pages_changed().is_empty());
+        assert!(router.moves().is_empty());
         assert_eq!(router.statuses().len(), 1);
     }
 
@@ -1457,8 +1482,8 @@ mod tests {
         assert_eq!(frame.selected(), SettingsPage::Tags);
         assert_eq!(frame.focus(), SettingsFocus::Page);
         assert_eq!(
-            router.pages_changed(),
-            [SettingsPlace::Page(SettingsPage::Tags)]
+            router.moves(),
+            [SettingsPlace::Index(SettingsPage::General)]
         );
 
         send(&mut frame, [E::Home]);
@@ -1585,10 +1610,10 @@ mod tests {
         assert_eq!(frame.selected(), SettingsPage::AiAssistants);
         assert_eq!(frame.focus(), SettingsFocus::Page);
         assert_eq!(
-            router.pages_changed(),
+            router.moves(),
             [
-                SettingsPlace::Page(SettingsPage::Display),
-                SettingsPlace::Page(SettingsPage::AiAssistants)
+                SettingsPlace::Page(SettingsPage::General),
+                SettingsPlace::Page(SettingsPage::Display)
             ]
         );
 
@@ -1641,7 +1666,7 @@ mod tests {
             router.shell(),
             [
                 Routed::PickerClosed,
-                Routed::PageChanged(SettingsPlace::Page(SettingsPage::AiAssistants))
+                Routed::Moved(SettingsPlace::Page(SettingsPage::General))
             ]
         );
     }
@@ -1697,16 +1722,13 @@ mod tests {
     }
 
     #[test]
-    fn a_click_on_the_breadcrumb_s_settings_is_a_stop_on_the_index() {
+    fn a_click_on_the_breadcrumb_s_settings_is_a_place_on_the_index() {
         let mut frame = frame();
         send(&mut frame, [E::OpenPage(SettingsPage::Tags)]);
 
         let router = send(&mut frame, [E::ClickCrumb]);
 
-        assert_eq!(
-            router.pages_changed(),
-            [SettingsPlace::Index(SettingsPage::Tags)]
-        );
+        assert_eq!(router.moves(), [SettingsPlace::Page(SettingsPage::Tags)]);
         assert_eq!(frame.place(), SettingsPlace::Index(SettingsPage::Tags));
     }
 
@@ -1738,7 +1760,7 @@ mod tests {
 
         assert_eq!(frame.focus(), SettingsFocus::Index);
         assert_eq!(frame.selected(), SettingsPage::Payees);
-        assert!(router.pages_changed().is_empty());
+        assert!(router.moves().is_empty());
         assert_eq!(
             router.keyboard(),
             [
@@ -1790,7 +1812,7 @@ mod tests {
             router.shell(),
             [
                 Routed::PickerClosed,
-                Routed::PageChanged(SettingsPlace::Index(SettingsPage::General))
+                Routed::Moved(SettingsPlace::Page(SettingsPage::General))
             ]
         );
     }

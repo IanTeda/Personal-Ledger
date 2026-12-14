@@ -22,11 +22,12 @@ use crate::presenter::{
 
 /// What only the Shell does for the Settings frame.
 pub trait SettingsRouter: Notify {
-    /// Where Settings is changed by the person's hand (a page opened or shown by a key, a click or
-    /// a command, or a page given way to the index), so the Shell records it in its history
-    /// (`NavInput::SettingsPage`) for Back and Forward. A restored place is not announced, since
-    /// the Shell restored it, nor is the index's cursor moving.
-    fn page_changed(&mut self, place: SettingsPlace);
+    /// The person moved within Settings by their hand (a page opened or shown by a key, a click or
+    /// a command, or a page given way to the index), leaving `left`, so the Shell records it in its
+    /// history (`NavInput::SettingsMoved`) for Back to return to. The frame keeps where Settings is
+    /// now. A restored place is not announced, since the Shell restored it, nor an arrival, nor the
+    /// index's cursor moving, which the history reads when it next takes a snapshot.
+    fn moved(&mut self, left: SettingsPlace);
 
     /// The page picker opened, so the Shell's input mode becomes the picker's and every key
     /// reaches the frame until it closes.

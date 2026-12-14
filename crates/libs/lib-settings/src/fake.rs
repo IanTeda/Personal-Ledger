@@ -24,7 +24,8 @@ use crate::protocols::{
 /// One thing a Presenter asked of the Shell, in the order asked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Routed {
-    PageChanged(SettingsPlace),
+    /// The frame moved within Settings, leaving this place.
+    Moved(SettingsPlace),
     PickerOpened,
     PickerClosed,
     PageSelected(SettingsPage),
@@ -66,12 +67,12 @@ pub struct RecordingRouter {
 }
 
 impl RecordingRouter {
-    /// The places announced, in order.
-    pub fn pages_changed(&self) -> Vec<SettingsPlace> {
+    /// The places left, as each move announced them, in order.
+    pub fn moves(&self) -> Vec<SettingsPlace> {
         self.routed
             .iter()
             .filter_map(|routed| match routed {
-                Routed::PageChanged(place) => Some(*place),
+                Routed::Moved(left) => Some(*left),
                 _ => None,
             })
             .collect()
@@ -125,8 +126,8 @@ impl Notify for RecordingRouter {
 }
 
 impl SettingsRouter for RecordingRouter {
-    fn page_changed(&mut self, place: SettingsPlace) {
-        self.routed.push(Routed::PageChanged(place));
+    fn moved(&mut self, left: SettingsPlace) {
+        self.routed.push(Routed::Moved(left));
     }
 
     fn picker_opened(&mut self) {

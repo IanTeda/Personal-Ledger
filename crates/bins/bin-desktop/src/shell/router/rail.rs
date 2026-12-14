@@ -73,7 +73,7 @@ impl Root {
             return;
         }
         let noun_before = self.nav().noun();
-        self.navigate(NavInput::Show(noun));
+        self.navigate(NavInput::Show(noun), cx);
         if self.nav().noun() != noun_before {
             self.reset_view_scroll(cx);
         } else if noun == Noun::Settings {

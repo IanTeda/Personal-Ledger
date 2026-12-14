@@ -367,7 +367,7 @@ fn at_large_and_x_large_the_crumb_goes_back_to_the_index_with_no_caret(app: &mut
 }
 
 #[gpui::test]
-fn a_second_rail_click_and_the_crumb_each_record_one_stop_that_the_top_bar_steps_through(
+fn a_second_rail_click_and_the_crumb_each_record_one_place_that_the_top_bar_steps_through(
     app: &mut TestAppContext,
 ) {
     for home in ["primary-rail-Settings", "settings-crumb-index"] {
@@ -398,7 +398,7 @@ fn a_second_rail_click_and_the_crumb_each_record_one_stop_that_the_top_bar_steps
         assert_eq!(
             ui.noun(),
             Noun::Dashboard,
-            "{home} recorded one stop, the index"
+            "{home} recorded one place, the index"
         );
 
         ui.click("topbar-forward");
