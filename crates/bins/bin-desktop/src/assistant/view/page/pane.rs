@@ -5,7 +5,8 @@
 
 use gpui::{AnyElement, App, SharedString, div, prelude::*, px};
 use lib_assistant::presenter::{
-    ActivityGroup, AssistantGroup, AssistantsPane, Fact, PaneButton, PaneGroup, ServerGroup,
+    ActivityGroup, AssistantGroup, AssistantsPane, Fact, LogAccessRow, PaneButton, PaneGroup,
+    ServerGroup,
 };
 
 use crate::assistant::AssistantsPage;
@@ -132,8 +133,81 @@ fn buttons(
         }))
 }
 
-/// The Assistant's 15px name over where it comes from, its facts, the line pointing to This
-/// Ledger › Permissions, then Rotate token and Revoke (none for an Override).
+/// The Log access row (ADR-0079): the label muted, then its state in words and a 36×18 toggle
+/// (none for an Override, which names why), over a muted line saying what the log can hold.
+fn log_access_row(
+    row: &LogAccessRow,
+    clicks: &PageClicks<AssistantsPage>,
+    cx: &App,
+) -> impl IntoElement {
+    let value = div()
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .child(row.value.clone())
+        .children(row.toggle.clone().map(|event| {
+            let on = row.on;
+            div()
+                .debug_selector(|| "settings-assistants-pane-log-access".to_string())
+                .id("settings-assistants-pane-log-access")
+                .cursor_pointer()
+                .flex_none()
+                .w(px(36.0))
+                .h(px(18.0))
+                .p(px(2.0))
+                .flex()
+                .items_center()
+                .when(on, |this| this.justify_end())
+                .border_1()
+                .border_color(color::foreground(cx))
+                .when(on, |this| this.bg(color::foreground(cx)))
+                .on_click(clicks.send(event))
+                .child(div().size(px(12.0)).bg(if on {
+                    color::background(cx)
+                } else {
+                    color::foreground(cx)
+                }))
+        }));
+    div()
+        .debug_selector(|| "settings-assistants-pane-log".to_string())
+        .flex()
+        .flex_col()
+        .py(px(5.0))
+        .border_b(px(1.0))
+        .border_color(color::hairline(cx))
+        .text_size(px(12.0))
+        .child(
+            div()
+                .flex()
+                .justify_between()
+                .items_center()
+                .gap(px(12.0))
+                .child(
+                    div()
+                        .flex_none()
+                        .text_color(color::muted(cx))
+                        .child(row.label.clone()),
+                )
+                .child(value),
+        )
+        .children(row.overridden.clone().map(|why| {
+            div()
+                .mt(px(4.0))
+                .text_size(px(11.0))
+                .text_color(color::muted(cx))
+                .child(why)
+        }))
+        .child(
+            div()
+                .mt(px(4.0))
+                .text_size(px(11.0))
+                .text_color(color::faint_text(cx))
+                .child(row.hint.clone()),
+        )
+}
+
+/// The Assistant's 15px name over where it comes from, its facts and Log access, the line pointing
+/// to This Ledger › Permissions, then Rotate token and Revoke (none for an Override).
 fn assistant_group(
     group: &AssistantGroup,
     slug: &'static str,
@@ -164,6 +238,7 @@ fn assistant_group(
                 ),
         )
         .children(group.facts.iter().map(|row| fact(row, cx)))
+        .child(log_access_row(&group.log_access, clicks, cx))
         .child(
             div()
                 .debug_selector(|| "settings-assistants-pane-permissions".to_string())

@@ -44,6 +44,12 @@ pub trait AssistantsFile {
     /// [`crate::Error::NotFound`] when the user's file has no such section, and as [`Self::add`].
     fn replace_token(&self, name: &str, token_sha256: &TokenHash) -> Result<()>;
 
+    /// Sets the Log Access of `name`'s section in the user's file (ADR-0079).
+    ///
+    /// # Errors
+    /// As [`Self::replace_token`].
+    fn set_log_access(&self, name: &str, log_access: bool) -> Result<()>;
+
     /// Removes `name`'s section from the user's file.
     ///
     /// # Errors

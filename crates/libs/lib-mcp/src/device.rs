@@ -74,6 +74,7 @@ fn assistant(kept: ConfAssistant) -> Option<Assistant> {
         name: kept.name,
         token_sha256: TokenHash::from_hex(&kept.token_sha256)?,
         created: kept.created,
+        log_access: kept.log_access,
         source: kept
             .source
             .map_or(AssistantSource::User, AssistantSource::Override),
@@ -135,6 +136,16 @@ impl AssistantsFile for ConfAssistantsFile {
         }
         self.writer
             .replace_assistant_token(name, token_sha256.as_str())
+            .map_err(write_refusal)
+    }
+
+    fn set_log_access(&self, name: &str, log_access: bool) -> lib_assistant::Result<()> {
+        let device = self.device_assistants().ok_or(Error::NoFile)?;
+        if let Some(refused) = self.refused_target(&device) {
+            return Err(Error::Refused(refused));
+        }
+        self.writer
+            .set_assistant_log_access(name, log_access)
             .map_err(write_refusal)
     }
 

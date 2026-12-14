@@ -13,6 +13,10 @@ pub struct AssistantsPane {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a view model of two or three groups, built once per draw and never held in bulk"
+)]
 pub enum PaneGroup {
     Assistant(AssistantGroup),
     /// In place of ASSISTANT while there are no Assistants.
@@ -61,12 +65,29 @@ pub struct AssistantGroup {
     pub meta: String,
     /// Added, From and Address.
     pub facts: Vec<Fact>,
+    /// Its Log Access, with the toggle that turns it on or off.
+    pub log_access: LogAccessRow,
     /// What the Assistant may do is set per Ledger: the line pointing to This Ledger ›
     /// Permissions, naming the Open Ledger.
     pub permissions: String,
     /// Rotate token and Revoke, the row's actions; none for an Override, which can't be changed
     /// here.
     pub buttons: Vec<PaneButton>,
+}
+
+/// The pane's Log access row (ADR-0079): the label, the toggle's state in words beside it, and
+/// what the log can hold.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LogAccessRow {
+    pub label: String,
+    pub on: bool,
+    /// `On` or `Off`, so the state is never the toggle alone.
+    pub value: String,
+    pub hint: String,
+    /// What a click on the toggle sends; `None` for an Override, which can't be changed here.
+    pub toggle: Option<AssistantsPageEvent>,
+    /// For an Override: why there is no toggle.
+    pub overridden: Option<String>,
 }
 
 /// The server's state, port and address, with Add while no configuration file is refused.
@@ -148,6 +169,7 @@ fn assistant_group(input: &PaneInput<'_>, assistant: &Assistant) -> AssistantGro
             Fact::new(msg::assistant_field_address(), reached),
         ],
         permissions,
+        log_access: log_access_row(assistant),
         buttons: match assistant.source {
             AssistantSource::User => MenuAction::ALL
                 .into_iter()
@@ -159,6 +181,22 @@ fn assistant_group(input: &PaneInput<'_>, assistant: &Assistant) -> AssistantGro
                 .collect(),
             AssistantSource::Override(_) => Vec::new(),
         },
+    }
+}
+
+fn log_access_row(assistant: &Assistant) -> LogAccessRow {
+    let user = assistant.source == AssistantSource::User;
+    LogAccessRow {
+        label: msg::assistant_log_label(),
+        on: assistant.log_access,
+        value: if assistant.log_access {
+            msg::assistant_log_on()
+        } else {
+            msg::assistant_log_off()
+        },
+        hint: msg::assistant_log_hint(&assistant.name),
+        toggle: user.then(|| AssistantsPageEvent::ToggleLogAccessRow(assistant.name.clone())),
+        overridden: (!user).then(msg::assistant_log_overridden),
     }
 }
 

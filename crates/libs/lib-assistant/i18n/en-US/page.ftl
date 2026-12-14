@@ -7,6 +7,7 @@ assistant-command-revoke = revoke an Assistant, the selected one by default
 assistant-command-rotate = rotate an Assistant's token and show the new one once, the selected one by default
 assistant-command-server = switch the Assistant server on or off
 assistant-command-port = change the port the Assistant server listens on
+assistant-command-log = turn an Assistant's Log Access on or off, the selected one by default
 assistant-argument-assistant-preview = an Assistant's name, such as Claude Code
 
 ## The Server block. `$port` is the port the server listens on.
@@ -69,6 +70,8 @@ assistant-access-write-some = read & write · { $count } of { $total }
 assistant-access-mixed = read & write { $write } · read { $read } of { $total }
 ## An Assistant on Don't ask (ADR-0073): `$summary` is one of the summaries above.
 assistant-access-no-ask = { $summary } · no ask
+## An Assistant with Log Access on this device (ADR-0079): `$summary` is one of the summaries above.
+assistant-access-log = { $summary } · log
 
 ## The domains with Assistant Tools, by their key.
 
@@ -199,3 +202,14 @@ assistant-pane-state-on = On
 assistant-pane-rotate = Rotate token
 assistant-pane-revoke = Revoke
 assistant-pane-add = Add
+
+## An Assistant's Log Access (ADR-0079): whether it may read this device's log, kept on this device
+## and off until turned on. `$name` is the Assistant's name.
+
+assistant-log-label = Log access
+assistant-log-on = On
+assistant-log-off = Off
+assistant-log-hint = Lets { $name } read this device's log, with or without a Ledger open. The log can hold other libraries' output and file paths, such as your Ledger's; Personal Ledger's own lines never hold amounts or names.
+assistant-log-overridden = Set by an Override: change it in that file.
+assistant-toast-log-on = { $name } can now read this device's log
+assistant-toast-log-off = { $name } can no longer read this device's log

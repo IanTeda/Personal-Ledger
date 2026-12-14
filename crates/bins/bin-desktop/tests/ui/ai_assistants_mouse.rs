@@ -2,7 +2,8 @@
 //! Port row opening Change port (#1816), the square **+** and the Add assistant Dialog's buttons
 //! through to Done, a click selecting a row, its **Rotate token** and **Revoke** links, an
 //! Override's row naming its file in their place, a refused configuration file, the row menu, and
-//! at X-Large the docked detail pane's groups and buttons (DESKTOP-148). The server, the file and
+//! at X-Large the docked detail pane's groups, buttons and Log access toggle (DESKTOP-148,
+//! ADR-0079). The server, the file and
 //! the switch are fakes, so no test binds a socket or touches a configuration file.
 
 #![expect(
@@ -470,4 +471,45 @@ fn an_overrides_pane_has_no_buttons(app: &mut TestAppContext) {
     assert!(ui.is_drawn("settings-assistants-pane-assistant"));
     assert!(!ui.is_drawn("settings-assistants-pane-rotate-token"));
     assert!(!ui.is_drawn("settings-assistants-pane-revoke-assistant"));
+}
+
+#[gpui::test]
+fn the_panes_log_access_toggle_turns_it_on_and_off_and_lands_in_activity(app: &mut TestAppContext) {
+    let fakes = AssistantFakes::install(app, &["Claude Code"], false);
+    let mut ui = on_assistants_at(app, WindowSize::XLarge);
+    let log_access = || {
+        fakes
+            .file
+            .read()
+            .map(|device| device.assistants[0].log_access)
+            .expect("the in-memory file reads")
+    };
+    assert!(ui.is_drawn("settings-assistants-pane-log"));
+    assert!(!log_access(), "a new Assistant has no Log Access");
+
+    ui.click("settings-assistants-pane-log-access");
+    assert!(log_access());
+    assert_eq!(
+        activity(&mut ui),
+        ["Claude Code can now read this device's log"]
+    );
+
+    ui.click("settings-assistants-pane-log-access");
+    assert!(!log_access());
+    assert_eq!(
+        activity(&mut ui),
+        [
+            "Claude Code can no longer read this device's log",
+            "Claude Code can now read this device's log"
+        ]
+    );
+}
+
+#[gpui::test]
+fn an_overrides_log_access_row_has_no_toggle(app: &mut TestAppContext) {
+    let _fakes = AssistantFakes::install_with(app, &["Claude Code"], &[], false);
+    let mut ui = on_assistants_at(app, WindowSize::XLarge);
+
+    assert!(ui.is_drawn("settings-assistants-pane-log"));
+    assert!(!ui.is_drawn("settings-assistants-pane-log-access"));
 }

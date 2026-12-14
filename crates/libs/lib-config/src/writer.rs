@@ -128,6 +128,41 @@ impl ConfigWriter {
         write_whole(path, &out)
     }
 
+    /// Sets `log_access` in the target file's section for `name` (ADR-0079): its line rewritten
+    /// where the section has one, else added after its last entry, every other byte kept.
+    ///
+    /// # Errors
+    /// As [`Self::replace_assistant_token`].
+    pub fn set_assistant_log_access(&self, name: &str, log_access: bool) -> crate::Result<()> {
+        let path = self.target_file()?;
+        let text = read_target(path)?;
+        let span = assistant_span(&text, name).ok_or(crate::Error::NoSuchAssistant)?;
+        let entry = format!("log_access = {log_access}");
+        let lines: Vec<&str> = text.split_inclusive('\n').collect();
+        let section = &lines[span.header..span.end];
+        let mut out = lines[..span.header].concat();
+        if section
+            .iter()
+            .any(|line| line_key(line) == Some("log_access"))
+        {
+            for line in section {
+                match line_key(line) {
+                    Some("log_access") => out.push_str(&rewritten(line, &entry)),
+                    _ => out.push_str(line),
+                }
+            }
+        } else {
+            out.push_str(&section.concat());
+            if !out.ends_with('\n') {
+                out.push('\n');
+            }
+            out.push_str(&entry);
+            out.push('\n');
+        }
+        out.push_str(&lines[span.end..].concat());
+        write_whole(path, &out)
+    }
+
     /// Removes the target file's section for `name`, every other byte kept.
     ///
     /// # Errors
@@ -1756,6 +1791,52 @@ back = \"esc\"
             ));
             assert!(matches!(
                 writer.replace_assistant_token("Desk", HASH_A),
+                Err(crate::Error::NoSuchAssistant)
+            ));
+        }
+
+        #[test]
+        fn log_access_is_added_then_rewritten_in_its_section_alone_and_reads_back() {
+            let (_home, path, writer) = writer();
+            hand_written(&path, MINE);
+            writer.add_assistant("Claude Code", HASH_A, day()).unwrap();
+            writer.add_assistant("Desk", HASH_A, day()).unwrap();
+            let both = std::fs::read_to_string(&path).unwrap();
+            assert!(
+                !writer.assistants().assistants[0].log_access,
+                "off when missing"
+            );
+
+            writer
+                .set_assistant_log_access("claude code", true)
+                .unwrap();
+            let on = std::fs::read_to_string(&path).unwrap();
+            assert_eq!(
+                on,
+                both.replacen(
+                    "created = 2026-12-07\n",
+                    "created = 2026-12-07\nlog_access = true\n",
+                    1
+                )
+            );
+            let read = writer.assistants().assistants;
+            assert_eq!(
+                read.iter()
+                    .map(|kept| (kept.name.as_str(), kept.log_access))
+                    .collect::<Vec<_>>(),
+                [("Claude Code", true), ("Desk", false)]
+            );
+
+            writer
+                .set_assistant_log_access("Claude Code", false)
+                .unwrap();
+            assert_eq!(
+                std::fs::read_to_string(&path).unwrap(),
+                on.replacen("log_access = true", "log_access = false", 1)
+            );
+            assert!(!writer.assistants().assistants[0].log_access);
+            assert!(matches!(
+                writer.set_assistant_log_access("Nobody", true),
                 Err(crate::Error::NoSuchAssistant)
             ));
         }

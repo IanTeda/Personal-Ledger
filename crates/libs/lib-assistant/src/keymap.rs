@@ -1,6 +1,7 @@
 //! The AI assistants page's default keys (#1741), built on `lib_viper`'s [`Keymap`]. Movement and
 //! `new` are the flat names every module shares; revoke, rotate token and the server switch are the
-//! module's own, on `x`, `r` and `s`, and Change port is a Command with no key. There is no Edit: a
+//! module's own, on `x`, `r` and `s`, Log Access on `L` (`l` steps between Settings' index and
+//! page), and Change port is a Command with no key. There is no Edit: a
 //! name is fixed once added (ADR-0076).
 
 use lib_core::configuration::KeyBindingConfig;
@@ -19,6 +20,9 @@ pub const REVOKE: &str = "assistants.revoke";
 pub const ROTATE: &str = "assistants.rotate";
 /// Switch the server on or off.
 pub const SERVER: &str = "assistants.server";
+/// Turn the selected Assistant's Log Access on or off (ADR-0079). Desktop only: the TUI captures no
+/// log, so it takes neither the key nor the Command.
+pub const LOG: &str = "assistants.log";
 /// Change the port the server binds, opening Change port. No default key: `p` is the Desktop's
 /// page picker (ADR-0068).
 pub const PORT: &str = "assistants.port";
@@ -86,6 +90,15 @@ pub const ASSISTANTS_PAGE_BINDINGS: &[Binding<AssistantsPageEvent>] = &[
         "assistants server",
         msg::assistant_command_server,
     ),
+    Binding::listed_with_argument(
+        LOG,
+        "L",
+        AssistantsPageEvent::ToggleLogAccess,
+        log_named,
+        "assistants log",
+        msg::assistant_command_log,
+        ASSISTANT,
+    ),
     Binding::listed(
         PORT,
         "",
@@ -118,6 +131,14 @@ fn rotate_named(_command: &'static str, arguments: &[ArgumentValue]) -> Assistan
     match ArgumentValue::first_text(arguments).trim() {
         "" => AssistantsPageEvent::Rotate,
         name => AssistantsPageEvent::RotateNamed(name.to_owned()),
+    }
+}
+
+/// `assistants log`: the Assistant named; none, the selected row.
+fn log_named(_command: &'static str, arguments: &[ArgumentValue]) -> AssistantsPageEvent {
+    match ArgumentValue::first_text(arguments).trim() {
+        "" => AssistantsPageEvent::ToggleLogAccess,
+        name => AssistantsPageEvent::ToggleLogAccessNamed(name.to_owned()),
     }
 }
 
@@ -229,7 +250,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_listed_commands_are_the_decided_ones_on_n_x_r_s_and_port_on_no_key() {
+    fn the_listed_commands_are_the_decided_ones_on_n_x_r_s_l_and_port_on_no_key() {
         let keymap = assistants_page_keymap(&KeyBindingConfig::default());
         let listed: Vec<_> = keymap
             .bindings()
@@ -251,6 +272,7 @@ mod tests {
                 ("assistants revoke", "x", vec!["assistant"]),
                 ("assistants rotate", "r", vec!["assistant"]),
                 ("assistants server", "s", vec![]),
+                ("assistants log", "L", vec!["assistant"]),
                 ("assistants port", "", vec![]),
             ]
         );
@@ -284,6 +306,16 @@ mod tests {
             Some(AssistantsPageEvent::Rotate)
         );
         assert_eq!(keymap.event("r"), Some(AssistantsPageEvent::Rotate));
+        assert_eq!(
+            keymap.event("L"),
+            Some(AssistantsPageEvent::ToggleLogAccess)
+        );
+        assert_eq!(
+            keymap.palette_event(LOG, &named),
+            Some(AssistantsPageEvent::ToggleLogAccessNamed(
+                "Claude Code".into()
+            ))
+        );
         assert_eq!(
             keymap.palette_event(REVOKE, &[]),
             Some(AssistantsPageEvent::Revoke)

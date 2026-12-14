@@ -112,6 +112,7 @@ Commands are named by one rule: every Command starts with its group's full plura
 | `:assistants revoke [assistant]` | `x` | revoke an Assistant, the selected one by default | no |
 | `:assistants rotate [assistant]` | `r` | rotate an Assistant's token and show the new one once, the selected one by default | no |
 | `:assistants server` | `s` | switch the Assistant server on or off | no |
+| `:assistants log [assistant]` | `L` | turn an Assistant's Log Access on or off, the selected one by default | no |
 | `:assistants port` | — | change the port the Assistant server listens on | no |
 | `:price-sources new` | `n` | add a Price Source | no |
 | `:price-sources edit` | `e` | edit the selected Price Source | no |
@@ -143,7 +144,7 @@ Commands are named by one rule: every Command starts with its group's full plura
 | — | `right` | expand the selected Location (on Inventory) | yes |
 | — | `left` | collapse the selected Location (on Inventory) | yes |
 
-**Naming rule:** each This ledger page with a domain behind it is also matched as `:<domain> settings`, a Command alias that runs the same Command and isn't listed as its own row. A page's own Commands start with the plural noun of what they manage (`sync-server`, `backups`, `logs`, `assistants`, `price-sources`, `document-types`, `locations`, `areas`) and sit in the Settings group. `sync-server` stays singular because a Ledger syncs with one Sync Server. Every Settings page is its own Command rather than an Argument to `:settings`. With no Ledger open, every This ledger page and action is Unavailable, "No Ledger open". The `:price-sources` Commands are the Desktop's: the TUI keeps its Price Sources on Units until its redesign, so it lists them not yet built. `:price-sources fetch` is the one Price Sources Command that needs an Open Ledger, since it fetches that Ledger's Units.
+**Naming rule:** each This ledger page with a domain behind it is also matched as `:<domain> settings`, a Command alias that runs the same Command and isn't listed as its own row. A page's own Commands start with the plural noun of what they manage (`sync-server`, `backups`, `logs`, `assistants`, `price-sources`, `document-types`, `locations`, `areas`) and sit in the Settings group. `sync-server` stays singular because a Ledger syncs with one Sync Server. Every Settings page is its own Command rather than an Argument to `:settings`. With no Ledger open, every This ledger page and action is Unavailable, "No Ledger open". The `:price-sources` Commands are the Desktop's: the TUI keeps its Price Sources on Units until its redesign, so it lists them not yet built. `:price-sources fetch` is the one Price Sources Command that needs an Open Ledger, since it fetches that Ledger's Units. `:assistants log` and its `L` are the Desktop's: the TUI captures no log, so it lists the Command not yet built and doesn't take the key.
 
 `:set <field> [value]`, which the TUI lists today, is dropped: Settings fields are edited on their pages, and the Colour Theme and Colour Appearance have their own Commands below.
 

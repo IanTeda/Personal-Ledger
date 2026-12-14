@@ -157,6 +157,9 @@ pub struct Assistant {
     pub token_sha256: TokenHash,
     pub created: Date,
     pub source: AssistantSource,
+    /// Its Log Access (ADR-0079): whether it may read this device's log. Device data kept with
+    /// it, never part of a Ledger's Assistant Permission, and off until turned on.
+    pub log_access: bool,
 }
 
 /// Why a configuration file's Assistants weren't read (ADR-0076).

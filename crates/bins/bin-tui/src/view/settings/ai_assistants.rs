@@ -313,6 +313,7 @@ mod tests {
             token_sha256: TokenHash::from_hex(&"ab".repeat(32)).expect("a SHA-256"),
             created: lib_core::Date::ymd(2026, 9, 12),
             source: AssistantSource::User,
+            log_access: false,
         }
     }
 
@@ -410,6 +411,17 @@ mod tests {
         for gone in ["Claude Desktop", "model providers", "keychain"] {
             assert!(!text.contains(gone), "{gone} still shows:\n{text}");
         }
+    }
+
+    #[test]
+    fn l_sets_no_log_access_the_tui_captures_no_log() {
+        let fakes = fakes(vec![kept("Claude Code")], false);
+        let mut view = page(&fakes);
+
+        view.handle_key(KeyEvent::new(KeyCode::Char('L'), KeyModifiers::SHIFT));
+
+        assert!(!fakes.file.read().expect("reads").assistants[0].log_access);
+        assert_eq!(fakes.file.writes(), 0);
     }
 
     #[test]

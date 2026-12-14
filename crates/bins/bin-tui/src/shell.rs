@@ -3207,6 +3207,10 @@ fn module_action(
         lib_settings::SettingsPage::AiAssistants => {
             let event = lib_assistant::keymap::assistants_page_keymap(config)
                 .palette_event(command, arguments)?;
+            // The TUI captures no log, so it has no Log Access to set (ADR-0079).
+            if crate::assistant::is_log_access(&event) {
+                return None;
+            }
             return Some(Action::RunAssistantsCommand(event));
         }
         lib_settings::SettingsPage::Permissions => {
@@ -4108,6 +4112,19 @@ mod tests {
         );
         shell.handle_event(Event::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)));
         assert!(shell.not_yet_built.is_none());
+    }
+
+    #[test]
+    fn assistants_log_is_not_yet_built_since_the_tui_captures_no_log() {
+        let mut shell = opened();
+        assert_eq!(ran(&mut shell, "assistants log"), Some(Action::NoOp));
+        assert_eq!(
+            shell
+                .not_yet_built
+                .as_ref()
+                .map(|dialog| dialog.view_model().title),
+            Some("assistants log".to_string())
+        );
     }
 
     #[test]

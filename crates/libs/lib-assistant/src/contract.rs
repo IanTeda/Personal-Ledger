@@ -17,6 +17,7 @@ use crate::entity::{
 use crate::fake::{FakeServer, FixedMint};
 use crate::interactor::{
     AddAssistant, RemovePermission, RevokeAssistant, RotateToken, SetApprove, SetLevel,
+    SetLogAccess,
 };
 use crate::protocols::{AssistantDomain, AssistantPermissions, AssistantsFile};
 
@@ -39,6 +40,7 @@ pub fn run_all(factory: &mut impl AssistantsFileFactory) {
     add_refuses_a_name_in_use(&factory.empty());
     rotate_reads_back(&factory.empty());
     revoke_reads_back(&factory.empty());
+    log_access_reads_back(&factory.empty());
     a_name_not_in_the_users_file_is_not_found(&factory.empty());
     an_override_is_refused_rotate_and_revoke(factory);
 }
@@ -57,6 +59,7 @@ fn mine(name: &str, token: &str, created: &str) -> Assistant {
         token_sha256: TokenHash::of(token),
         created: day(created),
         source: AssistantSource::User,
+        log_access: false,
     }
 }
 
@@ -155,6 +158,32 @@ pub fn revoke_reads_back(file: &impl AssistantsFile) {
     assert_eq!(read(file).assistants, expected);
 }
 
+pub fn log_access_reads_back(file: &impl AssistantsFile) {
+    let mut expected = add_two(file);
+    assert!(
+        expected.iter().all(|assistant| !assistant.log_access),
+        "a new Assistant has no Log Access"
+    );
+    SetLogAccess {
+        name: "claude code".into(),
+        log_access: true,
+    }
+    .run(file)
+    .expect("a kept Assistant's Log Access is set");
+
+    if let Some(first) = expected.first_mut() {
+        first.log_access = true;
+    }
+    assert_eq!(read(file).assistants, expected);
+
+    file.set_log_access("Claude Code", false)
+        .expect("a kept Assistant's Log Access is set");
+    if let Some(first) = expected.first_mut() {
+        first.log_access = false;
+    }
+    assert_eq!(read(file).assistants, expected);
+}
+
 pub fn a_name_not_in_the_users_file_is_not_found(file: &impl AssistantsFile) {
     add_two(file);
     assert_eq!(
@@ -162,6 +191,7 @@ pub fn a_name_not_in_the_users_file_is_not_found(file: &impl AssistantsFile) {
         Err(Error::NotFound)
     );
     assert_eq!(file.remove("Nobody"), Err(Error::NotFound));
+    assert_eq!(file.set_log_access("Nobody", true), Err(Error::NotFound));
 }
 
 pub fn an_override_is_refused_rotate_and_revoke(factory: &mut impl AssistantsFileFactory) {
@@ -185,6 +215,14 @@ pub fn an_override_is_refused_rotate_and_revoke(factory: &mut impl AssistantsFil
     );
     assert_eq!(
         RevokeAssistant("Team Bot".into()).run(&file, &FakeServer::default()),
+        Err(refused.clone())
+    );
+    assert_eq!(
+        SetLogAccess {
+            name: "team bot".into(),
+            log_access: true
+        }
+        .run(&file),
         Err(refused)
     );
     assert_eq!(

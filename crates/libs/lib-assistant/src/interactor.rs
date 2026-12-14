@@ -12,6 +12,7 @@ mod revoke_assistant;
 mod rotate_token;
 mod set_approve;
 mod set_level;
+mod set_log_access;
 mod start_server;
 mod switch_server;
 
@@ -23,6 +24,7 @@ pub use revoke_assistant::RevokeAssistant;
 pub use rotate_token::{RotateToken, Rotated};
 pub use set_approve::SetApprove;
 pub use set_level::SetLevel;
+pub use set_log_access::SetLogAccess;
 pub use start_server::{StartServer, Started};
 pub use switch_server::{SwitchServer, Switched};
 
@@ -100,6 +102,7 @@ pub(crate) mod test_support {
             token_sha256: TokenHash::of(name),
             created: day("2026-11-01"),
             source: AssistantSource::User,
+            log_access: false,
         }
     }
 

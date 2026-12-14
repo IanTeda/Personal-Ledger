@@ -102,7 +102,8 @@ pub struct PermissionRow {
     /// The name key the row is selected by.
     pub key: String,
     pub name: String,
-    /// `read & write 2 · read 4 of 7`, `no access`, with `· no ask` on Don't ask.
+    /// `read & write 2 · read 4 of 7`, `no access`, with `· no ask` on Don't ask and `· log` while
+    /// it has Log Access on this device.
     pub summary: String,
     /// `last used 9 Dec 2026` or `never used here`.
     pub last_used: String,
@@ -155,6 +156,8 @@ struct Gathered {
     name: String,
     permission: Option<AssistantPermission>,
     on_device: bool,
+    /// Its Log Access on this device (ADR-0079), which ACCESS ends `· log` for.
+    log_access: bool,
 }
 
 /// Every row by name key, as one event or one draw gathers them.
@@ -163,8 +166,9 @@ type Rows = BTreeMap<String, Gathered>;
 pub struct PermissionsPagePresenter {
     ports: PermissionsPorts,
     keymap: Keymap<PermissionsPageEvent>,
-    /// The device's Assistants' names as last read; `None` while the file won't read.
-    device: Option<Vec<String>>,
+    /// The device's Assistants' names and Log Access as last read; `None` while the file won't
+    /// read.
+    device: Option<Vec<(String, bool)>>,
     selected: Option<String>,
     focus: PermissionsFocus,
     /// The domain the keyboard is on, by its place in the domain list.
@@ -190,13 +194,13 @@ impl PermissionsPagePresenter {
     }
 }
 
-/// The names of the device's Assistants, `None` while the file won't read.
-fn read_device(ports: &PermissionsPorts) -> Option<Vec<String>> {
+/// The names of the device's Assistants with their Log Access, `None` while the file won't read.
+fn read_device(ports: &PermissionsPorts) -> Option<Vec<(String, bool)>> {
     ports.file.read().ok().map(|device| {
         device
             .assistants
             .into_iter()
-            .map(|kept| kept.name)
+            .map(|kept| (kept.name, kept.log_access))
             .collect()
     })
 }
@@ -374,13 +378,14 @@ impl PermissionsPagePresenter {
     /// its name or added as not on this device.
     fn gathered(&self) -> Rows {
         let mut rows = BTreeMap::new();
-        for name in self.device.iter().flatten() {
+        for (name, log_access) in self.device.iter().flatten() {
             rows.insert(
                 name_key(name),
                 Gathered {
                     name: name.clone(),
                     permission: None,
                     on_device: true,
+                    log_access: *log_access,
                 },
             );
         }
@@ -392,6 +397,7 @@ impl PermissionsPagePresenter {
                     permission: None,
                     // A device file that won't read tags none.
                     on_device: self.device.is_none(),
+                    log_access: false,
                 });
             row.permission = Some(permission);
         }
@@ -574,6 +580,11 @@ impl PermissionsPagePresenter {
             }
             _ => msg::assistant_permissions_no_access(),
         };
+        let summary = if row.log_access {
+            msg::assistant_access_log(&summary)
+        } else {
+            summary
+        };
         let last_used = row
             .permission
             .as_ref()
@@ -696,6 +707,7 @@ mod tests {
 
     use super::super::test_support::{fakes, locale};
     use super::*;
+    use crate::Assistant;
     use crate::fake::InMemoryAssistantPermissions;
     use crate::interactor::test_support::{day, kept};
     use crate::protocols::AssistantPermissions as _;
@@ -975,6 +987,34 @@ mod tests {
             page.view().rows[0].summary,
             "read & write 1 · read 1 of 7 · no ask"
         );
+    }
+
+    #[test]
+    fn access_ends_log_while_the_device_gives_the_assistant_log_access() {
+        let fakes = fakes(vec![
+            Assistant {
+                log_access: true,
+                ..kept("Claude Code")
+            },
+            Assistant {
+                log_access: true,
+                ..kept("Desk")
+            },
+        ]);
+        let permissions = Rc::new(RefCell::new(InMemoryAssistantPermissions::default()));
+        permissions
+            .borrow_mut()
+            .set_level("Claude Code", "tags", Access::Read);
+        let ports = PermissionsPorts::over(&fakes.ports, permissions, None);
+        let page = PermissionsPagePresenter::new(ports, &KeyBindingConfig::default());
+
+        let summaries: Vec<_> = page
+            .view_model()
+            .rows
+            .into_iter()
+            .map(|row| row.summary)
+            .collect();
+        assert_eq!(summaries, ["read · 1 of 7 · log", "no access · log"]);
     }
 
     #[test]

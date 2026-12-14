@@ -263,6 +263,7 @@ impl AssistantFakes {
                     token_sha256: lib_assistant::TokenHash::of("plk_override"),
                     created: today(),
                     source: lib_assistant::AssistantSource::Override(OVERRIDE_FILE.into()),
+                    log_access: false,
                 })
                 .collect(),
         ));

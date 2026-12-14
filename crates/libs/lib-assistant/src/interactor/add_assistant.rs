@@ -115,6 +115,7 @@ mod tests {
                 token_sha256: TokenHash::of(added.token.expose_secret()),
                 created: day("2026-12-07"),
                 source: AssistantSource::User,
+                log_access: false,
             }]
         );
         assert_eq!(kept.first(), Some(&added.assistant));

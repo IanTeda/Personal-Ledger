@@ -7,10 +7,12 @@
 //! name = "Claude Code"
 //! token_sha256 = <64 hex digits>
 //! created = 2026-12-07
+//! log_access = true
 //! ```
 //!
 //! The header is only a label [`crate::ConfigWriter`] makes from the name; the `name` key is the
-//! Assistant's identity, matched trimmed and case-folded. A section is read strictly: a key it
+//! Assistant's identity, matched trimmed and case-folded. `log_access`, its Log Access (ADR-0079),
+//! is the one optional key, off when missing. A section is read strictly: a key it
 //! doesn't know, a key given twice, a stray line or a missing key refuses the file's Assistants,
 //! naming the line, as a hand edit that would otherwise pass silently.
 //!
@@ -60,6 +62,8 @@ pub struct ConfAssistant {
     /// The token's SHA-256, 64 lowercase hex digits.
     pub token_sha256: String,
     pub created: Date,
+    /// Whether it may read the device's log (ADR-0079): `log_access`, off when missing.
+    pub log_access: bool,
     /// `None` from the user's own file; else the file that sets it, above or below the user's.
     pub source: Option<PathBuf>,
 }
@@ -95,6 +99,7 @@ impl ConfLayers {
                     name: section.name,
                     token_sha256: section.token_sha256,
                     created: section.created,
+                    log_access: section.log_access,
                     source: source.clone(),
                 };
                 let key = name_key(&assistant.name);
@@ -118,6 +123,7 @@ pub(crate) struct Section {
     pub(crate) name: String,
     pub(crate) token_sha256: String,
     pub(crate) created: Date,
+    pub(crate) log_access: bool,
 }
 
 /// A layer's Assistant sections, or why it gives none. A file that doesn't exist gives none; the
@@ -143,6 +149,7 @@ struct Entry {
     name: Option<String>,
     token_sha256: Option<String>,
     created: Option<Date>,
+    log_access: Option<bool>,
 }
 
 impl Entry {
@@ -151,6 +158,7 @@ impl Entry {
             name: self.name?,
             token_sha256: self.token_sha256?,
             created: self.created?,
+            log_access: self.log_access.unwrap_or(false),
         })
     }
 
@@ -175,6 +183,7 @@ impl Entry {
                 token_hash(value).then(|| value.to_ascii_lowercase()),
             ),
             "created" => once(&mut self.created, value.parse().ok()),
+            "log_access" => once(&mut self.log_access, value.parse().ok()),
             _ => None,
         }
     }
@@ -264,13 +273,38 @@ mod tests {
                     name: "Claude Code".into(),
                     token_sha256: hash('a'),
                     created: day("2026-12-01"),
+                    log_access: false,
                 },
                 Section {
                     name: "Desk = [one] # two".into(),
                     token_sha256: hash('b'),
                     created: day("2026-12-02"),
+                    log_access: false,
                 },
             ])
+        );
+    }
+
+    #[test]
+    fn log_access_is_read_and_off_when_missing() {
+        let on = format!("{}log_access = true\n", section("AI-Assistant-a", "a", 'a'));
+        let off = format!(
+            "{}log_access = false\n",
+            section("AI-Assistant-a", "a", 'a')
+        );
+        let missing = section("AI-Assistant-a", "a", 'a');
+        let read = |text: &str| parse(text).map(|sections| sections[0].log_access);
+
+        assert_eq!(read(&on), Ok(true));
+        assert_eq!(read(&off), Ok(false));
+        assert_eq!(read(&missing), Ok(false));
+        assert_eq!(
+            parse(&format!("{missing}log_access = maybe\n")),
+            Err(ConfRefusalKind::Garbled { line: 5 })
+        );
+        assert_eq!(
+            parse(&format!("{on}log_access = true\n")),
+            Err(ConfRefusalKind::Garbled { line: 6 })
         );
     }
 

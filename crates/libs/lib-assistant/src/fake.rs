@@ -110,6 +110,7 @@ impl AssistantsFile for InMemoryAssistantsFile {
             token_sha256: token_sha256.clone(),
             created,
             source: AssistantSource::User,
+            log_access: false,
         });
         drop(device);
         self.wrote();
@@ -119,6 +120,13 @@ impl AssistantsFile for InMemoryAssistantsFile {
     fn replace_token(&self, name: &str, token_sha256: &TokenHash) -> Result<()> {
         let at = self.users_own(name)?;
         self.device.borrow_mut().assistants[at].token_sha256 = token_sha256.clone();
+        self.wrote();
+        Ok(())
+    }
+
+    fn set_log_access(&self, name: &str, log_access: bool) -> Result<()> {
+        let at = self.users_own(name)?;
+        self.device.borrow_mut().assistants[at].log_access = log_access;
         self.wrote();
         Ok(())
     }

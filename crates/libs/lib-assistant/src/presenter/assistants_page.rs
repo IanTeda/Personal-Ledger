@@ -23,9 +23,14 @@
 //! draw, since the files are on disk. The selection is an Assistant's name key, resolved on every
 //! read, so a revoked Assistant leaves the first row selected.
 //!
+//! Log Access (ADR-0079), whether an Assistant may read this device's log, is set on the page:
+//! `L` on the selected row, `:assistants log [assistant]`, and the detail pane's toggle. It is the
+//! user's own Assistant's, so an Override's is refused with an Info Toast naming its file, as its
+//! Rotate token and Revoke are. The TUI captures no log, so it takes neither the key nor the Command.
+//!
 //! At X-Large the page docks a detail pane on the selected Assistant (DESKTOP-148,
 //! [`AssistantsPageEvent::SetDocked`]). While it is docked a Success or Info outcome (an Assistant
-//! added, revoked or its token rotated, the server on or off) lands in its ACTIVITY instead of
+//! added, revoked or its token rotated, its Log Access turned on or off, the server on or off) lands in its ACTIVITY instead of
 //! raising a Toast, as Units' do; an Error still toasts (ADR-0027). The Dialogs raise no Success
 //! Toast themselves: the page lands what each did as it closes.
 
@@ -43,7 +48,7 @@ use lib_viper::view::{Hint, count};
 use super::assistants_pane::{ActivityLine, AssistantsPane, PaneInput, assistants_pane};
 use super::token_step::mcp_address;
 use super::{refusal_text, refused_file_text};
-use crate::interactor::{StartServer, Started, SwitchServer, Switched};
+use crate::interactor::{SetLogAccess, StartServer, Started, SwitchServer, Switched};
 use crate::keymap::{REVOKE, ROTATE, SERVER, assistants_page_keymap};
 use crate::protocols::{
     AssistantChange, AssistantPorts, AssistantsDialog, AssistantsOutcome, AssistantsRouter,
@@ -78,6 +83,12 @@ pub enum AssistantsPageEvent {
     Menu(MenuAction),
     /// `s` and a click on the switch.
     ToggleServer,
+    /// `L`: turns the selected Assistant's Log Access on or off.
+    ToggleLogAccess,
+    /// `assistants log <name>`: the Assistant named, ignoring case.
+    ToggleLogAccessNamed(String),
+    /// A click on the pane's Log access toggle, on the Assistant named.
+    ToggleLogAccessRow(String),
     /// `:assistants port` and, on the Desktop, a click on the Port row: opens Change port.
     ChangePort,
     /// The Client started: raises an Error Toast for each configuration file refused, and brings
@@ -341,9 +352,9 @@ impl Presenter for AssistantsPagePresenter {
     fn takes(&self, event: &AssistantsPageEvent) -> bool {
         match event {
             AssistantsPageEvent::New => self.add_available(),
-            AssistantsPageEvent::Revoke | AssistantsPageEvent::Rotate => {
-                self.selected_key().is_some()
-            }
+            AssistantsPageEvent::Revoke
+            | AssistantsPageEvent::Rotate
+            | AssistantsPageEvent::ToggleLogAccess => self.selected_key().is_some(),
             AssistantsPageEvent::SetDocked(docked) => *docked != self.docked,
             _ => true,
         }
@@ -409,6 +420,21 @@ impl Presenter for AssistantsPagePresenter {
                 }
             }
             AssistantsPageEvent::ToggleServer => self.toggle_server(router),
+            AssistantsPageEvent::ToggleLogAccess => {
+                if let Some(assistant) = self.selected_assistant() {
+                    self.toggle_log_access(&assistant, router);
+                }
+            }
+            AssistantsPageEvent::ToggleLogAccessNamed(name) => {
+                if let Some(assistant) = self.named(&name, router) {
+                    self.toggle_log_access(&assistant, router);
+                }
+            }
+            AssistantsPageEvent::ToggleLogAccessRow(name) => {
+                if let Some(assistant) = self.find(&name) {
+                    self.toggle_log_access(&assistant, router);
+                }
+            }
             AssistantsPageEvent::ChangePort => self.open(AssistantsDialog::ChangePort, router),
             AssistantsPageEvent::BringUp => self.bring_up(router),
             AssistantsPageEvent::Ledger { state, path } => {
@@ -603,6 +629,41 @@ impl AssistantsPagePresenter {
             }
         };
         self.open(dialog, router);
+    }
+
+    /// Turns `assistant`'s Log Access the other way and reads the files again, landing what it
+    /// did; an Override's is refused with an Info Toast naming its file, any other refusal an
+    /// Error Toast.
+    fn toggle_log_access(&mut self, assistant: &Assistant, router: &mut dyn AssistantsRouter) {
+        self.select(&assistant.name);
+        let log_access = !assistant.log_access;
+        let set = SetLogAccess {
+            name: assistant.name.clone(),
+            log_access,
+        }
+        .run(&*self.ports.file);
+        self.loaded = self.ports.file.read();
+        match set {
+            Ok(()) => {
+                let text = if log_access {
+                    msg::assistant_toast_log_on(&assistant.name)
+                } else {
+                    msg::assistant_toast_log_off(&assistant.name)
+                };
+                self.land(ToastKind::Success, text, router);
+            }
+            Err(refusal @ Error::Overridden { .. }) => {
+                self.land(
+                    ToastKind::Info,
+                    refusal_text(&refusal, &assistant.name),
+                    router,
+                );
+            }
+            Err(refusal) => router.notify(Notice::Toast(
+                ToastKind::Error,
+                refusal_text(&refusal, &assistant.name),
+            )),
+        }
     }
 
     fn dialog_closed(
@@ -1737,6 +1798,144 @@ mod tests {
         };
         assert_eq!(server.facts[0].value, "Not running");
         assert!(server.buttons.is_empty());
+    }
+
+    fn log_access(page: &Page) -> Vec<(String, bool)> {
+        page.fakes
+            .file
+            .read()
+            .expect("the in-memory file reads")
+            .assistants
+            .into_iter()
+            .map(|kept| (kept.name, kept.log_access))
+            .collect()
+    }
+
+    #[test]
+    fn l_turns_the_selected_assistants_log_access_on_then_off_with_a_toast() {
+        let mut page = Page::new(vec![kept("aider"), kept("Claude Code")], false);
+        page.send(AssistantsPageEvent::Move(Step::Next));
+
+        page.send(AssistantsPageEvent::ToggleLogAccess);
+        assert_eq!(
+            log_access(&page),
+            [("aider".into(), false), ("Claude Code".into(), true)]
+        );
+        page.send(AssistantsPageEvent::ToggleLogAccess);
+
+        assert_eq!(
+            log_access(&page),
+            [("aider".into(), false), ("Claude Code".into(), false)]
+        );
+        assert_eq!(
+            page.router.notices,
+            [
+                Notice::Toast(
+                    ToastKind::Success,
+                    "Claude Code can now read this device's log".into()
+                ),
+                Notice::Toast(
+                    ToastKind::Success,
+                    "Claude Code can no longer read this device's log".into()
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_command_names_its_assistant_and_a_name_none_has_is_a_status_note() {
+        let mut page = Page::new(vec![kept("aider"), kept("Claude Code")], false);
+
+        page.send(AssistantsPageEvent::ToggleLogAccessNamed(
+            " claude CODE ".into(),
+        ));
+        page.send(AssistantsPageEvent::ToggleLogAccessNamed("Nobody".into()));
+
+        assert_eq!(
+            log_access(&page),
+            [("aider".into(), false), ("Claude Code".into(), true)]
+        );
+        assert_eq!(page.view().selected.as_deref(), Some("claude code"));
+        assert_eq!(
+            page.router.notices.last(),
+            Some(&Notice::Status("No Assistant is named Nobody".into()))
+        );
+    }
+
+    #[test]
+    fn with_no_assistant_l_is_refused_to_settings() {
+        let page = Page::new(Vec::new(), false);
+        assert!(!page.presenter.takes(&AssistantsPageEvent::ToggleLogAccess));
+    }
+
+    #[test]
+    fn an_overrides_log_access_is_refused_with_an_info_toast_naming_its_file() {
+        let mut page = Page::new(vec![overriding("Team bot")], false);
+
+        page.send(AssistantsPageEvent::ToggleLogAccess);
+
+        assert_eq!(page.fakes.file.writes(), 0);
+        assert!(matches!(
+            &page.router.notices[..],
+            [Notice::Toast(ToastKind::Info, text)] if text.contains("/etc/personal-ledger/personal-ledger.conf")
+        ));
+    }
+
+    #[test]
+    fn a_write_that_fails_raises_an_error_toast() {
+        let mut page = Page::new(vec![kept("Claude Code")], false);
+        page.fakes.file.refuse(Some(Error::WriteFailed));
+
+        page.send(AssistantsPageEvent::ToggleLogAccess);
+
+        assert!(matches!(
+            &page.router.notices[..],
+            [Notice::Toast(ToastKind::Error, _)]
+        ));
+        assert_eq!(log_access(&page), [("Claude Code".into(), false)]);
+    }
+
+    #[test]
+    fn the_panes_log_access_row_toggles_and_lands_in_activity_while_docked() {
+        let mut page = docked(vec![kept("Claude Code"), overriding("Team bot")], false);
+        let row = |page: &Page| match &pane(page)[0] {
+            PaneGroup::Assistant(assistant) => assistant.log_access.clone(),
+            other => panic!("ASSISTANT first: {other:?}"),
+        };
+
+        let off = row(&page);
+        assert_eq!(
+            (off.label.as_str(), off.on, off.value.as_str()),
+            ("Log access", false, "Off")
+        );
+        assert!(off.hint.contains("file paths"), "{}", off.hint);
+        assert!(
+            off.hint.contains("never hold amounts or names"),
+            "{}",
+            off.hint
+        );
+        let toggle = off.toggle.expect("the user's own Assistant has a toggle");
+        assert_eq!(
+            toggle,
+            AssistantsPageEvent::ToggleLogAccessRow("Claude Code".into())
+        );
+
+        page.send(toggle);
+        let on = row(&page);
+        assert_eq!((on.on, on.value.as_str()), (true, "On"));
+        assert_eq!(
+            activity(&page),
+            ["Claude Code can now read this device's log"]
+        );
+        assert!(page.router.notices.is_empty(), "docked, no Toast");
+
+        page.send(AssistantsPageEvent::Move(Step::Next));
+        let overridden = row(&page);
+        assert_eq!(overridden.toggle, None);
+        assert_eq!(
+            overridden.overridden.as_deref(),
+            Some("Set by an Override: change it in that file.")
+        );
     }
 
     #[test]

@@ -1,5 +1,6 @@
 //! Settings › AI assistants driven by keys (#1755, #1832): the palette's `:settings ai-assistants`
-//! and `:assistants …` (`:assistants port` opening Change port), `n`, `x`, `r` and `s` on the page
+//! and `:assistants …` (`:assistants port` opening Change port), `n`, `x`, `r`, `s` and `L` (Log
+//! Access, refused for an Override) on the page
 //! (`e` edits nothing: there is no Edit assistant), the Add assistant Dialog through to its token,
 //! Revoke, Rotate token through to its new token, an Override refusing both, a refused
 //! configuration file, the server coming up at launch, and each Ledger opened, swapped and closed
@@ -589,5 +590,119 @@ fn the_panes_revoke_opens_revoke_assistant_by_keys_at_x_large(app: &mut TestAppC
         pane(&mut ui).map(|(_, activity)| activity),
         Some(vec!["Revoked Desk".to_string()])
     );
+    assert!(ui.toast_texts().is_empty(), "{:?}", ui.toast_texts());
+}
+
+/// Each Assistant's name and Log Access as the device's file holds them.
+fn log_access(fakes: &AssistantFakes) -> Vec<(String, bool)> {
+    fakes
+        .file
+        .read()
+        .map(|device| {
+            device
+                .assistants
+                .into_iter()
+                .map(|kept| (kept.name, kept.log_access))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[gpui::test]
+fn capital_l_turns_the_selected_assistants_log_access_on_then_off(app: &mut TestAppContext) {
+    let fakes = AssistantFakes::install(app, &["Claude Code", "Desk"], false);
+    let mut ui = Harness::new(app);
+    ui.resize_to(WindowSize::Large);
+    focused(&mut ui);
+    assert_eq!(
+        log_access(&fakes),
+        [("Claude Code".into(), false), ("Desk".into(), false)],
+        "a new Assistant has no Log Access"
+    );
+
+    ui.press("j L");
+    assert_eq!(
+        log_access(&fakes),
+        [("Claude Code".into(), false), ("Desk".into(), true)]
+    );
+    assert!(
+        ui.toast_texts()
+            .contains(&"Desk can now read this device's log".to_string()),
+        "{:?}",
+        ui.toast_texts()
+    );
+
+    ui.press("L");
+    assert_eq!(
+        log_access(&fakes),
+        [("Claude Code".into(), false), ("Desk".into(), false)]
+    );
+}
+
+#[gpui::test]
+fn the_palettes_assistants_log_sets_the_assistant_named(app: &mut TestAppContext) {
+    let fakes = AssistantFakes::install(app, &["Claude Code", "Desk"], false);
+    let mut ui = Harness::new(app);
+    focused(&mut ui);
+
+    ui.press(": a s s i s t a n t s space l o g space d e s k enter");
+
+    assert_eq!(
+        log_access(&fakes),
+        [("Claude Code".into(), false), ("Desk".into(), true)]
+    );
+    assert_eq!(page(&mut ui).selected.as_deref(), Some("Desk"));
+}
+
+#[gpui::test]
+fn capital_l_refuses_an_overrides_log_access_with_an_info_toast(app: &mut TestAppContext) {
+    let fakes = AssistantFakes::install_with(app, &["Desk"], &[], false);
+    let mut ui = Harness::new(app);
+    ui.resize_to(WindowSize::Large);
+    focused(&mut ui);
+    let writes = fakes.file.writes();
+
+    ui.press("L");
+
+    assert_eq!(fakes.file.writes(), writes);
+    let toasts = ui.toasts().visible;
+    assert!(
+        toasts
+            .iter()
+            .any(|toast| toast.kind == "Info" && toast.text.contains(OVERRIDE_FILE)),
+        "{toasts:?}"
+    );
+}
+
+#[gpui::test]
+fn at_x_large_capital_l_shows_in_the_panes_row_and_lands_in_activity(app: &mut TestAppContext) {
+    let fakes = AssistantFakes::install(app, &["Claude Code"], false);
+    let mut ui = Harness::new(app);
+    focused(&mut ui);
+
+    ui.press("L");
+
+    assert_eq!(log_access(&fakes), [("Claude Code".into(), true)]);
+    let groups = page(&mut ui).pane.expect("docked at X-Large").groups;
+    let row = groups
+        .iter()
+        .find_map(|group| match group {
+            PaneGroup::Assistant(assistant) => Some(assistant.log_access.clone()),
+            _ => None,
+        })
+        .expect("an ASSISTANT group");
+    assert!(row.on);
+    assert_eq!(row.value, "On");
+    let activity: Vec<_> = groups
+        .into_iter()
+        .find_map(|group| match group {
+            PaneGroup::Activity(activity) => Some(activity.lines),
+            _ => None,
+        })
+        .expect("an ACTIVITY group")
+        .into_iter()
+        .map(|line| line.text)
+        .collect();
+    assert_eq!(activity, ["Claude Code can now read this device's log"]);
     assert!(ui.toast_texts().is_empty(), "{:?}", ui.toast_texts());
 }
