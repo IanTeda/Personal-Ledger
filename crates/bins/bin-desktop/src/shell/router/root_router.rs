@@ -83,10 +83,19 @@ impl ShellRouter for RootRouter<'_, '_> {
     type Effect = ClientCommand<crate::settings::SettingsPage>;
     type Reversal = Reversal;
     type SettingsPlace = crate::settings::SettingsPlace;
+    type SettingsPage = crate::settings::SettingsPage;
 
     /// The Settings frame's place, which it owns: the history reads it live (#1954).
     fn settings_place(&self) -> crate::settings::SettingsPlace {
         self.settings.read(self.cx).place()
+    }
+
+    /// A page names its own place: the page on show, with the keyboard in it.
+    fn settings_place_of(
+        &self,
+        page: crate::settings::SettingsPage,
+    ) -> crate::settings::SettingsPlace {
+        crate::settings::SettingsPlace::Page(page)
     }
 
     /// Generates the new month's Bill Schedule, committed as the day poll's one write. The Dashboard
@@ -258,19 +267,19 @@ impl ShellRouter for RootRouter<'_, '_> {
     fn run_effect(&mut self, run: PaletteRun<ClientCommand<crate::settings::SettingsPage>>) {
         match run.effect {
             ClientCommand::OpenSettingsPage(section) => {
-                self.open_settings_page(section, run.arrived);
+                self.open_settings_page(section);
             }
             // The Shell has shown the Colour Commands' page, Settings › Display; a value typed is
             // then set.
             ClientCommand::Colour { page, command } => {
-                self.open_settings_page(page, run.arrived);
+                self.open_settings_page(page);
                 if let Some(colour) = colour_choice(command, &run.arguments) {
                     self.settings
                         .update(self.cx, |view, cx| view.choose_colour(colour, cx));
                 }
             }
             ClientCommand::Module { page, command } => {
-                if !self.run_module_command(page, command, &run.arguments, run.arrived) {
+                if !self.run_module_command(page, command, &run.arguments) {
                     self.notify(Notice::Status(crate::msg::desktop_status_command_refused(
                         run.name,
                     )));
@@ -339,21 +348,12 @@ impl ShellRouter for RootRouter<'_, '_> {
 }
 
 impl RootRouter<'_, '_> {
-    /// Opens Settings page `section` for a Command, as an arrival when the Shell `arrived` on
-    /// Settings from another View for it ([`PaletteRun::arrived`]), else as a move. Whether the
-    /// page showed.
-    fn open_settings_page(
-        &mut self,
-        section: crate::settings::SettingsPage,
-        arrived: bool,
-    ) -> bool {
-        self.settings.update(self.cx, |view, cx| {
-            if arrived {
-                view.arrive(section, cx)
-            } else {
-                view.open_page(section, cx)
-            }
-        })
+    /// Opens Settings page `section` for a Command, as a move inside Settings. From another View
+    /// the Shell has landed on the page already (`Arrival::Landed`), so reopening the page showing
+    /// announces nothing (#1954). Whether the page showed.
+    fn open_settings_page(&mut self, section: crate::settings::SettingsPage) -> bool {
+        self.settings
+            .update(self.cx, |view, cx| view.open_page(section, cx))
     }
 
     /// Writes an entry's Ledger rows through `step` as the Undo or Redo input's writes, then commits them
@@ -538,16 +538,15 @@ impl RootRouter<'_, '_> {
     /// focus in it): the page's Router takes the event its keymap binds `command` to, inside the
     /// input, as the key's is, or the one it builds from `arguments` when the binding takes an
     /// Argument. Whether the page took it: a This Ledger page Settings refused to
-    /// open with no Ledger open takes nothing. `arrived` as [`Self::open_settings_page`] takes it.
+    /// open with no Ledger open takes nothing.
     fn run_module_command(
         &mut self,
         page: ActiveView,
         command: &'static str,
         arguments: &[ArgumentValue],
-        arrived: bool,
     ) -> bool {
         if let ActiveView::Settings(section) = page
-            && !self.open_settings_page(section, arrived)
+            && !self.open_settings_page(section)
         {
             return false;
         }
@@ -590,9 +589,10 @@ fn active_page<'a>(
 
 /// The person arrived on `view` as `arrival` says (#1955). A new noun's view is a different
 /// (usually much shorter) length -- carrying over the old scroll offset could leave it scrolled past
-/// all its content, rendering blank -- so every arrival starts scrolled to the top. The View is then
-/// cued with `PageCue::Arrived(arrival)`, so it can reset its own scroll and focus; Settings
-/// maps the arrival to resuming, going home to its index, restoring a place or nothing. The Import step is the Transactions destination's second View: entering it closes
+/// all its content, rendering blank -- so every arrival starts scrolled to the top. Settings is
+/// then handed the arrival itself ([`SettingsView::arrived`]), which it maps to resuming, going
+/// home to its index, restoring or landing on a place, or nothing; every other View is cued
+/// `PageCue::Arrived`, so it can reset its own scroll and focus. The Import step is the Transactions destination's second View: entering it closes
 /// the step, so the list it uncovers is told too.
 fn arrive(
     view_x_scroll_handle: &ScrollHandle,
@@ -610,12 +610,16 @@ fn arrive(
             settings.update(cx, |settings, cx| settings.left(cx));
         });
     }
+    if matches!(view, ActiveView::Settings(_)) {
+        settings.update(cx, |settings, cx| settings.arrived(arrival, cx));
+        return;
+    }
     let views = open.map(|open| &open.views);
     if let Some(page) = active::page(view, views, settings) {
-        page.cue(PageCue::Arrived(arrival), cx);
+        page.cue(PageCue::Arrived, cx);
     }
     if let (ActiveView::Import, Some(views)) = (view, views) {
-        views.transactions.cue(PageCue::Arrived(arrival), cx);
+        views.transactions.cue(PageCue::Arrived, cx);
     }
 }
 

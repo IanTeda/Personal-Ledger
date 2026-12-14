@@ -111,7 +111,7 @@ use crate::{
     shell::state::ShellState,
     shell::view::window_size::WindowSize,
 };
-use lib_settings::{DevicePorts, DisplayOutput};
+use lib_settings::{DevicePorts, DisplayOutput, SettingsFrameEvent};
 #[cfg(test)]
 use lib_viper::keymap::PageBinding;
 use std::rc::Rc;
@@ -546,11 +546,14 @@ impl Root {
     /// saved with no Ledger open lands on the index on General too, as the frame decides. The frame
     /// owns the place, so the Shell's history is told nothing.
     fn restore_settings_page(&mut self, section: Option<SettingsPage>, cx: &mut App) {
-        self.settings.update(cx, |view, cx| {
-            if let Some(section) = section {
-                view.restore(SettingsPlace::Page(section), cx);
-            }
-        });
+        if let Some(section) = section {
+            self.settings.update(cx, |view, cx| {
+                view.handle(
+                    SettingsFrameEvent::Restore(SettingsPlace::Page(section)),
+                    cx,
+                );
+            });
+        }
     }
 
     pub fn explorer_filters(&self) -> lib_shell::ExplorerFilters {

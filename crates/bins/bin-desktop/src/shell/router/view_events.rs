@@ -11,6 +11,7 @@ use lib_toast::Notice;
 
 use super::Root;
 use crate::navigation::nav::FocusZone;
+use crate::settings::SettingsPlace;
 use crate::shell::view::module_page::PageCue;
 use crate::shell::view::page_handle::PageSignals;
 use crate::view::event::{Reveal, ViewEvent};
@@ -81,21 +82,18 @@ impl Root {
     }
 
     /// A cross-View jump: makes the record's destination active, arriving as one that opens what
-    /// it shows (`NavInput::Reveal`), then asks its View to show it. Arriving in Settings from
-    /// another View is no move: the frame lands on the page as an arrival, announcing no place for
-    /// it, before the page is cued.
+    /// it shows (`NavInput::Reveal`), then asks its View to show it. Into Settings from another
+    /// View it lands on the page that owns the record (`NavInput::Land`), an arrival the frame
+    /// announces no place for; inside Settings the page opens as a move, as a palette Command's
+    /// does.
     pub(super) fn reveal(&mut self, reveal: Reveal, cx: &mut Context<'_, Self>) {
         let noun = reveal.noun();
-        let arrived = self.navigate(NavInput::Reveal(noun), cx);
-        if arrived
-            && noun == Noun::Settings
-            && let Some(page) = crate::settings::for_reveal(&reveal)
-            && !self
-                .settings
-                .update(cx, |settings, cx| settings.arrive(page, cx))
-        {
-            return;
-        }
+        let input = match crate::settings::for_reveal(&reveal) {
+            Some(_) if self.nav().noun() == Noun::Settings => NavInput::Show(Noun::Settings),
+            Some(page) => NavInput::Land(SettingsPlace::Page(page)),
+            None => NavInput::Reveal(noun),
+        };
+        self.navigate(input, cx);
         if let Some(page) = self.active_page(cx) {
             page.cue(PageCue::Reveal(reveal), cx);
         }

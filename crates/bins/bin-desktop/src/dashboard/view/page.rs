@@ -95,7 +95,7 @@ impl PageView for DashboardPresenter {
     /// model is stale once a domain it reads changes.
     fn cued(cue: PageCue) -> Option<DashboardEvent> {
         match cue {
-            PageCue::Arrived(_) => Some(DashboardEvent::EndSearch),
+            PageCue::Arrived => Some(DashboardEvent::EndSearch),
             PageCue::LedgerChanged => Some(DashboardEvent::LedgerChanged),
             PageCue::Framed(_) | PageCue::Reveal(_) | PageCue::Focused(_) => None,
         }

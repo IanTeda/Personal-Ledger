@@ -63,6 +63,8 @@ pub struct RecordingRouter<S = ()> {
     pub refuses: Option<&'static str>,
     /// Where in Settings the Settings frame says the person is.
     pub settings_place: S,
+    /// The place in Settings [`ShellRouter::settings_place_of`] says shows every page.
+    pub page_place: S,
 }
 
 impl<S> RecordingRouter<S> {
@@ -97,6 +99,7 @@ impl<S: Default> Default for RecordingRouter<S> {
             folders: FakeLedgerFolders::default(),
             refuses: None,
             settings_place: S::default(),
+            page_place: S::default(),
         }
     }
 }
@@ -115,9 +118,15 @@ impl<S: Copy> ShellRouter for RecordingRouter<S> {
     /// A test's reversal is its name.
     type Reversal = &'static str;
     type SettingsPlace = S;
+    /// A test's Client has one Settings page.
+    type SettingsPage = ();
 
     fn settings_place(&self) -> S {
         self.settings_place
+    }
+
+    fn settings_place_of(&self, (): ()) -> S {
+        self.page_place
     }
 
     fn month_turned(&mut self, today: Date) {

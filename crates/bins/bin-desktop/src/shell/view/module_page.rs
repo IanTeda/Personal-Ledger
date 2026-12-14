@@ -17,11 +17,9 @@
 //! [`PresenterPage`] is how [`PageClicks`] reaches the page, for the generic page as for the
 //! hand-written ones. A Settings page is a [`SettingsPageView`] too, naming its place in the index.
 
-use crate::settings::SettingsPlace;
 use gpui::{AnyElement, App, Context, Entity, EventEmitter, Keystroke, Pixels, Point};
 use gpui::{IntoElement as _, Render, Subscription, Window};
 use lib_database::Domain;
-use lib_shell::Arrival;
 use lib_viper::keymap::ArgumentValue;
 use lib_viper::presenter::{PageMode, PagePresenter, TextKey};
 use lib_viper::text_field::TextEdit;
@@ -187,12 +185,12 @@ pub trait PageView: PagePresenter + Sized + 'static {
 /// runs from the host to the page, the other way to the Presenter's `<Domain>PageEvent`.
 #[derive(Debug, Clone, Copy)]
 pub enum PageCue {
-    /// The page has just become the destination, its widget state reset, and how the person
-    /// arrived is the Shell's [`Arrival`]: every page but Settings takes any of its kinds alike,
-    /// Settings maps each to its own meaning. Not an input of its own: arriving writes nothing, and
-    /// the navigation that arrived on the page is the input, or follows a hand-off's, whose commit
-    /// has landed.
-    Arrived(Arrival<SettingsPlace>),
+    /// The page has just become the destination, its widget state reset. Every page takes any
+    /// kind of the Shell's `Arrival` alike, so the cue carries none: Settings, which maps each to
+    /// its own meaning, is handed the arrival itself (`SettingsView::arrived`). Not an input of
+    /// its own: arriving writes nothing, and the navigation that arrived on the page is the input,
+    /// or follows a hand-off's, whose commit has landed.
+    Arrived,
     /// A domain in [`PageView::REPAINTS`] changed, ahead of the page's repaint, for a Presenter
     /// that keeps what it read until told. Sent only by [`ModulePage`]'s own Announcer
     /// subscription, never by a host; a page that translates it to `None` only repaints.
@@ -421,7 +419,7 @@ impl<P: PageView> ModulePage<P> {
         // The host's half first: what the page keeps of the cue itself, whether the cue is an
         // input, and whether it redraws with no event.
         let (input, redraws) = match cue {
-            PageCue::Arrived(_) => {
+            PageCue::Arrived => {
                 self.widgets = P::Widgets::default();
                 (false, true)
             }

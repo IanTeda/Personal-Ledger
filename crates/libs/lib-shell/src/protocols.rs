@@ -51,9 +51,18 @@ pub trait ShellRouter: Notify {
     /// holds snapshots of ([`crate::Place`]).
     type SettingsPlace;
 
+    /// The Client's Settings page, which a palette Command's [`crate::Destination::Settings`]
+    /// names.
+    type SettingsPage;
+
     /// Where in Settings the person is now, as the Settings frame holds it: read live each time the
     /// history takes a snapshot of it, so nothing the Shell keeps can drift from it (#1954).
     fn settings_place(&self) -> Self::SettingsPlace;
+
+    /// The place in Settings that shows `page`, which a palette Command run from another View
+    /// lands on ([`Arrival::Landed`]). The Client's to say, since the Shell can't build its place
+    /// from its page (#1951).
+    fn settings_place_of(&self, page: Self::SettingsPage) -> Self::SettingsPlace;
 
     /// The Clock has crossed into a new calendar month, now `today`: generate its Bill Schedule
     /// and move every View dated by the month on to it.
@@ -153,6 +162,10 @@ pub enum Arrival<S> {
     /// An arrival whose hand-off or effect opens what it shows, so the View resumes nothing. For
     /// every View but Settings it is the same as [`Self::Entered`].
     Opening(Noun),
+    /// An arrival on Settings from another View that names its place (a palette Command on a
+    /// Settings page, a Reveal of a record a Settings page owns): the one way a page lands from
+    /// another View, which the Settings frame shows without announcing a move.
+    Landed(S),
 }
 
 impl<S> Arrival<S> {
@@ -160,7 +173,7 @@ impl<S> Arrival<S> {
     pub fn noun(&self) -> Noun {
         match self {
             Self::Entered(noun) | Self::Reentered(noun) | Self::Opening(noun) => *noun,
-            Self::Returned(_) => Noun::Settings,
+            Self::Returned(_) | Self::Landed(_) => Noun::Settings,
         }
     }
 }

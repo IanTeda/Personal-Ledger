@@ -356,7 +356,7 @@ impl SettingsView {
     /// Hands `event` to the frame, whose Router applies what it reports as it reports it: which
     /// page loses and gains the keyboard, a newly selected page starting at its top, and the index
     /// scrolling to its cursor's row.
-    fn handle(&mut self, event: SettingsFrameEvent, cx: &mut Context<'_, Self>) {
+    pub(crate) fn handle(&mut self, event: SettingsFrameEvent, cx: &mut Context<'_, Self>) {
         let mut router = FrameRouter {
             cx,
             pages: &self.pages,
@@ -514,15 +514,31 @@ impl SettingsView {
         }
     }
 
-    /// `g s`, `:settings` or the rail item while Settings already shows: the index, with its
-    /// cursor on the page that showed, which starts at its top when opened again.
-    pub fn go_home(&mut self, cx: &mut Context<'_, Self>) {
-        self.scroll_handle.set_offset(gpui::Point::default());
-        self.handle(SettingsFrameEvent::Home, cx);
+    /// The person arrived on Settings as `arrival` says (#1960), handed over by `Root` in place
+    /// of [`PageCue::Arrived`]: onto it from another View (`g s`, `:settings`, the rail item)
+    /// resumes what showed when it was left; a jump while it shows (`Reentered`) goes home to the
+    /// index, its cursor on the page that showed, which starts at its top when opened again; a
+    /// Back or Forward restores its place; a landing from another View that names its place (a
+    /// palette Command on a page, a Reveal) shows that place without announcing a move; an opening
+    /// resumes nothing.
+    pub fn arrived(&mut self, arrival: Arrival<SettingsPlace>, cx: &mut Context<'_, Self>) {
+        let event = match arrival {
+            Arrival::Entered(_) => SettingsFrameEvent::Resumed,
+            Arrival::Reentered(_) => {
+                self.scroll_handle.set_offset(gpui::Point::default());
+                SettingsFrameEvent::Home
+            }
+            Arrival::Returned(place) | Arrival::Landed(place @ SettingsPlace::Index(_)) => {
+                SettingsFrameEvent::Restore(place)
+            }
+            Arrival::Landed(SettingsPlace::Page(page)) => SettingsFrameEvent::Arrive(page),
+            Arrival::Opening(_) => return,
+        };
+        self.handle(event, cx);
     }
 
     /// Opens the page that owns the record, with focus in it, and has the page show it. Arriving
-    /// from another View, `Root` has landed on the page first ([`Self::arrive`]), so opening it
+    /// from another View, `Root` has landed on the page first ([`Self::arrived`]), so opening it
     /// again announces no move.
     pub fn reveal(&mut self, reveal: Reveal, cx: &mut Context<'_, Self>) {
         let Some(page) = super::for_reveal(&reveal) else {
@@ -608,13 +624,6 @@ impl SettingsView {
         self.frame.place()
     }
 
-    /// Back or Forward onto `place`, or the launch restore of a page: the index with its cursor on
-    /// the place's page, or the page itself with the keyboard in it. A This Ledger page with no
-    /// Ledger open lands on the index on General instead.
-    pub fn restore(&mut self, place: SettingsPlace, cx: &mut Context<'_, Self>) {
-        self.handle(SettingsFrameEvent::Restore(place), cx);
-    }
-
     /// Opens a page with focus in it -- what `:settings <page>`, the old `:accounts` /
     /// `:categories` / `:payees` / `:tags` aliases and every hand-off to a moved noun land on (the
     /// keyboard model's "commands and hand-offs land in the page"). Whether the page opened: a This
@@ -624,14 +633,6 @@ impl SettingsView {
     /// Shell shows a refusal's Notice itself.
     pub fn open_page(&mut self, section: SettingsPage, cx: &mut Context<'_, Self>) -> bool {
         self.handle(SettingsFrameEvent::OpenPage(section), cx);
-        self.frame.selected() == section
-    }
-
-    /// Lands on a page, with focus in it, from a command or hand-off run from another View: an
-    /// arrival, which the frame announces no place for, so Back from the page goes to the View it
-    /// came from. Whether the page showed, as [`Self::open_page`].
-    pub fn arrive(&mut self, section: SettingsPage, cx: &mut Context<'_, Self>) -> bool {
-        self.handle(SettingsFrameEvent::Arrive(section), cx);
         self.frame.selected() == section
     }
 
@@ -800,9 +801,8 @@ impl PageHandle for Entity<SettingsView> {
         self.update(cx, |view, cx| view.leftover_key(keystroke, cx))
     }
 
-    /// An arrival resumes what showed when Settings was left, a jump onto it goes home to the
-    /// index, a Back or Forward restores its place and an opening resumes nothing; a reveal opens the page that owns the record; the focus is
-    /// the View zone's. `Framed`'s Window Size is handed on to every page only as it changes
+    /// An arrival reaches Settings through [`SettingsView::arrived`], not the cue; a reveal opens
+    /// the page that owns the record; the focus is the View zone's. `Framed`'s Window Size is handed on to every page only as it changes
     /// ([`SettingsView::set_window_size`]), since `Root` frames its active page on every draw. A
     /// Ledger change reaches each page through its own subscription, so the frame has nothing to do
     /// on one.
@@ -810,10 +810,8 @@ impl PageHandle for Entity<SettingsView> {
         self.update(cx, |view, cx| match cue {
             // Onto Settings from another View, by `g s`, `:settings` or the rail item: what showed
             // when it was left, a page with the keyboard in it and scrolled as it was left.
-            PageCue::Arrived(Arrival::Entered(_)) => view.handle(SettingsFrameEvent::Resumed, cx),
-            PageCue::Arrived(Arrival::Reentered(_)) => view.go_home(cx),
-            PageCue::Arrived(Arrival::Returned(place)) => view.restore(place, cx),
-            PageCue::Arrived(Arrival::Opening(_)) => {}
+            // `Root` hands Settings the arrival itself ([`SettingsView::arrived`]).
+            PageCue::Arrived => {}
             PageCue::Reveal(reveal) => view.reveal(reveal, cx),
             PageCue::Focused(focused) => view.set_zone_focused(focused),
             PageCue::Framed(window_size) => view.set_window_size(window_size, cx),

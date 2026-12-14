@@ -102,6 +102,10 @@ pub enum NavInput<S> {
     /// Shows `Noun` for a record another View handed off, which the View then opens: always an
     /// arrival ([`Arrival::Opening`]), whether or not the noun was showing.
     Reveal(Noun),
+    /// Shows Settings at `S`, a place another View named (a palette Command on a Settings page, a
+    /// Reveal of a record a Settings page owns): always an arrival ([`Arrival::Landed`]), as
+    /// [`Self::Reveal`] is.
+    Land(S),
     Back,
     Forward,
     /// The Settings frame moved the person within Settings, leaving `left`: a history step while
@@ -326,7 +330,9 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy> ShellPresenter<P,
     /// A key while the palette is open, `chord` as `[keybindings]` writes it. Closing it leaves
     /// Command mode; a Command chosen is run ([`Self::run_palette`]). Whether it changed anything:
     /// a key it doesn't take is the Client's to type into the input ([`Self::text_edit`]).
-    pub fn palette_key<R: ShellRouter<Effect = E, Reversal = H, SettingsPlace = S> + ?Sized>(
+    pub fn palette_key<
+        R: ShellRouter<Effect = E, Reversal = H, SettingsPlace = S, SettingsPage = P> + ?Sized,
+    >(
         &mut self,
         chord: &str,
         router: &mut R,
@@ -341,7 +347,9 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy> ShellPresenter<P,
     /// on a row, so a Select the keymap leaves unbound still runs it. A Command refused is refused
     /// with enter's reason and the palette left open. Whether the palette changed: a closed
     /// palette answers `false`.
-    pub fn palette_submit<R: ShellRouter<Effect = E, Reversal = H, SettingsPlace = S> + ?Sized>(
+    pub fn palette_submit<
+        R: ShellRouter<Effect = E, Reversal = H, SettingsPlace = S, SettingsPage = P> + ?Sized,
+    >(
         &mut self,
         router: &mut R,
     ) -> bool {
@@ -351,7 +359,9 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy> ShellPresenter<P,
 
     /// What the palette's outcome does to the Shell: the mode left on a close, the Command run on
     /// a run. Whether anything changed.
-    fn palette_outcome<R: ShellRouter<Effect = E, Reversal = H, SettingsPlace = S> + ?Sized>(
+    fn palette_outcome<
+        R: ShellRouter<Effect = E, Reversal = H, SettingsPlace = S, SettingsPage = P> + ?Sized,
+    >(
         &mut self,
         outcome: PaletteOutcome<PaletteEffect<P, E>>,
         router: &mut R,
@@ -375,7 +385,9 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy> ShellPresenter<P,
     /// `2` or more) then runs it as [`Self::palette_submit`] does, so it runs exactly what enter
     /// runs and an Unavailable row is refused with the same reason. A header, or a row out of
     /// view, does nothing. Whether the palette changed.
-    pub fn palette_click<R: ShellRouter<Effect = E, Reversal = H, SettingsPlace = S> + ?Sized>(
+    pub fn palette_click<
+        R: ShellRouter<Effect = E, Reversal = H, SettingsPlace = S, SettingsPage = P> + ?Sized,
+    >(
         &mut self,
         row: usize,
         click_count: usize,
@@ -433,7 +445,9 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy> ShellPresenter<P,
     /// The file explorer stays in Command mode while it is open; every
     /// other Command leaves it first, then runs: the Shell's own here, and a Client's through the
     /// Router once its destination shows, as its key would.
-    pub fn run_palette<R: ShellRouter<Effect = E, Reversal = H, SettingsPlace = S> + ?Sized>(
+    pub fn run_palette<
+        R: ShellRouter<Effect = E, Reversal = H, SettingsPlace = S, SettingsPage = P> + ?Sized,
+    >(
         &mut self,
         run: PaletteRun<PaletteEffect<P, E>>,
         router: &mut R,
@@ -459,27 +473,28 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy> ShellPresenter<P,
                 effect,
                 ..
             } => {
-                let arrived = match destination {
-                    Some(Destination::Noun(noun)) => self.navigate(NavInput::Show(noun), router),
-                    // The page is the Client's to open: from another View the noun's change is the
-                    // step, and an arrival that opens the page, and inside Settings the frame
-                    // announces the move.
-                    Some(Destination::Settings(_)) => {
+                match destination {
+                    Some(Destination::Noun(noun)) => {
+                        self.navigate(NavInput::Show(noun), router);
+                    }
+                    // The page is the Client's to open: from another View Settings lands on its
+                    // place, the noun's change the step, and inside Settings the frame announces
+                    // the move.
+                    Some(Destination::Settings(page)) => {
                         let input = if self.nav.noun() == Noun::Settings {
                             NavInput::Show(Noun::Settings)
                         } else {
-                            NavInput::Reveal(Noun::Settings)
+                            NavInput::Land(router.settings_place_of(page))
                         };
-                        self.navigate(input, router)
+                        self.navigate(input, router);
                     }
-                    None => false,
-                };
+                    None => {}
+                }
                 router.run_effect(PaletteRun {
                     name: run.name,
                     effect,
                     arguments: run.arguments,
                     verdict: run.verdict,
-                    arrived,
                 });
             }
         }
@@ -948,7 +963,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy> ShellPresenter<P,
     /// `router` for a step that leaves it: the one door every arrival on a View goes through, each
     /// input arriving at most once ([`ShellRouter::arrive`]). A show or browse-commit arrives only
     /// on another noun; a Back or Forward arrives on every step it takes, and with nowhere to go
-    /// does nothing; a Reveal always arrives. Whether the noun showing changed.
+    /// does nothing; a Reveal and a Land always arrive. Whether the noun showing changed.
     pub fn navigate<R: ShellRouter<SettingsPlace = S> + ?Sized>(
         &mut self,
         input: NavInput<S>,
@@ -961,6 +976,11 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy> ShellPresenter<P,
             NavInput::Reveal(noun) => {
                 nav.set_noun(noun, router.settings_place());
                 router.arrive(Arrival::Opening(noun));
+                return nav.noun() != before;
+            }
+            NavInput::Land(place) => {
+                nav.set_noun(Noun::Settings, router.settings_place());
+                router.arrive(Arrival::Landed(place));
                 return nav.noun() != before;
             }
             NavInput::Back | NavInput::Forward => {
@@ -2414,13 +2434,12 @@ mod tests {
         assert_eq!(
             router.routed,
             [
-                Routed::Arrived(Arrival::Opening(Noun::Settings)),
+                Routed::Arrived(Arrival::Landed(())),
                 Routed::RanEffect(PaletteRun {
                     name: "run",
                     effect: "units set-base",
                     arguments: Vec::new(),
                     verdict: Verdict::Run,
-                    arrived: true,
                 }),
             ]
         );
@@ -3478,30 +3497,33 @@ mod tests {
         shell
     }
 
-    fn settings_command_run(arrived: bool) -> Routed<Spot> {
+    fn settings_command_run() -> Routed<Spot> {
         Routed::RanEffect(PaletteRun {
             name: "run",
             effect: "units set-base",
             arguments: Vec::new(),
             verdict: Verdict::Run,
-            arrived,
         })
     }
 
     #[test]
-    fn a_settings_command_from_another_view_arrives_opening_settings() {
+    fn a_settings_command_from_another_view_lands_on_its_pages_place() {
         let mut shell = settings_command_on(Noun::Bills);
-        let mut router = frame_at(Spot::Index(4));
+        let mut router = RecordingRouter {
+            page_place: Spot::Page(7),
+            ..frame_at(Spot::Index(4))
+        };
 
         assert!(shell.palette_key("enter", &mut router));
 
         assert_eq!(
             router.routed,
             [
-                Routed::Arrived(Arrival::Opening(Noun::Settings)),
-                settings_command_run(true),
+                Routed::Arrived(Arrival::Landed(Spot::Page(7))),
+                settings_command_run(),
             ]
         );
+        assert_eq!(shell.nav().noun(), Noun::Settings);
     }
 
     #[test]
@@ -3511,7 +3533,7 @@ mod tests {
 
         assert!(shell.palette_key("enter", &mut router));
 
-        assert_eq!(router.routed, [settings_command_run(false)]);
+        assert_eq!(router.routed, [settings_command_run()]);
     }
 
     #[test]
@@ -3554,6 +3576,35 @@ mod tests {
         assert_eq!(
             arrivals(&mut shell, NavInput::Reveal(Noun::Settings), Spot::Home),
             [Routed::Arrived(Arrival::Opening(Noun::Settings))]
+        );
+    }
+
+    #[test]
+    fn a_land_always_arrives_landed() {
+        let mut shell = placed_shell();
+
+        assert_eq!(
+            arrivals(&mut shell, NavInput::Land(Spot::Page(2)), Spot::Home),
+            [Routed::Arrived(Arrival::Landed(Spot::Page(2)))]
+        );
+        assert_eq!(shell.nav().noun(), Noun::Settings);
+        assert_eq!(
+            arrivals(&mut shell, NavInput::Land(Spot::Index(3)), Spot::Page(2)),
+            [Routed::Arrived(Arrival::Landed(Spot::Index(3)))],
+            "onto Settings showing too"
+        );
+    }
+
+    #[test]
+    fn a_land_from_another_noun_is_a_back_step_to_it() {
+        let mut shell = placed_shell();
+        shell.navigate(NavInput::Show(Noun::Bills), &mut frame_at(Spot::Home));
+
+        assert!(shell.navigate(NavInput::Land(Spot::Page(2)), &mut frame_at(Spot::Home)));
+
+        assert_eq!(
+            arrivals(&mut shell, NavInput::Back, Spot::Page(2)),
+            entered(Noun::Bills)
         );
     }
 

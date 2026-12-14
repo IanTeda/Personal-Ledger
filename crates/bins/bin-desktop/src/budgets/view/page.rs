@@ -102,7 +102,7 @@ impl PageView for BudgetsPagePresenter {
 
     /// An edit left open when the page was left doesn't come back with it.
     fn cued(cue: PageCue) -> Option<BudgetsPageEvent> {
-        matches!(cue, PageCue::Arrived(_)).then_some(BudgetsPageEvent::Entered)
+        matches!(cue, PageCue::Arrived).then_some(BudgetsPageEvent::Entered)
     }
 
     fn render(
