@@ -33,8 +33,7 @@ use crate::keymap::{
     PERMISSIONS_APPROVE, PERMISSIONS_FOCUS, PERMISSIONS_LEVEL_NEXT, PERMISSIONS_LEVEL_PREV,
     PERMISSIONS_REMOVE, permissions_page_keymap,
 };
-use crate::protocols::serves_log;
-use crate::protocols::{PermissionsOutcome, PermissionsPorts, PermissionsRouter};
+use crate::protocols::{PermissionsOutcome, PermissionsPorts, PermissionsRouter, serves_log};
 use crate::{Access, AccessLevels, Approval, AssistantPermission, Error, msg, name_key};
 
 /// The levels in segment order.

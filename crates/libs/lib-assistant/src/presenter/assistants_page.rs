@@ -50,9 +50,9 @@ use super::token_step::mcp_address;
 use super::{refusal_text, refused_file_text};
 use crate::interactor::{SetLogAccess, StartServer, Started, SwitchServer, Switched};
 use crate::keymap::{REVOKE, ROTATE, SERVER, assistants_page_keymap};
-use crate::protocols::serves_log;
 use crate::protocols::{
     AssistantChange, AssistantPorts, AssistantsDialog, AssistantsOutcome, AssistantsRouter,
+    serves_log,
 };
 use crate::server::{Reason, ServerStatus};
 use crate::{Assistant, AssistantSource, DeviceAssistants, Error, Result, msg, name_key};

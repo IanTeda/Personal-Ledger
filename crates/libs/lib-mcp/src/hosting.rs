@@ -243,17 +243,12 @@ fn domains_of(toolbox: &dyn AssistantToolbox) -> Rc<[AssistantDomain]> {
 
 /// The domains of `device`'s tools, each once, in its list's order; none without a toolbox.
 fn device_domains_of(device: Option<&dyn DeviceToolbox>) -> Rc<[String]> {
-    let mut domains: Vec<String> = Vec::new();
-    for tool in device
-        .map(DeviceToolbox::tools)
-        .iter()
-        .flat_map(|tools| tools.iter())
-    {
-        if !domains.iter().any(|domain| domain == tool.domain) {
-            domains.push(tool.domain.to_owned());
-        }
-    }
-    domains.into()
+    device
+        .map(|device| AssistantDomain::of_tools(&device.tools()))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|domain| domain.key)
+        .collect()
 }
 
 /// The server where there is no Tokio runtime to serve on: a start is Not running, since nothing
@@ -293,7 +288,7 @@ impl AssistantServer for Unserved {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::LedgerTools;
+    use crate::test_support::{DeviceTools, LedgerTools, descriptor};
 
     #[test]
     fn with_no_runtime_a_start_is_not_running_until_stopped() {
@@ -309,30 +304,15 @@ mod tests {
 
     #[test]
     fn the_device_domains_are_those_of_the_device_toolbox_each_once() {
-        struct Device;
-        impl DeviceToolbox for Device {
-            fn tools(&self) -> Arc<[lib_viper::assistant::ToolDescriptor]> {
-                use lib_viper::assistant::ToolAccess::Read;
-                Arc::new([
-                    crate::test_support::descriptor("read_log", "logs", Read),
-                    crate::test_support::descriptor("read_more", "logs", Read),
-                ])
-            }
+        use lib_viper::assistant::ToolAccess::Read;
+        let device = DeviceTools(vec![
+            descriptor("read_log", "logs", Read),
+            descriptor("read_more", "logs", Read),
+        ]);
 
-            fn call(
-                &self,
-                _name: &str,
-                _arguments: serde_json::Value,
-            ) -> lib_viper::assistant::ToolCall {
-                lib_viper::assistant::ToolCall::new(async {
-                    Err(lib_viper::assistant::ToolFailure::UnknownTool)
-                })
-            }
-        }
-
-        assert_eq!(*device_domains_of(Some(&Device)), ["logs".to_owned()]);
+        assert_eq!(*device_domains_of(Some(&device)), ["logs".to_owned()]);
         assert!(device_domains_of(None).is_empty());
-        let hosting = AssistantHosting::detached().with_device(Arc::new(Device));
+        let hosting = AssistantHosting::detached().with_device(Arc::new(device));
         assert_eq!(*hosting.device_domains, ["logs".to_owned()]);
     }
 

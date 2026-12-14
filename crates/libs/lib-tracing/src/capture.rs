@@ -159,6 +159,22 @@ impl LogBuffer {
             .collect()
     }
 
+    /// The newest `limit` entries `keep` admits, oldest first, walked back under the lock so only
+    /// the kept entries are shared out: a read of a few lines doesn't copy the whole ring.
+    pub fn newest(&self, keep: impl Fn(&LogEntry) -> bool, limit: usize) -> Vec<Arc<LogEntry>> {
+        let inner = self.inner();
+        let mut newest: Vec<Arc<LogEntry>> = inner
+            .entries
+            .iter()
+            .rev()
+            .filter(|entry| keep(entry))
+            .take(limit)
+            .cloned()
+            .collect();
+        newest.reverse();
+        newest
+    }
+
     /// The sequence number the next pushed entry will get.
     pub fn next_seq(&self) -> u64 {
         self.inner().next_seq
@@ -336,6 +352,19 @@ mod tests {
         assert_eq!(messages(&buffer.since(cursor)), ["b", "c"]);
         assert!(buffer.since(buffer.next_seq()).is_empty());
         assert_eq!(messages(&buffer.since(0)), ["a", "b", "c"]);
+    }
+
+    #[test]
+    fn newest_keeps_the_newest_admitted_entries_oldest_first() {
+        let buffer = LogBuffer::new(8);
+        for message in ["a", "skip", "b", "c"] {
+            buffer.push(entry(message));
+        }
+        let kept = |entry: &LogEntry| entry.message != "skip";
+
+        assert_eq!(messages(&buffer.newest(kept, 2)), ["b", "c"]);
+        assert_eq!(messages(&buffer.newest(kept, 10)), ["a", "b", "c"]);
+        assert!(buffer.newest(kept, 0).is_empty());
     }
 
     #[test]

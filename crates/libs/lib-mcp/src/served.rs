@@ -148,30 +148,10 @@ impl ServedTools {
 #[cfg(test)]
 mod tests {
     use lib_assistant::Access;
-    use lib_viper::assistant::{ToolAccess, ToolCall};
-    use serde_json::Value;
+    use lib_viper::assistant::ToolAccess;
 
     use super::*;
-    use crate::test_support::{LedgerTools, descriptor};
-
-    /// The device's log tool.
-    struct DeviceTools(Vec<ToolDescriptor>);
-
-    impl Default for DeviceTools {
-        fn default() -> Self {
-            Self(vec![descriptor("read_log", "logs", ToolAccess::Read)])
-        }
-    }
-
-    impl DeviceToolbox for DeviceTools {
-        fn tools(&self) -> Arc<[ToolDescriptor]> {
-            self.0.clone().into()
-        }
-
-        fn call(&self, _name: &str, _arguments: Value) -> ToolCall {
-            ToolCall::new(async { Err(ToolFailure::UnknownTool) })
-        }
-    }
+    use crate::test_support::{DeviceTools, LedgerTools, descriptor};
 
     fn served() -> ServedTools {
         ServedTools::new(

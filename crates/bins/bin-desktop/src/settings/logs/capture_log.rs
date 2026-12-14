@@ -33,20 +33,13 @@ impl TracingLog for CaptureLog {
             .collect()
     }
 
-    /// Walks the ring back from its newest entry, building a line only for an entry it keeps: the
-    /// snapshot shares the ring's entries, so a full capture read for a few lines copies only those.
+    /// The buffer picks the entries under its lock, so a line is built only for an entry kept.
     fn newest(&self, admitted: LogsLevel, limit: usize) -> Vec<Arc<LogLine>> {
-        let mut newest: Vec<Arc<LogLine>> = self
-            .buffer
-            .snapshot()
+        self.buffer
+            .newest(|entry| admitted.admits(level(entry.level)), limit)
             .iter()
-            .rev()
-            .filter(|entry| admitted.admits(level(entry.level)))
-            .take(limit)
             .map(|entry| Arc::new(line(entry)))
-            .collect();
-        newest.reverse();
-        newest
+            .collect()
     }
 
     fn next_seq(&self) -> u64 {

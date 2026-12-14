@@ -4,7 +4,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use lib_viper::assistant::{
-    AssistantToolbox, ToolAccess, ToolAnnotations, ToolCall, ToolDescriptor, ToolFailure,
+    AssistantToolbox, DeviceToolbox, ToolAccess, ToolAnnotations, ToolCall, ToolDescriptor,
+    ToolFailure,
 };
 use serde_json::{Value, json};
 
@@ -48,6 +49,25 @@ impl AssistantToolbox for LedgerTools {
         _ledger: &Path,
         _assistant: &str,
     ) -> ToolCall<Option<String>> {
+        ToolCall::new(async { Err(ToolFailure::UnknownTool) })
+    }
+}
+
+/// The device's tools, by default its log tool, every call an unknown tool.
+pub(crate) struct DeviceTools(pub(crate) Vec<ToolDescriptor>);
+
+impl Default for DeviceTools {
+    fn default() -> Self {
+        Self(vec![descriptor("read_log", "logs", ToolAccess::Read)])
+    }
+}
+
+impl DeviceToolbox for DeviceTools {
+    fn tools(&self) -> Arc<[ToolDescriptor]> {
+        self.0.clone().into()
+    }
+
+    fn call(&self, _name: &str, _arguments: Value) -> ToolCall {
         ToolCall::new(async { Err(ToolFailure::UnknownTool) })
     }
 }
