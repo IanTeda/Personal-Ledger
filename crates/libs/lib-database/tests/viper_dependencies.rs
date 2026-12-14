@@ -40,6 +40,14 @@ const SETTINGS: &str = "lib_settings";
 /// The only crates that may depend on [`SETTINGS`], as `deny.toml`'s `lib_settings` wrappers list.
 const SETTINGS_DEPENDANTS: &[&str] = &["bin_desktop", "bin_tui", "lib_commands", "lib_database"];
 
+/// The device's log as a feature crate (ADR-0079), which only the two Clients and `lib_commands`,
+/// whose `logs clear` keymap lists it, may depend on (as in `deny.toml`). `lib_database` may not:
+/// the Desktop's `CaptureLog` answers its `TracingLog` port, so the adapter never reaches it.
+const LOGS: &str = "lib_logs";
+
+/// The only crates that may depend on [`LOGS`], as `deny.toml`'s `lib_logs` wrappers list.
+const LOGS_DEPENDANTS: &[&str] = &["bin_desktop", "bin_tui", "lib_commands"];
+
 /// The composition crates, which read several modules together for the Clients and so may depend
 /// on the feature crates, the Shell and Settings, but on no adapter crate, toolkit, `lib_config`
 /// or `lib_tracing`: `lib_commands` lists the one Command set both palettes read (#1656).
@@ -128,6 +136,9 @@ fn forbidden(name: &str, dependency: &str) -> bool {
     if dependency == SETTINGS && !SETTINGS_DEPENDANTS.contains(&name) {
         return true;
     }
+    if dependency == LOGS && !LOGS_DEPENDANTS.contains(&name) {
+        return true;
+    }
     if CROSS_DOMAIN.iter().any(|(module, _)| *module == dependency) {
         return FEATURE_CRATES.contains(&name) || CROSS_DOMAIN.iter().any(|(m, _)| *m == name);
     }
@@ -180,6 +191,7 @@ fn feature_crates_depend_on_no_feature_crate_toolkit_or_database() {
         .chain(CROSS_DOMAIN.iter().map(|(module, _)| module))
         .chain(SHELL_DEPENDANTS)
         .chain(SETTINGS_DEPENDANTS)
+        .chain(LOGS_DEPENDANTS)
         .chain(ADAPTER_CRATES)
         .chain(COMPOSITION_CRATES)
     {
@@ -235,6 +247,23 @@ fn violations_flags_feature_toolkit_and_database_dependencies_of_every_feature_c
             "lib_units -> lib_database",
             "lib_bills -> lib_payees"
         ]
+    );
+}
+
+#[test]
+fn violations_flags_lib_logs_outside_its_dependants() {
+    let metadata = serde_json::json!({
+        "packages": [
+            { "name": "lib_database", "dependencies": [{ "name": "lib_logs" }] },
+            { "name": "bin_sync_server", "dependencies": [{ "name": "lib_logs" }] },
+            { "name": "bin_desktop", "dependencies": [{ "name": "lib_logs" }] },
+            { "name": "lib_commands", "dependencies": [{ "name": "lib_logs" }] }
+        ]
+    });
+
+    assert_eq!(
+        violations(&metadata),
+        vec!["lib_database -> lib_logs", "bin_sync_server -> lib_logs"]
     );
 }
 
