@@ -516,6 +516,10 @@ _Avoid_: Agent, bot, Model Provider — the Client calls out to a Model Provider
 A Ledger's record that a named Assistant may reach it: its level per domain, whether it asks before each change, and when it last used this Ledger. Ledger data that syncs with the Ledger, not a Preference; an Assistant with none has every domain Off. Set on Settings › Permissions. See [ADR-0076](docs/adr/0076-assistants-are-kept-in-personal-ledger-conf-by-name-and-each-ledger-keeps-its-assistant-permissions.md).
 _Avoid_: grant, allowlist, permission (bare), which reads as a file's mode.
 
+**Log Access**:
+Whether an Assistant may read this device's log. Device data kept with the Assistant, off until turned on, never part of a Ledger's Assistant Permission, and it works with no Ledger open. Set on Settings › AI assistants. See [ADR-0079](docs/adr/0079-logs-is-a-module-and-device-tools-need-no-open-ledger.md).
+_Avoid_: log permission, which reads as a Ledger's Assistant Permission.
+
 **Ownership check**:
 The test a configuration file and its folder pass before Personal Ledger trusts the Assistants in them: they belong to the user running it, or to a group of that user's that may read and write them, and no other user may reach them. A file that fails gives no Assistants and is never repaired.
 _Avoid_: permission check, restriction check.
