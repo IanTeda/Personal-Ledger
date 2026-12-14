@@ -2384,16 +2384,7 @@ mod tests {
         );
         assert_eq!(selected(&palette), Some("budgets"));
 
-        assert_eq!(
-            press(&mut palette, "enter"),
-            PaletteOutcome::Run(PaletteRun {
-                name: "budgets",
-                effect: "budgets",
-                arguments: Vec::new(),
-                verdict: Verdict::Run,
-                arrived: false,
-            })
-        );
+        assert_eq!(press(&mut palette, "enter"), ran("budgets", Vec::new()));
     }
 
     #[test]
@@ -2558,13 +2549,10 @@ mod tests {
 
         assert_eq!(
             press(&mut palette, "enter"),
-            PaletteOutcome::Run(PaletteRun {
-                name: "accounts delete",
-                effect: "accounts delete",
-                arguments: vec![ArgumentValue::Text("Home Loan".to_string())],
-                verdict: Verdict::Run,
-                arrived: false,
-            })
+            ran(
+                "accounts delete",
+                vec![ArgumentValue::Text("Home Loan".to_string())]
+            )
         );
     }
 
@@ -2578,16 +2566,7 @@ mod tests {
     fn select_closes_the_palette_and_runs_the_selected_command() {
         let mut palette = typed("budg");
 
-        assert_eq!(
-            press(&mut palette, "enter"),
-            PaletteOutcome::Run(PaletteRun {
-                name: "budgets",
-                effect: "budgets",
-                arguments: Vec::new(),
-                verdict: Verdict::Run,
-                arrived: false,
-            })
-        );
+        assert_eq!(press(&mut palette, "enter"), ran("budgets", Vec::new()));
         assert!(!palette.is_open());
     }
 
@@ -3485,13 +3464,7 @@ mod tests {
 
         assert_eq!(
             press(&mut palette, "enter"),
-            PaletteOutcome::Run(PaletteRun {
-                name: "settings tags",
-                effect: "settings tags",
-                arguments: Vec::new(),
-                verdict: Verdict::Run,
-                arrived: false,
-            })
+            ran("settings tags", Vec::new())
         );
 
         let resting = palette_of(&aliased(), "");
@@ -3520,13 +3493,10 @@ mod tests {
         );
         assert_eq!(
             press(&mut palette, "enter"),
-            PaletteOutcome::Run(PaletteRun {
-                name: "accounts delete",
-                effect: "accounts delete",
-                arguments: vec![ArgumentValue::Text("Home Loan".to_string())],
-                verdict: Verdict::Run,
-                arrived: false,
-            })
+            ran(
+                "accounts delete",
+                vec![ArgumentValue::Text("Home Loan".to_string())]
+            )
         );
     }
 

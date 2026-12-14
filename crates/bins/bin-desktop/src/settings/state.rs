@@ -37,6 +37,7 @@ use lib_settings::{
     ScopeGroup, SettingsFrameEvent, SettingsFramePresenter, SettingsFrameSetup,
     SettingsFrameViewModel, SummarySources, TracingLog, summarise,
 };
+use lib_shell::Arrival;
 use lib_viper::display::PageDisplay;
 use lib_viper::keymap::PageBinding;
 use lib_viper::keymap::{ArgumentValue, KeyBindingConfig};
@@ -513,13 +514,6 @@ impl SettingsView {
         }
     }
 
-    /// Settings has just become the destination from another View, by `g s`, `:settings` or the
-    /// rail item: it shows what it showed when left, a page with the keyboard in it and scrolled
-    /// as it was left.
-    pub fn on_enter(&mut self, cx: &mut Context<'_, Self>) {
-        self.handle(SettingsFrameEvent::Resumed, cx);
-    }
-
     /// `g s`, `:settings` or the rail item while Settings already shows: the index, with its
     /// cursor on the page that showed, which starts at its top when opened again.
     pub fn go_home(&mut self, cx: &mut Context<'_, Self>) {
@@ -826,10 +820,12 @@ impl PageHandle for Entity<SettingsView> {
     /// on one.
     fn cue(&self, cue: PageCue, cx: &mut App) {
         self.update(cx, |view, cx| match cue {
-            PageCue::Arrived(lib_shell::Arrival::Entered(_)) => view.on_enter(cx),
-            PageCue::Arrived(lib_shell::Arrival::Reentered(_)) => view.go_home(cx),
-            PageCue::Arrived(lib_shell::Arrival::Returned(place)) => view.restore(place, cx),
-            PageCue::Arrived(lib_shell::Arrival::Opening(_)) => {}
+            // Onto Settings from another View, by `g s`, `:settings` or the rail item: what showed
+            // when it was left, a page with the keyboard in it and scrolled as it was left.
+            PageCue::Arrived(Arrival::Entered(_)) => view.handle(SettingsFrameEvent::Resumed, cx),
+            PageCue::Arrived(Arrival::Reentered(_)) => view.go_home(cx),
+            PageCue::Arrived(Arrival::Returned(place)) => view.restore(place, cx),
+            PageCue::Arrived(Arrival::Opening(_)) => {}
             PageCue::Reveal(reveal) => view.reveal(reveal, cx),
             PageCue::Focused(focused) => view.set_zone_focused(focused),
             PageCue::Framed(window_size) => view.set_window_size(window_size, cx),

@@ -32,10 +32,17 @@ impl Root {
         action: TopBarAction,
         cx: &mut Context<'_, Self>,
     ) {
-        let mut noun_changed = false;
         match action {
-            TopBarAction::Back => noun_changed = self.navigate(NavInput::Back, cx),
-            TopBarAction::Forward => noun_changed = self.navigate(NavInput::Forward, cx),
+            TopBarAction::Back | TopBarAction::Forward => {
+                let input = if action == TopBarAction::Back {
+                    NavInput::Back
+                } else {
+                    NavInput::Forward
+                };
+                if self.navigate(input, cx) {
+                    self.close_undo_menu();
+                }
+            }
             TopBarAction::Undo => {
                 self.close_undo_menu();
                 self.send_with_router(WindowSize::Large, cx, |presenter, router| {
@@ -67,9 +74,6 @@ impl Root {
             TopBarAction::DismissUndoMenu => {
                 self.close_undo_menu();
             }
-        }
-        if noun_changed {
-            self.close_undo_menu();
         }
         cx.notify();
     }

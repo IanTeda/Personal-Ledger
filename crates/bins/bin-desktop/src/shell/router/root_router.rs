@@ -198,11 +198,7 @@ impl ShellRouter for RootRouter<'_, '_> {
     }
 
     fn arrive(&mut self, arrival: Arrival<crate::settings::SettingsPlace>) {
-        let noun = match arrival {
-            Arrival::Entered(noun) | Arrival::Reentered(noun) | Arrival::Opening(noun) => noun,
-            Arrival::Returned(_) => Noun::Settings,
-        };
-        let view = active_view(noun, self.settings, self.open.as_ref(), self.cx);
+        let view = active_view(arrival.noun(), self.settings, self.open.as_ref(), self.cx);
         arrive(
             self.view_x_scroll_handle,
             view,
@@ -598,7 +594,7 @@ fn active_page<'a>(
 /// cued with `PageCue::Arrived(arrival)`, so it can reset its own scroll and focus; Settings
 /// maps the arrival to resuming, going home to its index, restoring a place or nothing. The Import step is the Transactions destination's second View: entering it closes
 /// the step, so the list it uncovers is told too.
-pub(super) fn arrive(
+fn arrive(
     view_x_scroll_handle: &ScrollHandle,
     view: ActiveView,
     arrival: Arrival<crate::settings::SettingsPlace>,

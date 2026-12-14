@@ -155,6 +155,26 @@ pub enum Arrival<S> {
     Opening(Noun),
 }
 
+impl<S> Arrival<S> {
+    /// The noun arrived on: a place in Settings is Settings'.
+    pub fn noun(&self) -> Noun {
+        match self {
+            Self::Entered(noun) | Self::Reentered(noun) | Self::Opening(noun) => *noun,
+            Self::Returned(_) => Noun::Settings,
+        }
+    }
+}
+
+/// A Back or Forward onto `place`: a noun's is entered, a place in Settings returned to.
+impl<S> From<crate::nav::Place<S>> for Arrival<S> {
+    fn from(place: crate::nav::Place<S>) -> Self {
+        match place {
+            crate::nav::Place::Settings(place) => Self::Returned(place),
+            crate::nav::Place::Noun(noun) => Self::Entered(noun),
+        }
+    }
+}
+
 /// The counts the primary rail's badges show, each worked out by the domain that owns its rule.
 /// A zero draws no badge.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

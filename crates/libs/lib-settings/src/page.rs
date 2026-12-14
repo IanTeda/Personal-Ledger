@@ -294,13 +294,6 @@ impl Default for SettingsPlace {
     }
 }
 
-/// A page named on its own, by the palette's `:settings <page>`, is the page on show.
-impl From<SettingsPage> for SettingsPlace {
-    fn from(page: SettingsPage) -> Self {
-        Self::Page(page)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -310,14 +303,6 @@ mod tests {
         assert_eq!(
             SettingsPlace::default(),
             SettingsPlace::Index(SettingsPage::General)
-        );
-    }
-
-    #[test]
-    fn a_page_named_alone_is_the_page_on_show() {
-        assert_eq!(
-            SettingsPlace::from(SettingsPage::Tags),
-            SettingsPlace::Page(SettingsPage::Tags)
         );
     }
 

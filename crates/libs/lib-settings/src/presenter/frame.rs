@@ -385,13 +385,36 @@ impl SettingsFramePresenter {
                     msg::settings_hint_pages(),
                 ),
                 Hint::new(self.keymap.hint_chord(PICKER), msg::settings_hint_picker()),
-                Hint::new(self.back_chord.clone(), msg::settings_hint_settings()),
+                self.back_hint(),
             ],
-            SettingsFocus::Page => vec![Hint::new(
-                self.back_chord.clone(),
-                msg::settings_hint_settings(),
-            )],
+            SettingsFocus::Page => vec![self.back_hint()],
         }
+    }
+
+    /// What Settings resumes on: what it was left on, the picker closed since it is a mode of the
+    /// moment it was opened in, and a This Ledger page that can't show now the index on General.
+    fn resume(&mut self, router: &mut dyn SettingsRouter) {
+        self.close_picker(router);
+        if !self.can_show(self.selected) {
+            self.selected = SettingsPage::General;
+            self.focus = SettingsFocus::Index;
+        } else if self.focus == SettingsFocus::Dock {
+            self.focus = SettingsFocus::Page;
+        }
+    }
+
+    /// `page`, or General when it can't show now (a This Ledger page with no Ledger open).
+    fn showable(&self, page: SettingsPage) -> SettingsPage {
+        if self.can_show(page) {
+            page
+        } else {
+            SettingsPage::General
+        }
+    }
+
+    /// The `esc` that returns a page to the index.
+    fn back_hint(&self) -> Hint {
+        Hint::new(self.back_chord.clone(), msg::settings_hint_settings())
     }
 
     /// The frame's part of the `?` cheat sheet's Settings group: the index's keys, ahead of the
@@ -399,10 +422,7 @@ impl SettingsFramePresenter {
     pub fn help(&self) -> Vec<Hint> {
         let mut keys = self.index_hints();
         if self.focus == SettingsFocus::Page {
-            keys.push(Hint::new(
-                self.back_chord.clone(),
-                msg::settings_hint_settings(),
-            ));
+            keys.push(self.back_hint());
         }
         keys
     }
@@ -523,27 +543,15 @@ impl SettingsFramePresenter {
             | SettingsFrameEvent::Home
             | SettingsFrameEvent::Back
             | SettingsFrameEvent::ClickCrumb => self.show_index(router),
-            SettingsFrameEvent::Resumed => {
-                // The picker is a mode of the moment it was opened in, not part of what was left.
-                self.close_picker(router);
-                if !self.can_show(self.selected) {
-                    self.selected = SettingsPage::General;
-                    self.focus = SettingsFocus::Index;
-                } else if self.focus == SettingsFocus::Dock {
-                    self.focus = SettingsFocus::Page;
-                }
-            }
+            SettingsFrameEvent::Resumed => self.resume(router),
             SettingsFrameEvent::Arrive(page) => {
                 self.close_picker(router);
                 if self.allowed(page, router) {
                     self.selected = page;
                     self.focus = SettingsFocus::Page;
                     opened = true;
-                } else if !self.can_show(self.selected) {
-                    self.selected = SettingsPage::General;
-                    self.focus = SettingsFocus::Index;
-                } else if self.focus == SettingsFocus::Dock {
-                    self.focus = SettingsFocus::Page;
+                } else {
+                    self.resume(router);
                 }
             }
             SettingsFrameEvent::StepPage(step) => {
@@ -573,20 +581,12 @@ impl SettingsFramePresenter {
             }
             SettingsFrameEvent::ClickPicker(page) => opened = self.pick(page, router),
             SettingsFrameEvent::Restore(SettingsPlace::Page(page)) => {
-                self.selected = if self.can_show(page) {
-                    page
-                } else {
-                    SettingsPage::General
-                };
+                self.selected = self.showable(page);
                 self.focus = SettingsFocus::Page;
             }
             SettingsFrameEvent::Restore(SettingsPlace::Index(page)) => {
                 self.close_picker(router);
-                self.selected = if self.can_show(page) {
-                    page
-                } else {
-                    SettingsPage::General
-                };
+                self.selected = self.showable(page);
                 self.focus = SettingsFocus::Index;
             }
             SettingsFrameEvent::LedgerOpened => self.ledger_open = true,

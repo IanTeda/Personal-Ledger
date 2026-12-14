@@ -106,7 +106,7 @@ use crate::view::active;
 use crate::{
     documents::{DocumentsMode, LibraryScope, LibrarySort},
     navigation::active_view::ActiveView,
-    navigation::nav::{NavState, Noun, RailMode},
+    navigation::nav::{NavState, RailMode},
     settings::{SettingsPage, SettingsPlace, router::PageChanged, state::SettingsView},
     shell::state::ShellState,
     shell::view::window_size::WindowSize,
@@ -476,12 +476,6 @@ impl Root {
             ":open", ":new",
         ));
         true
-    }
-
-    /// Refuses showing `noun` while no Ledger is open, unless it stands without one
-    /// ([`Noun::needs_ledger`]). Whether it refused.
-    fn refuse_noun_without_ledger(&mut self, noun: Noun) -> bool {
-        noun.needs_ledger() && self.refuse_without_ledger()
     }
 
     /// The Open Ledger, for the test support and snapshots, which a test reads only on a Shell

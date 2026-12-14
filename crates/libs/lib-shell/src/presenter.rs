@@ -34,7 +34,7 @@ use crate::explorer::{
 use crate::help::HelpPresenter;
 use crate::history::{Entry, History, HistoryViewModel, Step as HistoryStep};
 use crate::keymap::{HELP, OPEN_COMMAND_POPUP, ShellCommand, TOGGLE_RAIL, global_keymap};
-use crate::nav::{ContextSelection, FocusZone, InputMode, NavState, Place};
+use crate::nav::{ContextSelection, FocusZone, InputMode, NavState};
 use crate::navigation::{ActiveView, Movement, Noun};
 use crate::not_yet_built::NotYetBuiltPresenter;
 use crate::palette::{
@@ -460,17 +460,17 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy> ShellPresenter<P,
                 ..
             } => {
                 let arrived = match destination {
-                    Some(Destination::Noun(noun)) => self.show_noun(noun, router),
+                    Some(Destination::Noun(noun)) => self.navigate(NavInput::Show(noun), router),
                     // The page is the Client's to open: from another View the noun's change is the
                     // step, and an arrival that opens the page, and inside Settings the frame
                     // announces the move.
                     Some(Destination::Settings(_)) => {
-                        let arrived = self.nav.noun() != Noun::Settings;
-                        self.nav.set_noun(Noun::Settings, router.settings_place());
-                        if arrived {
-                            router.arrive(Arrival::Opening(Noun::Settings));
-                        }
-                        arrived
+                        let input = if self.nav.noun() == Noun::Settings {
+                            NavInput::Show(Noun::Settings)
+                        } else {
+                            NavInput::Reveal(Noun::Settings)
+                        };
+                        self.navigate(input, router)
                     }
                     None => false,
                 };
@@ -538,15 +538,6 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy> ShellPresenter<P,
         );
     }
 
-    /// Shows `noun`, arriving on it when it wasn't already showing. Whether it arrived.
-    fn show_noun<R: ShellRouter<SettingsPlace = S> + ?Sized>(
-        &mut self,
-        noun: Noun,
-        router: &mut R,
-    ) -> bool {
-        self.navigate(NavInput::Show(noun), router)
-    }
-
     /// The primary rail's click on `noun`: refused with no Ledger open when the noun needs one, as
     /// [`Self::gate`] refuses a Command, else a jump onto it. Settings' item while Settings shows
     /// re-enters it, which goes home to the Settings index; another noun's item while it shows
@@ -556,11 +547,9 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy> ShellPresenter<P,
         noun: Noun,
         router: &mut R,
     ) {
-        if noun.needs_ledger() && !router.ledger_open() {
-            router.refused_without_ledger();
-            return;
+        if !refused_without_ledger(noun, router) {
+            self.jump(noun, false, router);
         }
-        self.jump(noun, false, router);
     }
 
     /// A `g` jump onto `noun`. Every way here has passed [`Self::gate`] first, which refuses a
@@ -574,7 +563,9 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy> ShellPresenter<P,
         always_reenter: bool,
         router: &mut R,
     ) {
-        if !self.show_noun(noun, router) && (always_reenter || noun == Noun::Settings) {
+        if !self.navigate(NavInput::Show(noun), router)
+            && (always_reenter || noun == Noun::Settings)
+        {
             router.arrive(Arrival::Reentered(noun));
         }
     }
@@ -696,7 +687,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy> ShellPresenter<P,
         self.explorer.chosen(opened);
         if opened {
             self.exit_mode();
-            self.show_noun(Noun::Dashboard, router);
+            self.navigate(NavInput::Show(Noun::Dashboard), router);
         }
     }
 
@@ -974,16 +965,12 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy> ShellPresenter<P,
             }
             NavInput::Back | NavInput::Forward => {
                 let here = router.settings_place();
-                let landed = if matches!(input, NavInput::Back) {
-                    nav.go_back(here)
-                } else {
-                    nav.go_forward(here)
+                let landed = match input {
+                    NavInput::Back => nav.go_back(here),
+                    _ => nav.go_forward(here),
                 };
                 if let Some(place) = landed {
-                    router.arrive(match place {
-                        Place::Settings(place) => Arrival::Returned(place),
-                        Place::Noun(noun) => Arrival::Entered(noun),
-                    });
+                    router.arrive(Arrival::from(place));
                 }
                 return nav.noun() != before;
             }
@@ -1106,7 +1093,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy> ShellPresenter<P,
             }
             ShellCommand::Close => {
                 router.close_ledger();
-                self.show_noun(Noun::Dashboard, router);
+                self.navigate(NavInput::Show(Noun::Dashboard), router);
                 // Every place in the history was on the closed Ledger, so Back and Forward must
                 // not reach one with none open.
                 self.nav.forget_history();
@@ -1178,10 +1165,8 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H, S: Copy> ShellPresenter<P,
                 // Moving the highlight browses every row; committing it to a noun that needs a
                 // Ledger is refused with none open.
                 if movement == Movement::Enter
-                    && self.nav.primary_highlight().needs_ledger()
-                    && !router.ledger_open()
+                    && refused_without_ledger(self.nav.primary_highlight(), router)
                 {
-                    router.refused_without_ledger();
                     return;
                 }
                 let input = match movement.step() {
@@ -1333,7 +1318,16 @@ impl<P: Copy + Eq + Default, H, S> ShellPresenter<P, ClientCommand<P>, H, S> {
     }
 }
 
-/// The place in Settings a Back or Forward landed on, `None` for a noun's.
+/// Refuses showing `noun` through `router` while no Ledger is open, unless it stands without one
+/// ([`Noun::needs_ledger`]). Whether it refused.
+fn refused_without_ledger<R: ShellRouter + ?Sized>(noun: Noun, router: &mut R) -> bool {
+    let refused = noun.needs_ledger() && !router.ledger_open();
+    if refused {
+        router.refused_without_ledger();
+    }
+    refused
+}
+
 /// The file explorer's mode for `:open` or `:new`.
 fn explorer_mode(command: ShellCommand) -> ExplorerMode {
     if command == ShellCommand::New {
